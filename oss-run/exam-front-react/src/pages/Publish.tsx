@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import {
   Alert, App as AntApp, Button, DatePicker, Drawer, Input, InputNumber, Modal,
-  Popconfirm, Select, Space, Steps, Switch, Tabs, Tag, Tooltip, Typography
+  Popconfirm, Radio, Select, Space, Steps, Switch, Tabs, Tag, Tooltip, Typography
 } from 'antd';
 import {
   CheckCircleOutlined, CloseCircleOutlined, EyeOutlined, RocketOutlined,
@@ -118,6 +118,8 @@ export default function Publish() {
       shuffleQuestion: false,
       shuffleOption: true,
       answerPolicy: 'after_grading',
+      /* 默认统一结束时间自动发布：到期同时开放成绩与标准答案 */
+      publishPolicy: 'at_end',
       remark: ''
     });
   };
@@ -137,6 +139,7 @@ export default function Publish() {
         shuffleQuestion: pubForm.shuffleQuestion,
         shuffleOption: pubForm.shuffleOption,
         answerPolicy: pubForm.answerPolicy,
+        publishPolicy: pubForm.publishPolicy,
         remark: pubForm.remark
       });
       msg.success(`「${r.title}」已发布，学生端考试大厅即时可见`);
@@ -225,6 +228,15 @@ export default function Publish() {
     {
       title: '开放时间', width: 220,
       render: (_: any, e: any) => <span style={{ fontSize: 12.5 }}>{formatDateTimeRange(e.startAt, e.endAt)}</span>
+    },
+    {
+      title: '成绩发布', width: 96,
+      render: (_: any, e: any) =>
+        'scoresPublishedAt' in e ? (
+          <StatusTag kind="scorePublishStatus" value={e.scoresPublishedAt ? 'published' : 'scheduled'} />
+        ) : (
+          <span style={{ color: '#8A97A8' }}>—</span>
+        )
     },
     {
       title: '答卷', width: 160,
@@ -360,7 +372,7 @@ export default function Publish() {
           loading={examLoading}
           dataSource={exams}
           columns={examColumns}
-          scroll={{ x: 1400 }}
+          scroll={{ x: 1500 }}
           page={examPage}
           pageSize={examPageSize}
           total={examTotal}
@@ -445,14 +457,31 @@ export default function Publish() {
             </div>
             <div style={{ display: 'flex', gap: 12 }}>
               <div style={{ flex: 1 }}>
-                <div style={{ marginBottom: 6, fontSize: 13 }}>开放时间</div>
+                <div style={{ marginBottom: 6, fontSize: 13 }}>统一开考时间</div>
                 <DatePicker showTime style={{ width: '100%' }} value={pubForm.startAt}
                   onChange={(v) => setPubForm({ ...pubForm, startAt: v })} />
+                <div style={{ fontSize: 11, color: '#8A97A8', marginTop: 4 }}>未到该时间，学员无法进入作答</div>
               </div>
               <div style={{ flex: 1 }}>
-                <div style={{ marginBottom: 6, fontSize: 13 }}>截止时间</div>
+                <div style={{ marginBottom: 6, fontSize: 13 }}>统一结束时间</div>
                 <DatePicker showTime style={{ width: '100%' }} value={pubForm.endAt}
                   onChange={(v) => setPubForm({ ...pubForm, endAt: v })} />
+                <div style={{ fontSize: 11, color: '#8A97A8', marginTop: 4 }}>
+                  统一结束时间：答题硬截止，同时是成绩与标准答案的发布时间
+                </div>
+              </div>
+            </div>
+            <div>
+              <div style={{ marginBottom: 6, fontSize: 13 }}>成绩发布方式</div>
+              <Radio.Group
+                value={pubForm.publishPolicy}
+                onChange={(e) => setPubForm({ ...pubForm, publishPolicy: e.target.value })}
+              >
+                <Radio value="at_end">统一结束时间自动发布（推荐）</Radio>
+                <Radio value="immediate">交卷后立即发布</Radio>
+              </Radio.Group>
+              <div style={{ fontSize: 11, color: '#8A97A8', marginTop: 4 }}>
+                统一发布时由系统按试卷内容生成标准答案，学员在同一页面查看成绩与答案
               </div>
             </div>
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center' }}>

@@ -18,6 +18,10 @@ export const endpoints = {
   pushEvents: (id: string, events: any[]) => api(`/api/v1/attempts/${id}/events`, { method: 'POST', body: { events } }),
   submitAttempt: (id: string, answers: Record<string, any>) => api(`/api/v1/attempts/${id}/submit`, { method: 'POST', body: { answers } }),
   attemptResult: (id: string) => api(`/api/v1/attempts/${id}/result`),
+  /** 标准答案与解析：成绩发布后开放（学员需本人已交卷且成绩已发布） */
+  standardAnswers: (examId: string) => api(`/api/v1/exams/${examId}/standard-answers`),
+  /** 手动/兜底发布成绩（幂等，需 exam:manage 权限） */
+  publishScores: (examId: string) => api(`/api/v1/exams/${examId}/publish-scores`, { method: 'POST', body: {} }),
 
   records: (page = 1, pageSize = 20) => api(`/api/v1/records?page=${page}&pageSize=${pageSize}`),
   wrongBook: () => api('/api/v1/wrong-book'),
