@@ -34,9 +34,18 @@ oss-run/exam-platform-gitee.zip
 
 # ===== 工具内部数据 =====
 .workbuddy/
+.wbapp_*.genie
 output/*.png
 # UI 改造效果图（由 output/ui-redesign/src/render.js 可再生，仅保留源文件与方案说明）
 output/ui-redesign/**/*.png
+# 巡检/验收截图（体积大，由 oss-run/pw 脚本可再生；仅保留搜索文本与说明文档）
+output/e2e-shots/
+output/mobile-exam/*.png
+output/mobile-plan/*.png
+output/mobile-impl/*.png
+output/verify-*/*.png
+# 前端自检构建目录（vite build --outDir dist-check 用）
+oss-run/exam-front-react/dist-check/
 
 # ===== 敏感凭据（双保险，仓库中不应出现）=====
 .env
