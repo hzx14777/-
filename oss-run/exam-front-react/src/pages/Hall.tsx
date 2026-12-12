@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../api';
 import { listIn } from '../utils/motion';
 import { formatDateTime, formatScore } from '../utils/format';
+import { dict } from '../constants/dictionary';
 import { PageContainer, PageLoading, PageEmpty, StatCard, StatusTag } from '../components';
 
 const NEW_WINDOW_MS = 7 * 24 * 3600 * 1000;
@@ -49,10 +50,15 @@ function remainText(endAt: string | undefined, now: number): string | null {
   return `${m} 分`;
 }
 
+/** 是否属于「已作答」：成绩发布后看 bestScore，发布前看是否已有交卷记录（分数被服务端屏蔽） */
+function hasAttempted(e: any): boolean {
+  return e.bestScore !== null || (!!e.bestAttemptId && e.scorePublishStatus !== 'published');
+}
+
 /** 卡片状态：决定顶部 3px 状态条与分数环配色 */
 function cardState(e: any): 'todo' | 'done' | 'locked' {
   if (e.ongoingAttemptId) return 'todo';
-  if (e.bestScore !== null) return 'done';
+  if (hasAttempted(e)) return 'done';
   return e.unlocked ? 'todo' : 'locked';
 }
 
@@ -76,12 +82,12 @@ export default function Hall() {
 
   const buckets = useMemo(() => {
     const todo = exams.filter((e: any) => cardState(e) === 'todo');
-    const done = exams.filter((e: any) => e.bestScore !== null);
+    const done = exams.filter((e: any) => hasAttempted(e));
     const locked = exams.filter((e: any) => cardState(e) === 'locked');
     return { all: exams, todo, done, locked } as Record<FilterKey, any[]>;
   }, [exams]);
 
-  /* 主视觉：正在进行 > 未作答且已解锁 > 未达标可重考 > 其他已解锁 */
+  /* 主视觉：正在进行 > 未作答且已解锁 > 未达标可重考 > 其他已解锁 > 下一场未开考 */
   const featured = useMemo(() => {
     if (!exams.length) return null;
     return (
@@ -89,6 +95,7 @@ export default function Hall() {
       exams.find((e: any) => e.unlocked && e.bestScore === null && !e.pendingAttemptId) ||
       exams.find((e: any) => e.unlocked && e.bestPassed === false) ||
       exams.find((e: any) => e.unlocked) ||
+      exams.find((e: any) => e.phase === 'before_start') ||
       null
     );
   }, [exams]);
@@ -103,13 +110,38 @@ export default function Hall() {
 
   const s = d.stats;
 
-  /** 卡片主操作：按服务端下发的答题状态决定，避免出现「能点但进不去」 */
+  /** 卡片主操作：阶段（服务端 phase）优先于解锁状态，避免出现「能点但进不去」 */
   const actions = (e: any, block = false) => {
     const primary = (label: string, to: string, icon?: ReactNode) => (
       <Button type="primary" block={block} icon={icon} onClick={() => nav(to)}>
         {label}
       </Button>
     );
+    const disabledBtn = (label: string, icon?: ReactNode) => (
+      <Button block={block} disabled icon={icon}>
+        {label}
+      </Button>
+    );
+
+    /* 已下架 / 未开考：入口禁用，具体时间由服务端 lockReason、publishHint 给出 */
+    if (e.phase === 'closed') return disabledBtn(dict('examPhase', 'closed').label, <LockOutlined />);
+    if (e.phase === 'before_start') return disabledBtn('未到开考时间', <ClockCircleOutlined />);
+
+    /* 已结束待发布：交过卷的只能回看答卷，没交过卷的不再允许进入 */
+    if (e.phase === 'ended_pending_publish') {
+      const doneId = e.pendingAttemptId || e.ongoingAttemptId || e.bestAttemptId;
+      if (doneId) {
+        return (
+          <Button block={block} icon={<FileDoneOutlined />} onClick={() => nav(`/result/${doneId}`)}>
+            查看答卷
+          </Button>
+        );
+      }
+      return disabledBtn('考试已结束', <LockOutlined />);
+    }
+
+    if (e.phase === 'answering' && e.ongoingAttemptId)
+      return primary('继续答题', `/answer/${e.ongoingAttemptId}`, <PlayCircleOutlined />);
 
     if (e.ongoingAttemptId) return primary('继续答题', `/answer/${e.ongoingAttemptId}`, <PlayCircleOutlined />);
     if (e.pendingAttemptId)
@@ -140,6 +172,34 @@ export default function Hall() {
     );
   };
 
+  /** 主视觉倒计时：未开考看开考、进行中看结束、待发布直接说明状态（不推断时间） */
+  const heroCountdown = (e: any) => {
+    if (e.phase === 'before_start') {
+      return (
+        <>
+          <div className="yj-hero-count">距开考还有</div>
+          <div className="yj-hero-time">{remainText(e.startAt, now) || '即将开考'}</div>
+        </>
+      );
+    }
+    if (e.phase === 'ended_pending_publish') {
+      return (
+        <>
+          <div className="yj-hero-count">本场已结束</div>
+          <div className="yj-hero-time" style={{ fontSize: 16 }}>成绩发布中</div>
+        </>
+      );
+    }
+    const left = remainText(e.endAt, now);
+    if (!left) return null;
+    return (
+      <>
+        <div className="yj-hero-count">{e.phase === 'answering' ? '距结束还有' : '距截止还有'}</div>
+        <div className="yj-hero-time">{left}</div>
+      </>
+    );
+  };
+
   return (
     <PageContainer
       title="考试大厅"
@@ -151,7 +211,13 @@ export default function Hall() {
           value={buckets.todo.length}
           suffix="场"
           icon={<ClockCircleOutlined />}
-          note={featured?.endAt ? `最近截止 ${formatDateTime(featured.endAt)}` : '按发布时间排序'}
+          note={
+            featured?.phase === 'before_start' && featured?.startAt
+              ? `最近开考 ${formatDateTime(featured.startAt)}`
+              : featured?.endAt
+                ? `最近截止 ${formatDateTime(featured.endAt)}`
+                : '按发布时间排序'
+          }
         />
         <StatCard
           label="已有成绩"
@@ -179,6 +245,7 @@ export default function Hall() {
           <div className="yj-hero-main">
             <div className="yj-hero-eyebrow">
               <StatusTag kind="examType" value={featured.type} />
+              {featured.phase && <StatusTag kind="examPhase" value={featured.phase} />}
               <span>{featured.ongoingAttemptId ? '答题进行中' : featured.bestPassed ? '可重考提分' : '下一场待完成'}</span>
             </div>
             <h2 className="yj-hero-title">{featured.title}</h2>
@@ -212,12 +279,7 @@ export default function Hall() {
             )}
           </div>
           <div className="yj-hero-side">
-            {remainText(featured.endAt, now) && (
-              <>
-                <div className="yj-hero-count">距截止还有</div>
-                <div className="yj-hero-time">{remainText(featured.endAt, now)}</div>
-              </>
-            )}
+            {heroCountdown(featured)}
             <div className="yj-hero-acts">
               {featured.bestAttemptId && featured.bestScore !== null && (
                 <Button ghost onClick={() => nav(`/result/${featured.bestAttemptId}`)}>
@@ -277,6 +339,9 @@ export default function Hall() {
                     <ClockCircleOutlined /> {e.duration} 分钟 · 及格线 {formatScore(e.passLine)} 分 · 取历次最高
                   </div>
                   <div>
+                    <ClockCircleOutlined /> 开考 {formatDateTime(e.startAt)} · 结束 {formatDateTime(e.endAt)}
+                  </div>
+                  <div>
                     <AimOutlined /> {e.groups.length ? `知识点组：${e.groups.map((g: any) => g.name).join('、')}` : '未设置知识点组'}
                   </div>
                 </div>
@@ -288,7 +353,17 @@ export default function Hall() {
                     </span>
                   </div>
                   <div className="yj-exam-score-txt">
-                    {e.bestScore !== null ? (
+                    {e.phase === 'before_start' ? (
+                      <>
+                        <b>未到开考时间</b>
+                        <div>统一开考后方可进入作答</div>
+                      </>
+                    ) : e.phase === 'ended_pending_publish' ? (
+                      <>
+                        <b>成绩发布中</b>
+                        <div>统一结束时间后自动发布成绩与标准答案</div>
+                      </>
+                    ) : e.bestScore !== null ? (
                       <>
                         历次最高 <b>{formatScore(e.bestScore)}</b> / {formatScore(e.totalScore)}
                         <div>{e.bestPassed ? '双达标已通过' : `未达标 · 及格线 ${formatScore(e.passLine)}`}</div>
@@ -310,15 +385,28 @@ export default function Hall() {
                       </>
                     )}
                   </div>
-                  <span className={`yj-badge ${e.bestPassed ? 'ok' : e.bestScore !== null ? 'warn' : st === 'locked' ? '' : 'pri'}`}>
-                    {e.bestPassed ? '已达标' : e.bestScore !== null ? '未达标' : st === 'locked' ? '未解锁' : '待完成'}
-                  </span>
+                  {e.phase === 'before_start' || e.phase === 'ended_pending_publish' || e.phase === 'closed' ? (
+                    <span className={`yj-badge ${e.phase === 'ended_pending_publish' ? 'warn' : ''}`}>
+                      {dict('examPhase', e.phase).label}
+                    </span>
+                  ) : (
+                    <span className={`yj-badge ${e.bestPassed ? 'ok' : e.bestScore !== null ? 'warn' : st === 'locked' ? '' : 'pri'}`}>
+                      {e.bestPassed ? '已达标' : e.bestScore !== null ? '未达标' : st === 'locked' ? '未解锁' : '待完成'}
+                    </span>
+                  )}
                 </div>
 
                 {!e.unlocked && e.lockReason && (
                   <div className="yj-exam-lock">
                     <LockOutlined style={{ marginTop: 2 }} />
                     <span>{e.lockReason}</span>
+                  </div>
+                )}
+
+                {e.phase === 'before_start' && e.publishHint && (
+                  <div className="yj-exam-lock">
+                    <HourglassOutlined style={{ marginTop: 2 }} />
+                    <span>{e.publishHint}</span>
                   </div>
                 )}
 

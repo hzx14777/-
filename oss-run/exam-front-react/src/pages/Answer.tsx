@@ -20,6 +20,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../api';
 import { optionsOf } from '../utils/paper';
+import { formatTimeHM } from '../utils/format';
 import { dict } from '../constants/dictionary';
 import { PageLoading } from '../components';
 
@@ -43,6 +44,8 @@ export default function Answer() {
   const [draftOpen, setDraftOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const eventsBuf = useRef<any[]>([]);
+  /* 自动交卷只触发一次，避免倒计时归零后重复提交 */
+  const autoSubmitted = useRef(false);
   const answersRef = useRef(answers);
   answersRef.current = answers;
 
@@ -73,6 +76,27 @@ export default function Answer() {
     const t = setInterval(() => setRemain((x) => Math.max(0, x - 1)), 1000);
     return () => clearInterval(t);
   }, [a?.id, a?.status]);
+
+  /* ---- 倒计时归零：自动交卷一次（服务端同样有硬截止校验，双保险） ---- */
+  useEffect(() => {
+    if (!a || a.status !== 'answering' || !attemptId) return;
+    if (typeof a.remainSeconds !== 'number') return;
+    if (remain > 0 || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    message.warning('答题时间已用尽，正在自动交卷');
+    setSubmitting(true);
+    endpoints
+      .submitAttempt(attemptId, answersRef.current)
+      .then((r: any) => {
+        message.success(r.message || '已交卷');
+        nav(`/result/${r.attemptId}`);
+      })
+      .catch(() => {
+        /* 交卷被拒（如服务端已强制交卷）时刷新答卷状态，由出口卡引导查看答卷 */
+        endpoints.attempt(attemptId).then((r: any) => setA(r)).catch(() => {});
+      })
+      .finally(() => setSubmitting(false));
+  }, [a?.id, a?.status, a?.remainSeconds, remain, attemptId]);
 
   /* ---- 自动保存（20s） ---- */
   const save = useCallback(async () => {
@@ -165,7 +189,7 @@ export default function Answer() {
     const blank = (a?.questions?.length || 0) - answeredCount;
     modal.confirm({
       title: '确认交卷？',
-      content: `已答 ${answeredCount} / ${a?.questions?.length || 0} 题${blank > 0 ? `，还有 ${blank} 题未作答` : ''}。交卷后客观题立即判分，简答题进入阅卷队列。`,
+      content: `已答 ${answeredCount} / ${a?.questions?.length || 0} 题${blank > 0 ? `，还有 ${blank} 题未作答` : ''}。交卷后不可再修改，成绩与标准答案按本场发布设置统一公布。`,
       okText: '确认交卷',
       cancelText: '继续作答',
       onOk: async () => {
@@ -204,6 +228,26 @@ export default function Answer() {
   }, [a]);
 
   if (!a) return <PageLoading tip="正在加载答卷…" minHeight={360} />;
+
+  /* 阶段已离开 answering：不再进入答题界面，只给出出口（成绩发布由成绩单页展示） */
+  if (a.phase && a.phase !== 'answering') {
+    return (
+      <div className="yj-exam-shell" style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <div className="yj-qcard" style={{ maxWidth: 440, textAlign: 'center', padding: 32 }}>
+          <ClockCircleOutlined style={{ fontSize: 34, color: '#C89B3C' }} />
+          <div style={{ fontSize: 16, fontWeight: 600, margin: '12px 0 6px' }}>考试已结束</div>
+          <div style={{ fontSize: 12.5, color: '#6B7A90', marginBottom: 18, lineHeight: 1.7 }}>
+            {a.phase === 'ended_pending_publish'
+              ? '本场已到统一结束时间，答案不再接收；成绩与标准答案将在发布后开放，可先回看本次作答。'
+              : '本场考试已结束或已下架，答案不再接收。'}
+          </div>
+          <Button type="primary" onClick={() => nav(`/result/${a.id}`)}>
+            查看答卷
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (a.status !== 'answering') {
     return (
@@ -358,6 +402,11 @@ export default function Answer() {
         <div className={`yj-timer${urgent ? ' urgent' : ''}`}>
           <ClockCircleOutlined /> {mm}
         </div>
+        {a.endAt && (
+          <span className="yj-eb-count" style={{ flex: 'none' }} title="统一结束时间：答题硬截止">
+            本场统一结束 {formatTimeHM(a.endAt)}
+          </span>
+        )}
         <Button danger type="primary" loading={submitting} onClick={doSubmit} style={{ flex: 'none' }}>
           交卷
         </Button>

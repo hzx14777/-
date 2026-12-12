@@ -21,6 +21,8 @@ export type DictKind =
   | 'questionStatus'
   | 'examType'
   | 'examStatus'
+  | 'examPhase'
+  | 'scorePublishStatus'
   | 'recordStatus'
   | 'reviewStatus'
   | 'admissionStatus'
@@ -64,6 +66,24 @@ export const EXAM_STATUS: Record<string, DictEntry> = {
   draft: { label: '草稿', color: 'default' },
   published: { label: '已发布', color: 'success' },
   archived: { label: '已归档', color: 'warning' }
+};
+
+/**
+ * 考试阶段（契约 §1.1 状态机，服务端 phase 字段）
+ * 阶段只由服务端时钟判定，前端只负责展示，不自行推算。
+ */
+export const EXAM_PHASE: Record<string, DictEntry> = {
+  before_start: { label: '未开考', color: 'default' },
+  answering: { label: '进行中', color: 'processing' },
+  ended_pending_publish: { label: '成绩待发布', color: 'warning' },
+  published: { label: '已发布', color: 'success' },
+  closed: { label: '已下架', color: 'default' }
+};
+
+/** 成绩发布状态（服务端 scorePublishStatus / scoresPublishedAt） */
+export const SCORE_PUBLISH_STATUS: Record<string, DictEntry> = {
+  scheduled: { label: '待发布', color: 'warning' },
+  published: { label: '已发布', color: 'success' }
 };
 
 /** 答卷状态 */
@@ -124,6 +144,8 @@ const DICTS: Record<DictKind, Record<string, DictEntry>> = {
   questionStatus: QUESTION_STATUS,
   examType: EXAM_TYPE,
   examStatus: EXAM_STATUS,
+  examPhase: EXAM_PHASE,
+  scorePublishStatus: SCORE_PUBLISH_STATUS,
   recordStatus: RECORD_STATUS,
   reviewStatus: REVIEW_STATUS,
   admissionStatus: ADMISSION_STATUS,

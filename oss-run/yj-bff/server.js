@@ -9,12 +9,28 @@ const crypto = require('node:crypto');
 const seed = require('./seed');
 const { gradeAttempt, gradeQuestion, similarity, selfCheck, round1, uid, seededShuffle } = require('./engine');
 
+/*
+ * AI 标准答案引擎（exam-window 契约 §4，由 Agent B 产出）。
+ * 该文件可能尚未就绪，这里做防御性加载：缺失时标准答案退化为「直接用题库 answer/analysis 组装」，
+ * 保证本服务不依赖它也能独立启动与自测。
+ */
+let aiAnswer = null;
+try {
+  aiAnswer = require('./ai-answer');
+} catch (e) {
+  aiAnswer = null;
+  console.warn(`[warn] 未加载 ai-answer.js（${e.code || e.message}），标准答案将直接使用题库答案与解析`);
+}
+
 const PORT = Number(process.env.YJ_PORT || 80);
 const HOST = process.env.YJ_HOST || '0.0.0.0';
 const DATA_DIR = path.join(__dirname, 'data');
 /* 前端生产产物（vite build 输出），由本服务同源托管，避免依赖 vite dev server */
 const DIST = process.env.YJ_DIST || path.join(__dirname, '..', 'exam-front-react', 'dist');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
+/* §3.5 测试可用性：YJ_DB_FILE 覆盖数据文件，测试用临时库不影响 data/db.json */
+const DB_FILE = process.env.YJ_DB_FILE
+  ? path.resolve(process.env.YJ_DB_FILE)
+  : path.join(DATA_DIR, 'db.json');
 
 /*
  * §14：密钥不得硬编码在代码里。取值顺序：环境变量 YJ_SESSION_SECRET → data/.session-secret
@@ -141,6 +157,20 @@ function normalize(db) {
   (db.exams || []).forEach((e) => {
     if (!e.reviewStatus) e.reviewStatus = 'approved';
     if (!e.source) e.source = e.documentId ? 'doclib' : 'seed';
+    /* ---- exam-window 契约 §2：考试时间窗与成绩发布字段，历史数据在此补齐默认值 ---- */
+    if (e.publishPolicy !== 'immediate' && e.publishPolicy !== 'at_end') e.publishPolicy = 'at_end';
+    if (e.standardAnswerSet === undefined) e.standardAnswerSet = null;
+    if (!e.standardAnswerStatus) e.standardAnswerStatus = e.standardAnswerSet ? 'ready' : 'pending';
+    /* 只对「历史数据缺字段」的考试做推断；新考试发布时已显式写入，不会被这里改写，
+       否则进行中的 at_end 考试重启后会被误判成已发布（成绩提前泄露） */
+    if (!e.scorePublishStatus) {
+      const hasGraded = (db.attempts || []).some((a) => a.examId === e.id && (a.status === 'graded' || a.status === 'submitted'));
+      e.scorePublishStatus = hasGraded ? 'published' : 'scheduled';
+    }
+    if (e.scorePublishStatus === 'published' && !e.scoresPublishedAt) {
+      e.scoresPublishedAt = e.endAt || e.publishedAt || e.updatedAt || t;
+    }
+    if (!e.scoresPublishedAt) e.scoresPublishedAt = null;
   });
   (db.users || []).forEach(setUserPerms);
   return db;
@@ -155,7 +185,8 @@ function load() {
     /* 首次运行 */
   }
   const db = normalize(seed.build());
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  /* 数据文件可能被 YJ_DB_FILE 指到别处，按它所在目录建目录，不能只建 DATA_DIR */
+  fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
   return db;
 }
@@ -239,6 +270,19 @@ function examCard(exam, userId) {
   const ongoing = list.find((a) => a.status === 'answering');
   const pending = list.find((a) => a.status === 'submitted');
   const un = unlockState(exam, userId);
+  /* §3.6 侧路封堵：大厅/详情也是「查看成绩」的入口，未发布前不得下发分数与达标结论 */
+  const viewer = userById(userId);
+  const showScore = (!!viewer && viewer.role !== 'student') || scoreReleased(exam);
+  /* 阶段只认服务端时钟：unlocked 收窄为「此刻可开始或继续答题」，锁定文案带具体时间 */
+  const w = examWindow(exam);
+  const phaseLock = w.phase === 'before_start'
+    ? `考试将于 ${fmtAt(exam.startAt)} 开考`
+    : w.phase === 'ended_pending_publish'
+      ? `考试已于 ${fmtAt(exam.endAt)} 结束，成绩发布中`
+      : w.phase === 'published'
+        ? `考试已于 ${fmtAt(exam.endAt)} 结束，成绩已发布`
+        : (w.phase === 'closed' ? '考试已下架' : '');
+  const lockReason = w.phase === 'answering' ? un.reason : (phaseLock || un.reason);
   return {
     id: exam.id,
     title: exam.title,
@@ -255,12 +299,14 @@ function examCard(exam, userId) {
     abilityScope: exam.abilityScope || [],
     groups: (paper ? paper.groups : []).map((g) => ({ id: g.id, name: g.name, weight: g.weight, threshold: g.threshold })),
     attemptCount: list.length,
-    bestScore: best ? best.totalScore : null,
-    bestPassed: best ? best.dualPass : null,
+    bestScore: showScore && best ? best.totalScore : null,
+    bestPassed: showScore && best ? best.dualPass : null,
+    bestScoreVisible: !!(showScore && best),
     bestAttemptId: best ? best.id : (pending ? pending.id : null),
     passLine: paper ? round1(paper.totalScore * paper.passRate) : 70,
-    unlocked: un.unlocked,
-    lockReason: un.reason,
+    /* unlocked 语义收窄（契约 §3.2）：仅「此刻可答题」为 true */
+    unlocked: w.canAnswer && un.unlocked,
+    lockReason,
     lockChapterId: un.chapterId || null,
     ongoingAttemptId: ongoing ? ongoing.id : null,
     pendingAttemptId: pending ? pending.id : null,
@@ -271,8 +317,345 @@ function examCard(exam, userId) {
     publishedByName: exam.publishedByName || '',
     remark: exam.remark,
     answerPolicy: exam.answerPolicy,
-    cheatLevel: exam.cheatLevel
+    cheatLevel: exam.cheatLevel,
+    /* ---- exam-window 追加字段 ---- */
+    phase: w.phase,
+    canAnswer: w.canAnswer,
+    canViewScore: w.canViewScore,
+    scorePublishStatus: w.scorePublishStatus,
+    scoresPublishedAt: w.scoresPublishedAt,
+    publishAt: w.publishAt,
+    publishPolicy: exam.publishPolicy || 'at_end',
+    publishHint: publishHint(exam),
+    secondsToStart: w.secondsToStart,
+    secondsToEnd: w.secondsToEnd,
+    secondsToPublish: w.secondsToPublish
   };
+}
+
+/* ================= 统一时间窗 / 阶段状态机 / 成绩发布（exam-window 契约 §1、§3.1、§3.3） ================= */
+
+/** 对外文案用短时间：2026-12-12 18:00（东八区，与 iso() 同源） */
+const fmtAt = (v) => {
+  const d = v ? new Date(v) : null;
+  if (!d || Number.isNaN(d.getTime())) return '—';
+  return iso(d).replace('T', ' ').slice(0, 16);
+};
+
+/** 秒数转中文时长：3 天 2 小时 / 2 小时 10 分 / 45 分 / 30 秒 */
+function humanDur(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s >= 86400) return `${Math.floor(s / 86400)} 天 ${Math.floor((s % 86400) / 3600)} 小时`;
+  if (s >= 3600) return `${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`;
+  if (s >= 60) return `${Math.floor(s / 60)} 分`;
+  return `${s} 秒`;
+}
+
+/**
+ * §1.1 阶段枚举：考试下架优先级最高；其余只由服务端时钟判定。
+ * 已结束是否进入 published，取决于成绩是否真的发布过（scorePublishStatus）。
+ */
+function examPhase(exam, t = now()) {
+  if (!exam || exam.status !== 'published') return 'closed';
+  const at = (t instanceof Date ? t : new Date(t)).getTime();
+  const s = exam.startAt ? new Date(exam.startAt).getTime() : 0;
+  const e = exam.endAt ? new Date(exam.endAt).getTime() : 0;
+  if (s && at < s) return 'before_start';
+  if (e && at > e) return exam.scorePublishStatus === 'published' ? 'published' : 'ended_pending_publish';
+  return 'answering';
+}
+
+/** 成绩是否已对外发布（immediate 策略在发布考试时就置 published） */
+const scoreReleased = (exam) => !!exam && exam.scorePublishStatus === 'published';
+
+/** 学员此刻能否看到成绩/答案：已发布即可见（含下架后保留的历史成绩，保持改造前可见性） */
+function scoreVisibleFor(exam) {
+  if (!exam) return false;
+  if (examPhase(exam) === 'published') return true;
+  return scoreReleased(exam);
+}
+
+/** §3.1 examWindow：前端只消费这里算好的结果，不自己算时间 */
+function examWindow(exam) {
+  const t = now();
+  const at = t.getTime();
+  const phase = examPhase(exam, t);
+  const s = exam.startAt ? new Date(exam.startAt).getTime() : 0;
+  const e = exam.endAt ? new Date(exam.endAt).getTime() : 0;
+  const sec = (ms) => Math.max(0, Math.round(ms / 1000));
+  const released = scoreReleased(exam);
+  return {
+    phase,
+    startAt: exam.startAt || '',
+    endAt: exam.endAt || '',
+    canAnswer: phase === 'answering',
+    canViewScore: released || phase === 'published',
+    scorePublishStatus: exam.scorePublishStatus || 'scheduled',
+    scoresPublishedAt: exam.scoresPublishedAt || null,
+    /* 成绩与答案的解锁时刻 == 统一结束时间 */
+    publishAt: exam.endAt || '',
+    secondsToStart: phase === 'before_start' && s ? sec(s - at) : 0,
+    secondsToEnd: phase === 'answering' && e ? sec(e - at) : 0,
+    secondsToPublish: !released && e ? sec(e - at) : 0
+  };
+}
+
+/** §3.2 大厅卡片提示文案 */
+function publishHint(exam) {
+  const w = examWindow(exam);
+  if (w.phase === 'before_start') return `距开考 ${humanDur(w.secondsToStart)}`;
+  if (w.phase === 'answering') return `考试进行中，距结束 ${humanDur(w.secondsToEnd)}`;
+  if (w.phase === 'ended_pending_publish') return '已结束，成绩发布中';
+  if (w.phase === 'published') return '成绩已发布';
+  return '考试已下架';
+}
+
+/** §3.1 assertAnswerWindow：不在答题窗口内一律抛业务错误，文案带具体时间 */
+function assertAnswerWindow(exam) {
+  const phase = examPhase(exam);
+  if (phase === 'answering') return true;
+  if (phase === 'before_start') throw new HttpError('BUSINESS_ERROR', `尚未到开考时间，考试将于 ${fmtAt(exam.startAt)} 开考`);
+  if (phase === 'closed') throw new HttpError('BUSINESS_ERROR', '考试已下架，暂不可作答');
+  throw new HttpError('BUSINESS_ERROR', `考试已于 ${fmtAt(exam.endAt)} 结束，不能再作答`);
+}
+
+/** 判分结果落到答卷上的统一写法（交卷 / 强制交卷共用） */
+function applyGradeResult(a, result) {
+  Object.assign(a, {
+    status: 'submitted',
+    objectiveScore: result.objective,
+    essayScore: result.essay,
+    totalScore: result.total,
+    groups: result.groups,
+    dualPass: result.dualPass,
+    totalPassed: result.totalPassed,
+    failReason: result.failReason,
+    failType: result.failType,
+    level: result.level,
+    details: result.details
+  });
+  return a;
+}
+
+/**
+ * 成绩生效落地：发准入 + 发跨平台事件。
+ * - publishPolicy='immediate'：与改造前一致，判分即生效即发事件；
+ * - publishPolicy='at_end' 且尚未发布：一律推迟到 publishExamScores()，此处只标记待发；
+ * - 答卷级 eventsPublished 保证重复调用不重复发事件（契约 §3.3 步骤 3.5）。
+ */
+function settleOutcome(a, exam, opts = {}) {
+  if (!a || !exam) return { emitted: false, admission: null, deferred: false };
+  if ((exam.publishPolicy || 'at_end') === 'at_end' && exam.scorePublishStatus !== 'published') {
+    a.eventsPublished = false;
+    return { emitted: false, admission: null, deferred: true };
+  }
+  if (a.eventsPublished) {
+    return { emitted: false, admission: DB.admissions.find((x) => x.attemptId === a.id) || null, deferred: false, duplicate: true };
+  }
+  let adm = null;
+  if (a.dualPass && exam.type !== 'chapter_quiz') { const r = issueAdmission(a, exam, opts.teacher); adm = r.admission; }
+  emitBusiness(a.dualPass ? 'exam.passed' : 'exam.failed', opts.operatorId || '', {
+    attemptId: a.id, examId: exam.id, examType: exam.type, userId: a.userId,
+    totalScore: a.totalScore, dualPass: a.dualPass, admissionId: adm ? adm.id : null
+  });
+  a.eventsPublished = true;
+  return { emitted: true, admission: adm, deferred: false };
+}
+
+/** 用已保存答案强制交卷并判分（超时 / 发布兜底） */
+function forceSubmitAttempt(attempt, exam, reason) {
+  if (!attempt || attempt.status !== 'answering') return false;
+  const paper = paperById(attempt.paperId);
+  if (!paper) return false;
+  const result = gradeAttempt(paper, attempt.snapshot, attempt.answers || {});
+  applyGradeResult(attempt, result);
+  attempt.submittedAt = attempt.submittedAt || iso(now());
+  attempt.submitReason = reason || 'timeout';
+  attempt.autoSubmitted = true;
+  attempt.eventsPublished = false;
+  if (!attempt.snapshot.some((q) => q.type === 'essay')) attempt.status = 'graded';
+  attempt.updatedAt = iso(now());
+  attempt.updatedBy = 'system';
+  audit('系统', 'system', '自动交卷', attempt.id,
+    `「${exam ? exam.title : ''}」${reason === 'publish' ? '成绩发布时补交卷' : '超出答题时间，按已保存答案强制交卷'}，总分 ${result.total}`);
+  if (attempt.status === 'graded') settleOutcome(attempt, exam, {});
+  save();
+  return true;
+}
+
+/* ---------------- 标准答案组装（AI 引擎缺失时降级为题库答案） ---------------- */
+const answerText = (v) => (Array.isArray(v) ? v.join('') : (v === null || v === undefined ? '' : String(v)));
+
+/** 题库里的标准答案：空数组/空值视为「题库未给答案」 */
+function bankAnswer(snap) {
+  const v = snap ? snap.answer : null;
+  if (v === null || v === undefined) return null;
+  if (Array.isArray(v) && !v.length) return null;
+  return v;
+}
+
+/** 试卷题目 → ai-answer 需要的 question 结构（题库已删的题跳过） */
+function examQuestions(exam) {
+  const paper = paperById(exam.paperId);
+  if (!paper) return [];
+  return (paper.items || []).map((it) => {
+    const q = DB.questions.find((x) => x.id === it.qid) || {};
+    return {
+      qid: it.qid,
+      type: q.type || 'single',
+      stem: q.stem || '',
+      options: optionList(q),
+      answer: q.answer,
+      analysis: q.analysis,
+      scorePoints: q.scorePoints,
+      kp: q.kp || [],
+      score: it.score,
+      group: it.group || ''
+    };
+  }).filter((q) => q.qid);
+}
+
+function buildStandardAnswerSet(exam) {
+  const qs = examQuestions(exam);
+  if (aiAnswer && typeof aiAnswer.buildStandardAnswers === 'function') {
+    let built = null;
+    try {
+      built = aiAnswer.buildStandardAnswers(qs) || {};
+    } catch (e) {
+      /* AI 引擎异常不得阻塞成绩发布：记录后走题库兜底 */
+      built = null;
+      logLine(`AI 标准答案生成失败，降级为题库答案：${e && e.message ? e.message : e}`);
+    }
+    if (built && Array.isArray(built.items) && built.items.length) {
+      return {
+        generatedAt: built.generatedAt || iso(now()),
+        model: built.model || aiAnswer.AI_ANSWER_MODEL || 'yj-rule-answer-v1',
+        source: built.source || 'ai',
+        items: built.items.map((x) => ({
+          qid: x.qid,
+          answer: answerText(x.answer) || '见解析',
+          analysis: x.analysis || '暂无解析',
+          answerSource: x.answerSource || 'ai',
+          confidence: typeof x.confidence === 'number' ? x.confidence : 0.5,
+          needsReview: !!x.needsReview
+        }))
+      };
+    }
+  }
+  /* 降级：直接用题库 answer/analysis，来源统一记 bank，无答案的标待复核 */
+  const items = qs.map((q) => ({
+    qid: q.qid,
+    answer: answerText(q.answer) || '见解析',
+    analysis: q.analysis || '该题题库未提供解析，请以教师讲解为准。',
+    answerSource: 'bank',
+    confidence: q.answer ? 1 : 0,
+    needsReview: !q.answer
+  }));
+  return {
+    generatedAt: iso(now()),
+    model: 'bank-direct-fallback',
+    source: items.some((x) => x.needsReview) ? 'mixed' : 'bank',
+    items
+  };
+}
+
+/**
+ * §3.3 自动/手动发布成绩（幂等）
+ * 1 已发布直接跳过 → 2 强制交卷 → 3 简答题落地 → 3.5 事件幂等 → 4 标准答案
+ * → 5 发布状态 → 6 逐份发准入与事件 → 7 审计 + 落盘
+ */
+function publishExamScores(exam, opts = {}) {
+  if (!exam) return { skipped: true, reason: 'exam_not_found' };
+  if (exam.scorePublishStatus === 'published') {
+    return { skipped: true, alreadyPublished: true, examId: exam.id, scoresPublishedAt: exam.scoresPublishedAt || null };
+  }
+  const stamp = iso(now());
+  const list = DB.attempts.filter((a) => a.examId === exam.id);
+
+  /* ② 仍在答题中的答卷（考试已结束）按已保存答案强制交卷 */
+  let forced = 0;
+  list.filter((a) => a.status === 'answering').forEach((a) => { if (forceSubmitAttempt(a, exam, 'publish')) forced += 1; });
+
+  /* ③ 简答题落地：submitted → graded，标记 reviewMode='auto'，阅卷中心仍可改分 */
+  let autoGraded = 0;
+  list.filter((a) => a.status === 'submitted').forEach((a) => {
+    a.status = 'graded';
+    a.reviewMode = 'auto';
+    a.gradedAt = a.gradedAt || stamp;
+    a.updatedAt = stamp;
+    a.updatedBy = 'system';
+    autoGraded += 1;
+  });
+
+  /* ④ 标准答案：AI 依据试卷内容生成，写回考试对象 */
+  if (!exam.standardAnswerSet || exam.standardAnswerStatus !== 'ready') {
+    exam.standardAnswerSet = buildStandardAnswerSet(exam);
+    exam.standardAnswerStatus = 'ready';
+  }
+
+  /* ⑤ 发布状态（必须先落，settleOutcome 据此判定不再推迟） */
+  exam.scorePublishStatus = 'published';
+  exam.scoresPublishedAt = stamp;
+  exam.updatedAt = stamp;
+  exam.updatedBy = opts.operatorId || 'system';
+
+  /* ⑥ 逐份已判分答卷发准入与事件（eventsPublished 幂等） */
+  let events = 0;
+  let admissions = 0;
+  let graded = 0;
+  list.filter((a) => a.status === 'graded').forEach((a) => {
+    graded += 1;
+    if (a.eventsPublished) return;
+    const r = settleOutcome(a, exam, { operatorId: opts.operatorId || '', teacher: opts.teacher });
+    if (r.emitted) events += 1;
+    if (r.admission && r.admission.id && !r.duplicate) admissions += 1;
+  });
+
+  /* ⑦ 审计 + 落盘 */
+  audit(opts.operatorName || '', opts.operatorRole || 'system', opts.manual ? '手动发布成绩' : '自动发布成绩', exam.id,
+    `「${exam.title}」已判分 ${graded} 份（超时补交卷 ${forced} 份、简答自动落地 ${autoGraded} 份），发事件 ${events} 条、准入 ${admissions} 份，标准答案 ${exam.standardAnswerSet.items.length} 题（${exam.standardAnswerSet.source}）`);
+  save();
+  return {
+    skipped: false,
+    examId: exam.id,
+    scoresPublishedAt: stamp,
+    forced,
+    autoGraded,
+    graded,
+    events,
+    admissions,
+    standardAnswers: exam.standardAnswerSet.items.length
+  };
+}
+
+/** §3.4 扫描到期未发布的考试；任何异常只记日志，不打断请求 */
+function sweepDueExams() {
+  const t = now().getTime();
+  let published = 0;
+  DB.exams.forEach((e) => {
+    if (e.status !== 'published') return;
+    if (e.scorePublishStatus === 'published') return;
+    if (!e.endAt || new Date(e.endAt).getTime() >= t) return;
+    try {
+      const r = publishExamScores(e, { operatorId: '', operatorName: '', operatorRole: 'system', auto: true });
+      if (!r.skipped) published += 1;
+    } catch (err) {
+      logLine(`自动发布成绩失败 exam=${e.id}: ${err && err.message ? err.message : err}`);
+    }
+  });
+  return published;
+}
+
+/** 学员侧成绩裁剪（§3.6）：未发布时置空分数类字段，保留作答与题目本身 */
+function maskAttemptScore(row) {
+  row.totalScore = null;
+  row.objectiveScore = null;
+  row.essayScore = null;
+  row.dualPass = null;
+  row.level = null;
+  row.failReason = null;
+  row.totalPassed = null;
+  return row;
 }
 
 function attemptBrief(a) {
@@ -1019,6 +1402,8 @@ const server = http.createServer(async (req, res) => {
     /* ---- 考试门户 ---- */
     if (p === '/api/v1/hall') {
       need(me, expired);
+      /* 懒触发：单请求/测试环境没有长驻定时器，进大厅先扫一遍到期考试（契约 §3.4） */
+      sweepDueExams();
       /* 学生端只接收「已发布」考试；草稿/已下架/未通过审核的考试不进入大厅 */
       const list = DB.exams
         .filter((e) => e.status === 'published' && (e.reviewStatus || 'approved') !== 'rejected')
@@ -1028,6 +1413,8 @@ const server = http.createServer(async (req, res) => {
         exams: list.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''))),
         stats: {
           available: list.filter((x) => x.unlocked).length,
+          answering: list.filter((x) => x.phase === 'answering').length,
+          pendingPublish: list.filter((x) => x.phase === 'ended_pending_publish').length,
           done: list.filter((x) => x.bestScore !== null).length,
           admissions: DB.admissions.filter((a) => a.userId === me.id && a.status === 'active').length
         }
@@ -1037,11 +1424,20 @@ const server = http.createServer(async (req, res) => {
     let m = p.match(/^\/api\/v1\/exams\/([\w-]+)$/);
     if (m && method === 'GET') {
       need(me, expired);
+      sweepDueExams();
       const exam = examById(m[1]);
       if (!exam) return fail(res, 'NOT_FOUND', '考试不存在');
       const paper = paperById(exam.paperId);
       const card = examCard(exam, me.id);
-      const history = attemptsOf(me.id).filter((a) => a.examId === exam.id).map(attemptBrief);
+      const w = examWindow(exam);
+      /* §3.6 侧路封堵：学员未到发布时刻，历次作答的分数与达标结果一律置空 */
+      const hideScore = me.role === 'student' && !scoreVisibleFor(exam);
+      const history = attemptsOf(me.id).filter((a) => a.examId === exam.id).map((a) => {
+        const row = attemptBrief(a);
+        row.scoreVisible = !hideScore;
+        row.publishAt = exam.endAt || '';
+        return hideScore ? maskAttemptScore(row) : row;
+      });
       const typeDist = {};
       const groupCounts = {};
       paper.items.forEach((it) => {
@@ -1055,6 +1451,19 @@ const server = http.createServer(async (req, res) => {
         typeDist,
         groupCounts,
         passLine: round1(paper.totalScore * paper.passRate),
+        /* 追加 §3.1 window 字段（card 已带一份，这里保证不依赖 card 结构也齐全） */
+        phase: w.phase,
+        startAt: w.startAt,
+        endAt: w.endAt,
+        canAnswer: w.canAnswer,
+        canViewScore: hideScore ? false : w.canViewScore,
+        scorePublishStatus: w.scorePublishStatus,
+        scoresPublishedAt: w.scoresPublishedAt,
+        publishAt: w.publishAt,
+        secondsToStart: w.secondsToStart,
+        secondsToEnd: w.secondsToEnd,
+        secondsToPublish: w.secondsToPublish,
+        publishHint: publishHint(exam),
         rules: {
           allowBacktrack: exam.allowBacktrack,
           shuffleQuestion: exam.shuffleQuestion,
@@ -1062,9 +1471,106 @@ const server = http.createServer(async (req, res) => {
           cheatLevel: exam.cheatLevel,
           answerPolicy: exam.answerPolicy,
           partialScore: true,
-          retryLimit: '不限次数，取历次最高分'
+          retryLimit: '不限次数，取历次最高分',
+          publishPolicy: exam.publishPolicy || 'at_end',
+          scorePublishAt: exam.endAt || '',
+          scoreRuleText: scoreReleased(exam)
+            ? `成绩已于 ${fmtAt(exam.scoresPublishedAt)} 统一发布，标准答案同时开放`
+            : `成绩与标准答案于统一结束时间 ${fmtAt(exam.endAt)} 后统一发布`
         },
         history
+      });
+    }
+
+    /* §3.2 标准答案（教师/管理员可直接看；学员需本人已交卷且成绩已发布） */
+    m = p.match(/^\/api\/v1\/exams\/([\w-]+)\/standard-answers$/);
+    if (m && method === 'GET') {
+      need(me, expired);
+      sweepDueExams();
+      const exam = examById(m[1]);
+      if (!exam) return fail(res, 'NOT_FOUND', '考试不存在');
+      const isStaff = me.role !== 'student';
+      if (!isStaff) {
+        const mine = DB.attempts.some((a) => a.examId === exam.id && a.userId === me.id && a.status !== 'answering');
+        if (!mine) return fail(res, 'FORBIDDEN', '请先完成本场考试并交卷，才能查看标准答案', 403);
+      }
+      if (!scoreVisibleFor(exam)) {
+        return fail(res, 'BUSINESS_ERROR', `成绩尚未发布，标准答案将在 ${fmtAt(exam.endAt)} 开放`);
+      }
+      if (!exam.standardAnswerSet || exam.standardAnswerStatus !== 'ready') {
+        exam.standardAnswerSet = buildStandardAnswerSet(exam);
+        exam.standardAnswerStatus = 'ready';
+        exam.updatedAt = iso(now());
+        audit('系统', 'system', '生成标准答案', exam.id,
+          `「${exam.title}」按需生成标准答案 ${exam.standardAnswerSet.items.length} 题（来源 ${exam.standardAnswerSet.source}）`);
+        save();
+      }
+      const set = exam.standardAnswerSet;
+      const byQid = new Map((set.items || []).map((x) => [x.qid, x]));
+      const paper = paperById(exam.paperId) || { groups: [] };
+      const items = examQuestions(exam).map((q, i) => {
+        const hit = byQid.get(q.qid) || {};
+        return {
+          no: i + 1,
+          qid: q.qid,
+          type: q.type,
+          stem: q.stem,
+          options: q.options || [],
+          score: q.score,
+          groupName: ((paper.groups || []).find((g) => g.id === q.group) || {}).name || '',
+          standardAnswer: hit.answer || answerText(q.answer) || '见解析',
+          analysis: hit.analysis || q.analysis || '',
+          answerSource: hit.answerSource || 'bank',
+          confidence: typeof hit.confidence === 'number' ? hit.confidence : 1,
+          needsReview: !!hit.needsReview,
+          kp: q.kp || []
+        };
+      });
+      return ok(res, {
+        examId: exam.id,
+        title: exam.title,
+        publishAt: exam.endAt || '',
+        generatedAt: set.generatedAt || '',
+        model: set.model || '',
+        source: set.source || 'bank',
+        scoresPublishedAt: exam.scoresPublishedAt || null,
+        items
+      });
+    }
+
+    /* §3.2 手动/兜底发布成绩（幂等） */
+    m = p.match(/^\/api\/v1\/exams\/([\w-]+)\/publish-scores$/);
+    if (m && method === 'POST') {
+      need(me, expired, 'exam:manage');
+      const exam = examById(m[1]);
+      if (!exam) return fail(res, 'NOT_FOUND', '考试不存在');
+      /* 阶段守卫：成绩与标准答案的解锁时刻是统一结束时间，正常路径不得提前开放。
+         确需提前（如应急补发）时显式传 force=true，并留下审计差异。 */
+      const b = await body(req).catch(() => ({}));
+      const prePhase = examPhase(exam);
+      if (prePhase !== 'ended_pending_publish' && prePhase !== 'published' && exam.scorePublishStatus !== 'published' && !(b && b.force === true)) {
+        return fail(res, 'BUSINESS_ERROR',
+          prePhase === 'before_start'
+            ? `考试尚未开考（${fmtAt(exam.startAt)}），不能发布成绩`
+            : `考试尚未结束（${fmtAt(exam.endAt)}），成绩将与标准答案在结束后统一发布`);
+      }
+      const r = publishExamScores(exam, { operatorId: me.id, operatorName: me.name, operatorRole: me.role, teacher: me, manual: true });
+      if (r.skipped) {
+        return ok(res, {
+          examId: exam.id, alreadyPublished: true, skipped: true,
+          scoresPublishedAt: exam.scoresPublishedAt || null,
+          scorePublishStatus: exam.scorePublishStatus,
+          standardAnswerStatus: exam.standardAnswerStatus || 'pending'
+        });
+      }
+      return ok(res, {
+        examId: exam.id, alreadyPublished: false, skipped: false,
+        scoresPublishedAt: r.scoresPublishedAt,
+        scorePublishStatus: exam.scorePublishStatus,
+        standardAnswerStatus: exam.standardAnswerStatus,
+        graded: r.graded, events: r.events, admissions: r.admissions,
+        forced: r.forced, autoGraded: r.autoGraded, standardAnswers: r.standardAnswers,
+        message: `成绩已发布，共 ${r.graded} 份答卷，标准答案 ${r.standardAnswers} 题`
       });
     }
 
@@ -1073,15 +1579,33 @@ const server = http.createServer(async (req, res) => {
       need(me, expired);
       const exam = examById(m[1]);
       if (!exam) return fail(res, 'NOT_FOUND', '考试不存在');
+      /* ---- 开考时间硬闸门（契约 §3.2）：阶段只认服务端时钟 ---- */
+      const phase = examPhase(exam);
+      if (phase === 'closed') return fail(res, 'BUSINESS_ERROR', '考试已下架，暂不可作答');
+      const exists = DB.attempts.find((a) => a.examId === exam.id && a.userId === me.id && a.status === 'answering');
+      /* 已存在答题中答卷但当前不在窗口 → 先强制交卷再报超时（三种分支之一） */
+      if (exists && phase !== 'answering') {
+        forceSubmitAttempt(exists, exam, 'timeout');
+        return fail(res, 'BUSINESS_ERROR', '本次作答已超时并自动交卷，请联系监考教师确认成绩');
+      }
+      if (phase === 'before_start') return fail(res, 'BUSINESS_ERROR', `尚未到开考时间，考试将于 ${fmtAt(exam.startAt)} 开考`);
+      if (phase === 'ended_pending_publish' || phase === 'published') {
+        return fail(res, 'BUSINESS_ERROR', `考试已于 ${fmtAt(exam.endAt)} 结束，不能再作答`);
+      }
+      /* 窗口内仍需校验下架/前置章节等业务条件 */
       const un = unlockState(exam, me.id);
       if (!un.unlocked) return fail(res, 'BUSINESS_ERROR', un.reason);
-      const exists = DB.attempts.find((a) => a.examId === exam.id && a.userId === me.id && a.status === 'answering');
-      if (exists) return ok(res, { attemptId: exists.id, resumed: true });
+      if (exists) return ok(res, { attemptId: exists.id, resumed: true, deadlineAt: exists.deadlineAt, resumedPhase: phase });
       const paper = paperById(exam.paperId);
       const seedNum = Math.floor(Math.random() * 9999) + 1;
       let snap = snapshotOf(paper, seedNum);
       if (exam.shuffleQuestion) snap = seededShuffle(snap, seedNum);
       const started = now();
+      /* 关键：deadline = min(本卷时长, 统一结束时间)，endAt 是硬上限 */
+      const deadlineMs = Math.min(
+        started.getTime() + exam.duration * 60000,
+        exam.endAt ? new Date(exam.endAt).getTime() : Number.POSITIVE_INFINITY
+      );
       const att = {
         id: uid('att'),
         createdAt: iso(started),
@@ -1091,7 +1615,7 @@ const server = http.createServer(async (req, res) => {
         userId: me.id,
         status: 'answering',
         startedAt: iso(started),
-        deadlineAt: iso(new Date(started.getTime() + exam.duration * 60000)),
+        deadlineAt: iso(new Date(deadlineMs)),
         submittedAt: null,
         snapshot: snap,
         answers: {},
@@ -1100,9 +1624,9 @@ const server = http.createServer(async (req, res) => {
         reviews: []
       };
       DB.attempts.push(att);
-      audit(me.name, me.role, '开始考试', att.id, `进入「${exam.title}」`);
+      audit(me.name, me.role, '开始考试', att.id, `进入「${exam.title}」，答题截止 ${fmtAt(att.deadlineAt)}`);
       save();
-      return ok(res, { attemptId: att.id, deadlineAt: att.deadlineAt, resumed: false });
+      return ok(res, { attemptId: att.id, deadlineAt: att.deadlineAt, resumed: false, phase, endAt: exam.endAt || '' });
     }
 
     m = p.match(/^\/api\/v1\/attempts\/([\w-]+)$/);
@@ -1113,11 +1637,17 @@ const server = http.createServer(async (req, res) => {
       if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可访问他人答卷', 403);
       const exam = examById(a.examId);
       const remain = Math.max(0, Math.round((new Date(a.deadlineAt) - now()) / 1000));
+      /* 答题页需要本场统一结束时间做顶栏倒计时，并据此判断是否已封闭作答（契约 §3.2） */
+      const win = examWindow(exam);
       return ok(res, {
         id: a.id,
         examId: a.examId,
         examTitle: exam.title,
         status: a.status,
+        phase: win.phase,
+        endAt: exam.endAt || '',
+        publishAt: win.publishAt,
+        startAt: exam.startAt || '',
         deadlineAt: a.deadlineAt,
         remainSeconds: a.status === 'answering' ? remain : 0,
         allowBacktrack: exam.allowBacktrack,
@@ -1142,6 +1672,19 @@ const server = http.createServer(async (req, res) => {
       const a = DB.attempts.find((x) => x.id === m[1]);
       if (!a || a.userId !== me.id) return fail(res, 'FORBIDDEN', '不可保存他人答卷', 403);
       if (a.status !== 'answering') return fail(res, 'CONFLICT', '答卷已提交');
+      const exam = examById(a.examId);
+      /* ---- 作答窗口硬闸门（契约 §3.2）---- */
+      const phase = examPhase(exam);
+      if (phase !== 'answering') {
+        forceSubmitAttempt(a, exam, 'timeout');
+        return fail(res, 'CONFLICT', phase === 'before_start'
+          ? `尚未到开考时间，考试将于 ${fmtAt(exam.startAt)} 开考`
+          : `考试已结束，答案不再接收（统一结束时间 ${fmtAt(exam.endAt)}）`);
+      }
+      if (a.deadlineAt && now().getTime() > new Date(a.deadlineAt).getTime()) {
+        forceSubmitAttempt(a, exam, 'timeout');
+        return fail(res, 'CONFLICT', '答题时间已用尽，答卷已自动提交');
+      }
       const b = await body(req);
       Object.assign(a.answers, b.answers || {});
       a.updatedAt = iso(now());
@@ -1176,61 +1719,79 @@ const server = http.createServer(async (req, res) => {
       if (b && b.answers) Object.assign(a.answers, b.answers);
       const paper = paperById(a.paperId);
       const exam = examById(a.examId);
+      /* 已超 deadline 或超统一结束时间仍接受本次提交：用已保存答案判分并标超时来源 */
+      const overDeadline = a.deadlineAt ? now().getTime() > new Date(a.deadlineAt).getTime() : false;
+      const overEnd = exam.endAt ? now().getTime() > new Date(exam.endAt).getTime() : false;
+      const timedOut = overDeadline || overEnd;
       const result = gradeAttempt(paper, a.snapshot, a.answers);
-      Object.assign(a, {
-        status: 'submitted',
-        submittedAt: iso(now()),
-        objectiveScore: result.objective,
-        essayScore: result.essay,
-        totalScore: result.total,
-        groups: result.groups,
-        dualPass: result.dualPass,
-        totalPassed: result.totalPassed,
-        failReason: result.failReason,
-        failType: result.failType,
-        level: result.level,
-        details: result.details
-      });
+      applyGradeResult(a, result);
+      a.submittedAt = iso(now());
+      if (timedOut) {
+        a.submitReason = 'timeout';
+        a.autoSubmitted = true;
+      } else {
+        a.submitReason = 'manual';
+        a.autoSubmitted = false;
+      }
       /* 交卷只记审计留痕，不产生跨平台事件：§11.3 清单里没有 exam.submitted，
-         对外联动只发 exam.passed / exam.failed（成绩生效时由下方 emitBusiness 统一发出） */
-      audit(me.name, me.role, '提交答卷', a.id, `「${exam.title}」客观题 ${result.objective} 分`);
-      // 无简答题则直接生效
+         对外联动只发 exam.passed / exam.failed（成绩生效时由 settleOutcome 统一发出） */
+      audit(me.name, me.role, '提交答卷', a.id, `「${exam.title}」客观题 ${result.objective} 分${timedOut ? '（超时提交）' : ''}`);
+      // 无简答题则直接判分完成
       const hasEssay = a.snapshot.some((q) => q.type === 'essay');
       if (!hasEssay) {
         a.status = 'graded';
+        a.gradedAt = a.gradedAt || a.submittedAt;
         a.updatedAt = iso(now());
         a.updatedBy = me.id;
-        let adm = null;
-        if (result.dualPass && exam.type !== 'chapter_quiz') { const r = issueAdmission(a, exam); adm = r.admission; }
-        emitBusiness(result.dualPass ? 'exam.passed' : 'exam.failed', me.id, {
-          attemptId: a.id, examId: exam.id, examType: exam.type, userId: a.userId,
-          totalScore: result.total, dualPass: result.dualPass, admissionId: adm ? adm.id : null
-        });
       }
+      /* at_end 策略：成绩生效与事件、准入一律推迟到发布时刻；immediate 保留改造前旧行为 */
+      const deferred = (exam.publishPolicy || 'at_end') === 'at_end' && exam.scorePublishStatus !== 'published';
+      if (!hasEssay) settleOutcome(a, exam, { operatorId: me.id });
       save();
       return ok(res, {
         attemptId: a.id,
-        objectiveScore: result.objective,
-        totalScore: result.total,
+        /* 未发布前不回传分数，避免 R2 提前泄露（immediate 策略保持原样） */
+        objectiveScore: deferred ? null : result.objective,
+        totalScore: deferred ? null : result.total,
         status: a.status,
         needReview: hasEssay,
-        message: hasEssay ? '简答题已进入 AI 初评与教师确认队列' : '成绩已生效'
+        submitReason: a.submitReason,
+        autoSubmitted: a.autoSubmitted,
+        scorePublishAt: exam.endAt || '',
+        scoreVisible: !deferred,
+        hasEssay,
+        message: deferred
+          ? (hasEssay
+            ? `已交卷，简答题待教师确认，成绩将于 ${fmtAt(exam.endAt)} 统一发布`
+            : `已交卷，成绩将于 ${fmtAt(exam.endAt)} 统一发布`)
+          : (hasEssay ? '简答题已进入 AI 初评与教师确认队列' : '成绩已生效')
       });
     }
 
     m = p.match(/^\/api\/v1\/attempts\/([\w-]+)\/result$/);
     if (m && method === 'GET') {
       need(me, expired);
+      /* 懒触发：结果页打开时先扫一遍到期考试，保证 30s 内可见（契约 §3.4） */
+      sweepDueExams();
       const a = DB.attempts.find((x) => x.id === m[1]);
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
       /* §8.2 数据范围：成绩单只对本人开放，教师/管理员可查（阅卷与统计需要） */
       if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可查看他人成绩单', 403);
       const exam = examById(a.examId);
       const paper = paperById(a.paperId);
+      const w = examWindow(exam);
+      /* §3.2 成绩可见性：教师/管理员不受限；学员需已交卷且成绩已发布 */
+      const isStaff = me.role !== 'student';
+      const scoreVisible = isStaff || (a.status !== 'answering' && scoreVisibleFor(exam));
       const graded = a.status === 'graded';
-      const policy = exam.answerPolicy;
-      const canSeeAnswer = graded || policy === 'after_submit';
-      const admission = DB.admissions.find((x) => x.attemptId === a.id);
+      /* 答案与解析同样锁在发布时刻之后；immediate 策略下沿用原有 answerPolicy 语义 */
+      const answerVisible = scoreVisible && (graded || exam.answerPolicy === 'after_submit');
+      const admission = scoreVisible ? (DB.admissions.find((x) => x.attemptId === a.id) || null) : null;
+      const groups = scoreVisible
+        ? a.groups
+        : (a.groups || []).map((g) => ({ ...g, score: null, rate: null, passed: null }));
+      /* 题库没给答案的题（多为简答），发布后用 AI 标准答案兜底，保证详情页有答案可看 */
+      const stdMap = new Map((((exam.standardAnswerSet || {}).items) || []).map((x) => [x.qid, x]));
       return ok(res, {
         id: a.id,
         examId: a.examId,
@@ -1239,37 +1800,52 @@ const server = http.createServer(async (req, res) => {
         paperTitle: paper.title,
         status: a.status,
         submittedAt: a.submittedAt,
-        totalScore: a.totalScore,
-        objectiveScore: a.objectiveScore,
-        essayScore: a.essayScore,
+        /* 未发布：分数类字段全部置空（契约 §3.2 逐项要求） */
+        totalScore: scoreVisible ? a.totalScore : null,
+        objectiveScore: scoreVisible ? a.objectiveScore : null,
+        essayScore: scoreVisible ? a.essayScore : null,
         passLine: round1(paper.totalScore * paper.passRate),
-        totalPassed: a.totalPassed,
-        dualPass: graded ? a.dualPass : null,
-        estimateDualPass: a.dualPass,
-        failReason: graded ? a.failReason : '简答题待教师确认，成绩尚未生效',
-        failType: a.failType,
-        level: a.level,
-        groups: a.groups,
+        totalPassed: scoreVisible ? a.totalPassed : null,
+        dualPass: scoreVisible && graded ? a.dualPass : null,
+        estimateDualPass: scoreVisible ? a.dualPass : null,
+        failReason: scoreVisible ? (graded ? a.failReason : '简答题待教师确认，成绩尚未生效') : null,
+        failType: scoreVisible ? a.failType : null,
+        level: scoreVisible ? a.level : null,
+        groups,
         events: a.events,
-        admission: admission || null,
-        canSeeAnswer,
-        answersLocked: !canSeeAnswer,
-        details: a.details.map((d) => {
-          const snap = a.snapshot.find((s) => s.qid === d.qid);
+        admission,
+        canSeeAnswer: answerVisible,
+        answersLocked: !answerVisible,
+        /* ---- exam-window 追加字段 ---- */
+        scoreVisible,
+        phase: w.phase,
+        publishAt: w.publishAt,
+        scoresPublishedAt: w.scoresPublishedAt,
+        secondsToPublish: w.secondsToPublish,
+        scorePublishStatus: w.scorePublishStatus,
+        publishHint: scoreVisible ? '成绩已发布' : `成绩将于 ${fmtAt(exam.endAt)} 统一发布`,
+        details: (a.details || []).map((d) => {
+          const snap = a.snapshot.find((s) => s.qid === d.qid) || {};
           return {
             qid: d.qid,
             type: d.type,
             stem: snap.stem,
             options: optionList(snap),
             score: d.score,
-            awarded: d.awarded,
+            awarded: scoreVisible ? d.awarded : null,
             group: d.group,
             groupName: (a.groups || []).find((g) => g.id === d.group)?.name || '',
-            answer: canSeeAnswer ? snap.answer : null,
-            analysis: canSeeAnswer ? snap.analysis : null,
+            answer: answerVisible
+              ? (bankAnswer(snap) !== null ? bankAnswer(snap) : ((stdMap.get(d.qid) || {}).answer || null))
+              : null,
+            analysis: answerVisible
+              ? (snap.analysis || (stdMap.get(d.qid) || {}).analysis || null)
+              : null,
+            /* 自己的作答可以回看，不受发布状态影响 */
             myAnswer: d.answer,
-            ai: d.ai || null,
-            review: (a.reviews || []).find((r) => r.qid === d.qid) || null,
+            answerVisible,
+            ai: scoreVisible ? (d.ai || null) : null,
+            review: scoreVisible ? ((a.reviews || []).find((r) => r.qid === d.qid) || null) : null,
             chapterId: snap.chapterId,
             kp: snap.kp
           };
@@ -1279,9 +1855,19 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/v1/records') {
       need(me, expired);
+      sweepDueExams();
+      /* §3.6 侧路封堵：学员未到发布时刻，分数与达标结论置空，只保留状态与时间 */
       const rows = attemptsOf(me.id).slice()
         .sort((a, b) => ((a.submittedAt || a.startedAt) < (b.submittedAt || b.startedAt) ? 1 : -1))
-        .map(attemptBrief);
+        .map((a) => {
+          const exam = examById(a.examId);
+          const row = attemptBrief(a);
+          const visible = me.role !== 'student' || scoreVisibleFor(exam);
+          row.scoreVisible = visible;
+          row.publishAt = exam ? (exam.endAt || '') : '';
+          row.phase = exam ? examPhase(exam) : '';
+          return visible ? row : maskAttemptScore(row);
+        });
       return ok(res, paginate(rows, url));
     }
 
@@ -1292,6 +1878,9 @@ const server = http.createServer(async (req, res) => {
       attemptsOf(me.id)
         .filter((a) => a.status === 'graded')
         .forEach((a) => {
+          const exam = examById(a.examId);
+          /* §3.6 侧路封堵：标准答案原文只在成绩发布后可见 */
+          const answerVisible = me.role !== 'student' || scoreVisibleFor(exam);
           (a.details || []).forEach((d) => {
             if (d.type === 'essay') return;
             if (d.level === 'full') return;
@@ -1303,8 +1892,10 @@ const server = http.createServer(async (req, res) => {
               stem: snap.stem,
               type: d.type,
               options: snap.options,
-              answer: snap.answer,
-              analysis: snap.analysis,
+              answer: answerVisible ? snap.answer : null,
+              analysis: answerVisible ? snap.analysis : null,
+              answerVisible: answerVisible && (prev ? prev.answerVisible : true),
+              publishAt: exam ? (exam.endAt || '') : '',
               myAnswer: d.answer,
               kp: snap.kp,
               chapterId: snap.chapterId,
@@ -1984,6 +2575,8 @@ const server = http.createServer(async (req, res) => {
       const startAt = b.startAt ? iso(new Date(b.startAt)) : iso(now());
       const endAt = b.endAt ? iso(new Date(b.endAt)) : iso(new Date(now() + 90 * 24 * 3600 * 1000));
       if (new Date(endAt) <= new Date(startAt)) return fail(res, 'VALIDATION_ERROR', '截止时间必须晚于开放时间');
+      /* ---- 成绩发布策略（契约 §3.2 发布接口）：at_end 到期自动发布；immediate 发布即发布 ---- */
+      const publishPolicy = b.publishPolicy === 'immediate' ? 'immediate' : 'at_end';
       const missing = d.items.filter((it) => !DB.questions.find((q) => q.id === it.qid));
       if (missing.length) return fail(res, 'BUSINESS_ERROR', `有 ${missing.length} 道题目已从题库删除，无法发布，请重新组卷`);
       const paper = {
@@ -2018,6 +2611,12 @@ const server = http.createServer(async (req, res) => {
         shuffleOption: b.shuffleOption !== false,
         cheatLevel: ['low', 'medium', 'high'].includes(b.cheatLevel) ? b.cheatLevel : 'medium',
         answerPolicy: b.answerPolicy === 'immediately' ? 'immediately' : 'after_grading',
+        /* exam-window 契约 §2：时间窗与成绩发布字段 */
+        publishPolicy,
+        scorePublishStatus: publishPolicy === 'immediate' ? 'published' : 'scheduled',
+        scoresPublishedAt: publishPolicy === 'immediate' ? iso(now()) : null,
+        standardAnswerStatus: 'pending',
+        standardAnswerSet: null,
         status: 'published',
         remark: String(b.remark || '').trim() || `发布于 ${iso(now()).replace('T', ' ').slice(0, 16)}`,
         documentId: d.id,
@@ -2032,15 +2631,26 @@ const server = http.createServer(async (req, res) => {
         updatedBy: me.id
       };
       DB.exams.push(exam);
+      /* immediate 策略：发布即视为成绩已发布，同步生成标准答案（契约 §3.2 发布接口） */
+      if (publishPolicy === 'immediate') {
+        exam.standardAnswerSet = buildStandardAnswerSet(exam);
+        exam.standardAnswerStatus = 'ready';
+      }
       d.examId = exam.id;
       d.publishedAt = exam.publishedAt;
       d.publishedBy = me.id;
       d.publishedByName = me.name;
       d.updatedAt = iso(now());
       d.updatedBy = me.id;
-      audit(me.name, me.role, '发布考试', exam.id, `「${title}」由文档《${d.title}》发布，${d.questionCount} 题 / ${d.totalScore} 分 / ${duration} 分钟`);
+      audit(me.name, me.role, '发布考试', exam.id, `「${title}」由文档《${d.title}》发布，${d.questionCount} 题 / ${d.totalScore} 分 / ${duration} 分钟；成绩${publishPolicy === 'immediate' ? '立即发布' : `于 ${fmtAt(endAt)} 统一发布`}`);
       save();
-      return ok(res, { examId: exam.id, paperId: paper.id, title, status: exam.status, startAt, endAt, document: pubDocRow(d) });
+      return ok(res, {
+        examId: exam.id, paperId: paper.id, title, status: exam.status, startAt, endAt,
+        publishPolicy: exam.publishPolicy,
+        scorePublishStatus: exam.scorePublishStatus,
+        scorePublishAt: publishPolicy === 'immediate' ? exam.scoresPublishedAt : endAt,
+        document: pubDocRow(d)
+      });
     }
 
     if (p === '/api/v1/publish/exams' && method === 'GET') {
@@ -2078,7 +2688,14 @@ const server = http.createServer(async (req, res) => {
           gradedCount: graded.length,
           avgScore: graded.length ? round1(graded.reduce((s, a) => s + (a.totalScore || 0), 0) / graded.length) : null,
           passCount: graded.filter((a) => a.dualPass).length,
-          remark: e.remark || ''
+          remark: e.remark || '',
+          /* exam-window：发布管理页展示成绩发布状态与阶段 */
+          publishPolicy: e.publishPolicy || 'at_end',
+          scorePublishStatus: e.scorePublishStatus || 'scheduled',
+          scoresPublishedAt: e.scoresPublishedAt || null,
+          standardAnswerStatus: e.standardAnswerStatus || 'pending',
+          phase: examPhase(e),
+          publishHint: publishHint(e)
         };
       });
       const all = DB.exams.map((e) => ({ status: e.status, source: e.source || (e.documentId ? 'doclib' : 'seed') }));
@@ -2121,7 +2738,10 @@ const server = http.createServer(async (req, res) => {
     /* ---- 阅卷中心 ---- */
     if (p === '/api/v1/grading/queue') {
       need(me, expired, 'exam:grade');
-      const pending = DB.attempts.filter((a) => a.status === 'submitted');
+      /* 到期自动落分的简答卷（reviewMode='auto'）仍需留在队列里，教师可复核改分（契约 §3.3③/§8） */
+      const pending = DB.attempts.filter((a) =>
+        a.status === 'submitted' ||
+        (a.status === 'graded' && a.reviewMode === 'auto' && !(a.reviews || []).length));
       return ok(res, pending.map((a) => {
         const exam = examById(a.examId);
         const u = userById(a.userId);
@@ -2180,7 +2800,9 @@ const server = http.createServer(async (req, res) => {
       need(me, expired, 'exam:grade');
       const a = DB.attempts.find((x) => x.id === m[1]);
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
-      if (a.status === 'graded') return ok(res, { alreadyGraded: true });
+      /* grade 但来自到期自动落分（reviewMode='auto'）时允许教师复核改分，其余已归档答卷不再重复确认 */
+      if (a.status === 'graded' && a.reviewMode !== 'auto') return ok(res, { alreadyGraded: true });
+      const correcting = a.status === 'graded' && a.reviewMode === 'auto';
       const b = await body(req);
       const items = b.items || [];
       a.reviews = items.map((it) => ({
@@ -2225,17 +2847,25 @@ const server = http.createServer(async (req, res) => {
         failReason: dualPass ? '' : !totalPassed ? `总分 ${total} 分低于及格线 ${passLine} 分` : `${weak.map((g) => `${g.name}得分率 ${Math.round(g.rate * 100)}%`).join('、')}，低于达标线`,
         failType: dualPass ? '' : !totalPassed ? (weak.length ? 'both' : 'total') : 'group'
       });
-      let adm = null;
-      if (dualPass && exam.type !== 'chapter_quiz') { const r = issueAdmission(a, exam, me); adm = r.admission; }
       a.updatedAt = iso(now());
       a.updatedBy = me.id;
-      emitBusiness(dualPass ? 'exam.passed' : 'exam.failed', me.id, {
-        attemptId: a.id, examId: exam.id, examType: exam.type, userId: a.userId,
-        totalScore: total, dualPass, admissionId: adm ? adm.id : null
-      });
-      audit(me.name, me.role, '阅卷确认', a.id, `确认 ${items.length} 道简答题，总分 ${total}，${dualPass ? '双达标通过' : '未达标'}`);
+      a.reviewMode = 'teacher';
+      /* 到期自动落分后教师改分：允许重发一次结论事件，下游据此修正准入（契约 §8） */
+      if (correcting) a.eventsPublished = false;
+      /* at_end 且未发布：准入与事件推迟到成绩发布时刻（契约 §3.2 / §3.3），避免提前泄露达标结果 */
+      const out = settleOutcome(a, exam, { operatorId: me.id, teacher: me });
+      audit(me.name, me.role, '阅卷确认', a.id,
+        `确认 ${items.length} 道简答题，总分 ${total}，${dualPass ? '双达标通过' : '未达标'}${out.deferred ? `（成绩待 ${fmtAt(exam.endAt)} 统一发布）` : ''}`);
       save();
-      return ok(res, { totalScore: total, dualPass, groups, admission: adm });
+      return ok(res, {
+        totalScore: scoreReleased(exam) || (exam.publishPolicy || 'at_end') === 'immediate' ? total : null,
+        dualPass: scoreReleased(exam) || (exam.publishPolicy || 'at_end') === 'immediate' ? dualPass : null,
+        /* 成绩未发布时，阅卷确认的响应也不能带回知识点组分数（§3.6 口径一致） */
+        groups: out.deferred ? groups.map((g) => ({ ...g, score: null, rate: null, passed: null })) : groups,
+        admission: out.admission || null,
+        outcomeDeferred: !!out.deferred,
+        message: out.deferred ? `阅卷已完成，成绩将于 ${fmtAt(exam.endAt)} 统一发布` : (correcting ? '改分已生效，结论事件已重新下发' : '成绩已生效')
+      });
     }
 
     /* ---- 分析看板 ---- */
@@ -2487,4 +3117,18 @@ process.on('uncaughtException', (e) => {
 process.on('unhandledRejection', (e) => {
   logLine(`unhandledRejection: ${e && e.message ? e.message : e}`);
 });
+/* 到期自动发布成绩的调度（契约 §3.4）：
+   - 常驻进程靠定时器，YJ_SCORE_TICK_MS 默认 30s，unref 掉不阻塞退出；
+   - 无长驻进程/测试环境靠 /hall、/exams/:id、/attempts/:id/result 三入口懒触发兜底 */
+const SCORE_TICK_MS = Math.max(1000, Number(process.env.YJ_SCORE_TICK_MS || 30000));
+setInterval(() => {
+  try { sweepDueExams(); } catch (e) { logLine(`定时发布成绩异常：${e && e.message ? e.message : e}`); }
+}, SCORE_TICK_MS).unref();
+setTimeout(() => {
+  try {
+    const n = sweepDueExams();
+    if (n) logLine(`启动扫描：已自动发布 ${n} 场考试的成绩`);
+  } catch (e) { logLine(`启动扫描异常：${e && e.message ? e.message : e}`); }
+}, 3000).unref();
+
 listen(PORT, PORT === 80 ? 8090 : 0);

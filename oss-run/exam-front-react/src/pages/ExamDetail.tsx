@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Button, Card, Descriptions, Typography } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../api';
-import { formatDateTime, formatDateTimeRange, formatPercent, formatScore } from '../utils/format';
+import { formatDateTime, formatPercent, formatScore } from '../utils/format';
 import { dict } from '../constants/dictionary';
 import { PageContainer, PageLoading, Section, DataTable, StatusTag } from '../components';
 
@@ -34,6 +34,39 @@ export default function ExamDetail() {
 
   const dist = Object.entries(d.typeDist || {});
 
+  /* 阶段由服务端判定，前端只按 phase 给文案与可用性 */
+  const phase = d.phase;
+  const publishAt = d.publishAt || d.endAt;
+  const primaryLabel =
+    phase === 'before_start'
+      ? d.publishHint
+        ? `未到开考时间（${d.publishHint}）`
+        : '未到开考时间'
+      : phase === 'ended_pending_publish'
+        ? '考试已结束'
+        : phase === 'published'
+          ? '查看成绩'
+          : phase === 'closed'
+            ? dict('examPhase', 'closed').label
+            : !d.unlocked && d.lockReason
+              ? d.lockReason
+              : d.bestAttemptId
+                ? '重新开始（取最高分）'
+                : '开始考试';
+  const primaryDisabled =
+    phase === 'before_start' || phase === 'ended_pending_publish' || phase === 'closed'
+      ? true
+      : phase === 'published'
+        ? !d.bestAttemptId
+        : !d.unlocked;
+  const onPrimary = () => {
+    if (phase === 'published') {
+      if (d.bestAttemptId) nav(`/result/${d.bestAttemptId}`);
+      return;
+    }
+    start();
+  };
+
   return (
     <PageContainer title={d.title} description={d.paperDesc || d.remark}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 16, alignItems: 'start' }}>
@@ -46,8 +79,11 @@ export default function ExamDetail() {
                 {d.questionCount} 题 / {formatScore(d.totalScore)} 分
               </Descriptions.Item>
               <Descriptions.Item label="及格线">{formatScore(d.passLine)} 分</Descriptions.Item>
-              <Descriptions.Item label="开放时间" span={2}>
-                {formatDateTimeRange(d.startAt, d.endAt)}
+              <Descriptions.Item label="统一开考时间">{formatDateTime(d.startAt)}</Descriptions.Item>
+              <Descriptions.Item label="统一结束时间">{formatDateTime(d.endAt)}</Descriptions.Item>
+              <Descriptions.Item label="成绩发布时间" span={2}>
+                {formatDateTime(publishAt)}
+                <span style={{ color: '#8A97A8', marginLeft: 6 }}>· 到期自动发布</span>
               </Descriptions.Item>
               <Descriptions.Item label="防作弊等级">{d.rules.cheatLevel}</Descriptions.Item>
             </Descriptions>
@@ -78,7 +114,12 @@ export default function ExamDetail() {
               columns={[
                 { title: '答卷', dataIndex: 'id' },
                 { title: '状态', dataIndex: 'status', width: 100, render: (s: string) => <StatusTag kind="recordStatus" value={s} /> },
-                { title: '总分', dataIndex: 'totalScore', width: 80, render: (v: number) => formatScore(v) },
+                {
+                  title: '总分',
+                  dataIndex: 'totalScore',
+                  width: 80,
+                  render: (v: number, r: any) => (r.scoreVisible === false ? '—' : formatScore(v))
+                },
                 {
                   title: '判定',
                   dataIndex: 'dualPass',
@@ -119,8 +160,8 @@ export default function ExamDetail() {
               </>
             )}
           </Card>
-          <Button type="primary" size="large" block loading={starting} disabled={!d.unlocked} onClick={start}>
-            {d.unlocked ? (d.bestAttemptId ? '重新开始（取最高分）' : '开始考试') : d.lockReason}
+          <Button type="primary" size="large" block loading={starting} disabled={primaryDisabled} onClick={onPrimary}>
+            {primaryLabel}
           </Button>
           <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 10 }}>
             进入答题后系统将记录切屏、退出全屏、复制粘贴等行为事件（仅留痕，供教师复核）。
