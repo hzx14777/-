@@ -1,0 +1,194 @@
+{
+  "summary": {
+    "total": 37,
+    "passed": 37,
+    "failed": 0
+  },
+  "results": [
+    {
+      "name": "电脑端默认渲染电脑版外壳",
+      "ok": true,
+      "detail": "{\"hasShell\":true,\"device\":\"desktop\"}"
+    },
+    {
+      "name": "顶栏有视图切换器且含两个选项",
+      "ok": true,
+      "detail": "电脑版 | 手机版"
+    },
+    {
+      "name": "当前视图标识为「电脑版」且高亮唯一",
+      "ok": true,
+      "detail": "current=电脑版 label=当前视图"
+    },
+    {
+      "name": "电脑端不显示手机专用的紧凑按钮",
+      "ok": true,
+      "detail": "backBtn="
+    },
+    {
+      "name": "账号菜单含「当前视图 电脑版」状态行",
+      "ok": true,
+      "detail": "当前视图电脑版"
+    },
+    {
+      "name": "账号菜单含「切换到手机版视图」入口",
+      "ok": true,
+      "detail": "当前视图电脑版 | 切换到手机版视图 | 退出登录"
+    },
+    {
+      "name": "点击「手机版」后渲染手机版外壳",
+      "ok": true,
+      "detail": "{\"hasShell\":true,\"device\":\"mobile\"}"
+    },
+    {
+      "name": "地址未变化（不跳转、不换 URL）",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/hall"
+    },
+    {
+      "name": "未丢失登录态（仍在受保护页）",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/hall"
+    },
+    {
+      "name": "设备框宽度收在 430px",
+      "ok": true,
+      "detail": "shellWidth=430"
+    },
+    {
+      "name": "设备框水平居中",
+      "ok": true,
+      "detail": "left=505 vw=1440 width=430"
+    },
+    {
+      "name": "底部 Tab 与设备框同宽同位置",
+      "ok": true,
+      "detail": "tab=505/430"
+    },
+    {
+      "name": "电脑预览时无横向溢出",
+      "ok": true,
+      "detail": "doc=1440 vw=1440"
+    },
+    {
+      "name": "顶栏出现「手机版视图」状态标识",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "顶栏出现返回电脑版的图标入口",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "吸底操作栏与设备框同宽同位置",
+      "ok": true,
+      "detail": "{\"x\":505,\"w\":430}"
+    },
+    {
+      "name": "考试详情页在框内无横向溢出",
+      "ok": true,
+      "detail": "{\"doc\":1440,\"vw\":1440}"
+    },
+    {
+      "name": "抽屉左边缘不超出设备框",
+      "ok": true,
+      "detail": "{\"x\":505,\"w\":272}"
+    },
+    {
+      "name": "抽屉含「当前视图 手机版」状态行",
+      "ok": true,
+      "detail": "当前视图 手机版 手动指定"
+    },
+    {
+      "name": "抽屉「切换到电脑版」回到电脑版外壳",
+      "ok": true,
+      "detail": "{\"hasShell\":true,\"device\":\"desktop\"}"
+    },
+    {
+      "name": "切回后地址仍是原页面",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/hall"
+    },
+    {
+      "name": "切回后当前视图标识为「电脑版」",
+      "ok": true,
+      "detail": "电脑版"
+    },
+    {
+      "name": "切回后侧栏导航仍在（管理员 11 项）",
+      "ok": true,
+      "detail": "nav=11"
+    },
+    {
+      "name": "连续 3 轮双向切换，页面与状态均保持",
+      "ok": true,
+      "detail": "url=http://127.0.0.1/yj/wrong"
+    },
+    {
+      "name": "刷新后仍保持手机版（不被拉回）",
+      "ok": true,
+      "detail": "{\"device\":\"mobile\",\"w\":430}"
+    },
+    {
+      "name": "刷新后登录态保持",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/wrong"
+    },
+    {
+      "name": "设备框内 Tab 导航正常",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/wrong"
+    },
+    {
+      "name": "设备框内抽屉菜单项完整（10 项 + 账号操作）",
+      "ok": true,
+      "detail": "items=14"
+    },
+    {
+      "name": "清除偏好后按设备恢复电脑版",
+      "ok": true,
+      "detail": "desktop"
+    },
+    {
+      "name": "手机默认手机版且不套设备框",
+      "ok": true,
+      "detail": "w=390"
+    },
+    {
+      "name": "真机不显示「手机版视图」标识",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "真机不显示顶栏电脑版按钮",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "手机切到电脑版后顶栏出现「切换回手机版」",
+      "ok": true,
+      "detail": "backBtn=切换回手机版"
+    },
+    {
+      "name": "手机电脑版下无横向溢出",
+      "ok": true,
+      "detail": "doc=390 vw=390"
+    },
+    {
+      "name": "点「切换回手机版」回到手机版",
+      "ok": true,
+      "detail": "{\"device\":\"mobile\"}"
+    },
+    {
+      "name": "手机端连续 3 轮双向切换正常",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/hall"
+    },
+    {
+      "name": "全程无 JS 报错",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

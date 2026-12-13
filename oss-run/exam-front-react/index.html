@@ -2,8 +2,56 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="theme-color" content="#ffffff" />
     <title>警院智慧考试平台</title>
+    <script>
+      /* 首帧设备判定（方案 D）：在 React 挂载前把结果写到 <html>，避免「先桌面后移动」的跳动。
+       *
+       * 本脚本是 src/device.tsx 的等价实现，两处阈值与优先级必须一致：
+       *   优先级：?device=mobile|desktop 强制 > localStorage 手动选择 > 自动嗅探
+       *   自动嗅探：(触控为主 或 移动 UA) 且 [宽度 ≤ 820 或 (宽度 ≤ 1024 且 高度 ≤ 500)]
+       *   后一段用于横屏手机（如 844×390、926×428）：横屏时宽度超过 820，靠「矮」识别。
+       * 改动任一处请同步另一处，否则首帧样式与运行时布局会不一致。
+       */
+      (function () {
+        try {
+          var MAX = 820;
+          var MAX_LAND_W = 1024;
+          var MAX_LAND_H = 500;
+          var pref = null;
+          try {
+            var v = localStorage.getItem('yj_device_pref');
+            if (v === 'mobile' || v === 'desktop') pref = v;
+          } catch (e) {}
+
+          var forced = null;
+          try {
+            var q = new URLSearchParams(window.location.search).get('device');
+            if (q === 'mobile' || q === 'desktop') forced = q;
+          } catch (e) {}
+
+          var mode = forced || pref;
+          if (!mode) {
+            var w = window.innerWidth || document.documentElement.clientWidth || 0;
+            var h = window.innerHeight || document.documentElement.clientHeight || 0;
+            var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+            var ua = /Android|iPhone|iPod|Windows Phone|IEMobile|Mobile|MicroMessenger|HarmonyOS/i.test(
+              navigator.userAgent || ''
+            );
+            var phone = (coarse || ua) && (w <= MAX || (w <= MAX_LAND_W && h <= MAX_LAND_H));
+            mode = phone ? 'mobile' : 'desktop';
+          }
+
+          var el = document.documentElement;
+          el.setAttribute('data-device', mode);
+          el.className += mode === 'mobile' ? ' yj-mobile' : ' yj-desktop';
+        } catch (e) {
+          /* 判定失败时不写标记，React 侧仍会按 device.tsx 的判定渲染 */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

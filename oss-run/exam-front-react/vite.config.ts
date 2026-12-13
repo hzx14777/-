@@ -8,6 +8,9 @@ import react from '@vitejs/plugin-react';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const target = env.YJ_DEV_PROXY || 'http://127.0.0.1:8090';
+  /* App 打包形态（APK）：与生产同等压缩、无 sourcemap，但产物独立目录，避免覆盖 Web 包 */
+  const isApp = mode === 'app';
+  const isProdLike = mode === 'production' || isApp;
 
   return {
     plugins: [react()],
@@ -20,11 +23,11 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
-      outDir: 'dist',
+      outDir: isApp ? 'dist-app' : 'dist',
       chunkSizeWarningLimit: 2048,
       /* §14 生产环境不输出调试信息 */
-      minify: mode === 'production' ? 'esbuild' : false,
-      sourcemap: mode !== 'production'
+      minify: isProdLike ? 'esbuild' : false,
+      sourcemap: !isProdLike
     }
   };
 });

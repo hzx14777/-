@@ -1,0 +1,60 @@
+schema_version: 1
+request_id: ad7078af-8136-4909-ae14-fe49afe9eaa5
+created_at: 2026-11-05T23:15:00+08:00
+updated_at: 2026-11-05T23:15:00+08:00
+
+entry_type: full_pipeline
+stage_chain: [1, 2, 3]
+
+output_docx_path: "C:\\Users\\24243\\Desktop\\考试平台2\\output\\ad7078af-8136-4909-ae14-fe49afe9eaa5\\stage3\\考试平台跨子系统对接接口设计说明.docx"
+output_docx_user_specified: false
+
+current_stage: 3
+
+stages:
+  stage_0:
+    status: completed
+    completed_at: 2026-11-05T23:15:00+08:00
+    decision: full_pipeline
+
+  stage_1:
+    status: completed
+    started_at: 2026-11-05T23:16:00+08:00
+    completed_at: 2026-11-05T23:22:00+08:00
+    output_path: "stage1/final_draft.md"
+    genre: general
+    expert_used: general-writer
+    route_tag: general_writing
+
+  stage_2:
+    status: completed
+    started_at: 2026-11-05T23:16:00+08:00
+    completed_at: 2026-11-05T23:40:00+08:00
+    route: html-template
+    html_sub: null
+    output_path: "stage2/formatted-跨子系统对接接口设计说明.html"
+    output_format: html
+    skills_invoked: [design-token, doc-typeset, html-review]
+    design_tokens_path: "stage2/design_tokens.json"
+    fallback: false
+    fallback_reason: null
+    review_note: "html-review 首检 45 分→定向修正一次→复检 79 分；security/structure/genre/decoration 全过，残留 TQ-03(h2 后缺导语)与两处 DT-03 复合 padding 裸值（低危非否决项），按协议以当前最佳 HTML 进入 Stage 3"
+
+  stage_3:
+    status: completed
+    started_at: 2026-11-05T23:41:00+08:00
+    completed_at: 2026-11-05T23:44:00+08:00
+    executor: doc-converter
+    input_format: html
+    output_path: "C:\\Users\\24243\\Desktop\\考试平台2\\output\\ad7078af-8136-4909-ae14-fe49afe9eaa5\\stage3\\考试平台跨子系统对接接口设计说明.docx"
+    skill_used: ["html-to-doc"]
+    present_files_opened: true
+    fallback: false
+    fallback_reason: null
+    convert_note: "convert_doc.py --require-page-furniture --no-verify 退出码 0；preflight.passed=true（has_page_rule=true，无 issues）；aigc_tag=true；chunks=null"
+
+consistency_check:
+  output_files_exist: true
+  stage_chain_complete: true
+  last_checked_at: 2026-11-05T23:44:00+08:00
+  errors: []

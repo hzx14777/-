@@ -36,13 +36,50 @@ STAGE="$(mktemp -d)"
 PKGROOT="${STAGE}/yj-exam"
 mkdir -p "${PKGROOT}/yj-bff/data" "${PKGROOT}/exam-front-react"
 
-cp "${ROOT}/yj-bff/server.js" "${ROOT}/yj-bff/engine.js" "${ROOT}/yj-bff/seed.js" "${PKGROOT}/yj-bff/"
+# 后端所有顶层模块一并打包（不再逐个列举：新增 learning/training/scores 等模块时
+# 漏写一行就会导致线上 MODULE_NOT_FOUND，服务起不来）
+for f in "${ROOT}"/yj-bff/*.js; do
+  cp "$f" "${PKGROOT}/yj-bff/"
+done
+log "      后端模块: $(cd "${PKGROOT}/yj-bff" && ls *.js | tr '\n' ' ')"
+# 运维脚本一并打包：scripts/quick-login.js 是「生产没有可用登录方式」时的兜底手段
+# （在目标机 bind 预置凭据），缺了它就只能把口令哈希手工塞进 config/，反而更危险。
+if [ -d "${ROOT}/yj-bff/scripts" ]; then
+  mkdir -p "${PKGROOT}/yj-bff/scripts"
+  cp "${ROOT}"/yj-bff/scripts/*.js "${PKGROOT}/yj-bff/scripts/" 2>/dev/null || true
+  log "      运维脚本: $(cd "${PKGROOT}/yj-bff/scripts" && ls *.js | tr '\n' ' ')"
+fi
 cp -r "${ROOT}/exam-front-react/dist" "${PKGROOT}/exam-front-react/"
 
 if [ -f "${ROOT}/yj-bff/config.json" ]; then
   cp "${ROOT}/yj-bff/config.json" "${PKGROOT}/yj-bff/"
   log "      包含 config.json"
 fi
+
+# 配置目录（M2）：server-install.sh 会「保留线上 config/」，但线上若从未有过该目录就永远补不上，
+# 预置凭据因此整体失效（meta 里 quick.enabled=false 即此因）。这里只带目录与非敏感文件：
+# quick-login.json 含口令哈希，属敏感配置，不进发布包，由运维在目标机按需生成。
+if [ -d "${ROOT}/yj-bff/config" ]; then
+  mkdir -p "${PKGROOT}/yj-bff/config"
+  find "${ROOT}/yj-bff/config" -maxdepth 1 -type f ! -name 'quick-login.json' -exec cp {} "${PKGROOT}/yj-bff/config/" \; 2>/dev/null || true
+  log "      包含 config/ 目录（已排除 quick-login.json 等敏感配置）"
+fi
+
+# ---------- 2.5 依赖闭合校验：防漏包 ----------
+log "[2.5] 校验后端模块依赖闭合"
+missing=0
+for f in "${PKGROOT}"/yj-bff/*.js; do
+  while read -r dep; do
+    [ -n "$dep" ] || continue
+    if [ ! -f "${PKGROOT}/yj-bff/${dep}.js" ] && [ ! -f "${PKGROOT}/yj-bff/${dep}/index.js" ]; then
+      echo "      缺少依赖: $(basename "$f") -> ./${dep}"
+      missing=1
+    fi
+  done < <(grep -ohE "require\(['\"]\./[A-Za-z0-9_.-]+['\"]\)" "$f" 2>/dev/null \
+           | sed -E "s/.*\.\/([A-Za-z0-9_.-]+).*/\1/" | sort -u)
+done
+[ "$missing" = "0" ] || die "后端模块依赖不闭合，已中止打包"
+log "      依赖闭合 ✅"
 
 # ---------- 3. 数据 ----------
 if [ "${WITH_DATA:-1}" = "1" ] && [ -f "${ROOT}/yj-bff/data/db.json" ]; then

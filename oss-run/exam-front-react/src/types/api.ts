@@ -39,6 +39,8 @@ export interface SessionUser {
   classId: string | null;
   dept?: string;
   avatarColor?: string;
+  /** /api/v1/me 额外下发的登录账号（用户名，非敏感字段） */
+  account?: string;
 }
 
 /** §10.3 统一错误码 */
