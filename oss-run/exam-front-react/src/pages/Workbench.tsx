@@ -334,7 +334,24 @@ export default function Workbench() {
             </div>
             <div className="yj-panel-pad">
               <div style={{ maxHeight: 208, overflow: 'auto', fontSize: 12.5, lineHeight: 1.9, color: 'var(--yj-text-2)', paddingRight: 4 }}>
-                {chapter.body}
+                {(() => {
+                  /* 章节由自学平台维护时本地只有目录（标题/课时），没有正文：
+                     这里必须显式说明，否则空白区域会被误当成加载失败 */
+                  const body = chapter.body;
+                  const lines = Array.isArray(body) ? body.filter((x: any) => typeof x === 'string' && x.trim()) : typeof body === 'string' && body.trim() ? [body] : [];
+                  if (!lines.length)
+                    return (
+                      <div className="yj-draft-note">
+                        本章正文由自学平台维护，考试平台只同步课程目录（课时标题与时长），未同步正文。
+                        命题将依据课时大纲生成，溯源标记为「课时大纲」。
+                      </div>
+                    );
+                  return lines.map((p: string, i: number) => (
+                    <p key={i} style={{ margin: '0 0 8px' }}>
+                      {p}
+                    </p>
+                  ));
+                })()}
               </div>
               <div className="yj-subhead" style={{ marginTop: 16 }}>
                 知识点范围 <span style={{ color: 'var(--yj-sub)', fontWeight: 400 }}>（不选则整章）</span>

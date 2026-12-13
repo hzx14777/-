@@ -57,4 +57,6 @@
 
 ## 7.5 Mock 认证中心
 
-`YJ_SSO_MODE=mock` 时，BFF 内置认证中心页面与协议端点：`/sso/oauth/authorize`（选择身份）、`/sso/oauth/consent`（下发授权码）、`/sso/oauth/token`（换票）、`/sso/oauth/userinfo`（统一用户信息）。生产部署时设置 `YJ_SSO_MODE=real` 即切到论坛统一认证中心。
+`YJ_SSO_MODE=mock` 时，BFF 内置认证中心页面与协议端点：`/sso/oauth/authorize`（账号 + 口令登录页）、`POST /sso/oauth/consent`（校验口令并下发授权码）、`/sso/oauth/token`（换票）、`/sso/oauth/userinfo`（统一用户信息）。
+
+口令只在认证中心侧校验，平台既不接收也不存储；联调环境初始口令由 `YJ_MOCK_PASSWORD` 指定（默认 `123456`，2026-12-13 起由 `Yj@2026` 变更）。早期版本用「测试账号列表」点选身份，属开发便利手段，已下线——列表把全量用户暴露给了未认证访问者。生产部署时设置 `YJ_SSO_MODE=real` 即切到论坛统一认证中心。

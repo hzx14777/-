@@ -1,0 +1,71 @@
+{
+  "listen_host": "127.0.0.1",
+  "listen_port": 9100,
+  "public_base": "http://8.138.246.181/sso",
+  "db_path": "/opt/jingyuan-sso/sso.db",
+  "session_ttl": 28800,
+  "ticket_ttl": 60,
+  "cookie_name": "jy_sso_sid",
+  "cookie_secure": false,
+  "cookie_domain": "",
+  "login_max_fail": 10,
+  "login_fail_window": 600,
+  "loopback_only": true,
+  "identity": {
+    "base": "http://127.0.0.1:9099",
+    "login_path": "/identity/v1/login",
+    "app_key": "jy-sso-svc",
+    "app_secret": "__INJECT__",
+    "internal_secret": "__INJECT__",
+    "client_module": "/opt/jingyuan-identity",
+    "strategy": "",
+    "timeout": 6
+  },
+  "l2": {
+    "app_secret": "",
+    "app_keys": {}
+  },
+  "allowed_app_keys": [
+    "jy-exam-svc",
+    "jy-learning-svc",
+    "jy-workshop-svc",
+    "jy-plaza-svc"
+  ],
+  "platforms": {
+    "forum": {
+      "name": "警院论坛",
+      "desc": "校园问答、公告与交流主阵地",
+      "entry": "http://8.138.246.181/",
+      "callback": "",
+      "enabled": true
+    },
+    "learning": {
+      "name": "自学平台",
+      "desc": "课程学习、进度与完课记录",
+      "entry": "",
+      "callback": "",
+      "enabled": true
+    },
+    "exam": {
+      "name": "智慧考试",
+      "desc": "在线考试、成绩与试卷分析",
+      "entry": "",
+      "callback": "",
+      "enabled": true
+    },
+    "workshop": {
+      "name": "实训工坊",
+      "desc": "实训任务、作品与工时记录",
+      "entry": "",
+      "callback": "",
+      "enabled": true
+    },
+    "plaza": {
+      "name": "校园广场",
+      "desc": "公开信息流与校园动态",
+      "entry": "",
+      "callback": "",
+      "enabled": true
+    }
+  }
+}

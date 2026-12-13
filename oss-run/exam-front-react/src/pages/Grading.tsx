@@ -23,6 +23,10 @@ export default function Grading() {
   const [comments, setComments] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  /* 答卷详情显式三态：dLoading 加载中 / d 就绪 / dErr 失败。
+     不能用「d 为空即加载中」推断——失败或数据缺失时必须退出加载态，否则永久转圈 */
+  const [dLoading, setDLoading] = useState(false);
+  const [dErr, setDErr] = useState('');
   const { message: msg } = AntApp.useApp();
 
   const loadQueue = (autoSelect = false) =>
@@ -31,6 +35,7 @@ export default function Grading() {
       .then((r: any) => {
         setQueue(r);
         if (autoSelect && r.length) setCur(r[0].attemptId);
+        if (autoSelect && !r.length) setCur(undefined);
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
@@ -40,12 +45,15 @@ export default function Grading() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!cur) return;
+  const loadDetail = (id: string) => {
     setD(null);
+    setDErr('');
+    setDLoading(true);
     endpoints
-      .gradingDetail(cur)
+      .gradingDetail(id)
       .then((r: any) => {
+        /* 后端异常分支（NOT_FOUND / DATA_MISSING）或载荷不完整都视为失败，进入错误态而不是挂起 */
+        if (!r || !Array.isArray(r.items)) throw new Error('payload');
         setD(r);
         const s: Record<string, number> = {};
         (r.items || []).forEach((it: any) => {
@@ -54,7 +62,18 @@ export default function Grading() {
         setScores(s);
         setComments({});
       })
-      .catch(() => {});
+      .catch(() => {
+        setDErr('答卷加载失败：可能已被其他教师确认，或关联的考试数据不存在');
+        setScores({});
+        setComments({});
+      })
+      .finally(() => setDLoading(false));
+  };
+
+  useEffect(() => {
+    if (!cur) return;
+    loadDetail(cur);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cur]);
 
   const total = useMemo(() => Object.values(scores).reduce((a, b) => a + (Number(b) || 0), 0), [scores]);
@@ -70,6 +89,9 @@ export default function Grading() {
       setScores({});
       setComments({});
       setD(null);
+      /* 关键修复：先清掉当前选中，再刷新队列。
+         之前只 setD(null) 而保留 cur，队列清空后中间栏会因「cur 有值 + d 为空」永久转圈 */
+      setCur(undefined);
       await loadQueue(true);
     } finally {
       setSaving(false);
@@ -79,7 +101,7 @@ export default function Grading() {
   return (
     <PageContainer
       title="阅卷中心"
-      description="AI 初评 + 教师确认：置信度低的答卷自动排在队首，确认后成绩立即生效并同步准入判定。"
+      description="AI 初评 + 教师确认：置信度低的答卷自动排在队首，确认后成绩立即生效。"
       extra={
         <span className="yj-badge pri">
           待确认 {queue.length} 份
@@ -123,7 +145,27 @@ export default function Grading() {
 
         {/* 中：卷面 */}
         <div className="yj-grade-body">
-          {!d && (cur ? <PageLoading tip="正在加载答卷…" /> : <PageEmpty description="从左侧选择一份待确认答卷" />)}
+          {/* 三态：加载中 / 未选择 / 加载失败或数据缺失——任何分支都会终止加载态，不再永久转圈 */}
+          {dLoading && <PageLoading tip="正在加载答卷…" />}
+          {!dLoading && !d && !cur && <PageEmpty description="从左侧选择一份待确认答卷" />}
+          {!dLoading && !d && cur && (
+            <PageEmpty
+              description={dErr || '未找到答卷数据'}
+              action={
+                <Button
+                  size="small"
+                  onClick={() => {
+                    const id = cur;
+                    setCur(undefined);
+                    /* 下一轮再选中，重新触发详情加载 */
+                    setTimeout(() => setCur(id), 0);
+                  }}
+                >
+                  重新加载
+                </Button>
+              }
+            />
+          )}
           {d && (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>

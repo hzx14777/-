@@ -15,12 +15,15 @@ import {
 } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../api';
+import { useSession } from '../contexts/session';
 import { panelIn } from '../utils/motion';
 import { formatDateTime, formatPercent, formatScore, formatAnswer } from '../utils/format';
 import { dict } from '../constants/dictionary';
 import { PageContainer, PageLoading, Section } from '../components';
 
 export default function Result() {
+  const { user } = useSession();
+  const isTeacher = (user?.roles || []).includes('teacher');
   const { attemptId } = useParams();
   const [d, setD] = useState<any>(null);
   const [onlyWrong, setOnlyWrong] = useState(false);
@@ -68,11 +71,9 @@ export default function Result() {
   const verdictTip = !graded
     ? '简答题已完成 AI 初评，教师确认后成绩生效，页面会自动刷新。'
     : pass
-      ? d.admission?.status === 'active'
-        ? '已获得项目准入资格，可在实训工坊兑换对应项目。'
-        : '总分与知识点组均达标，准入资格已记录。'
+      ? '总分与知识点组均达标，双达标通过。'
       : notPassed > 0
-        ? `距准入还差 ${notPassed} 个知识点组，系统按双达标规则判定本次未通过，可再次作答。`
+        ? `还有 ${notPassed} 个知识点组未达标，系统按双达标规则判定本次未通过，可再次作答。`
         : d.failReason || '总分未达及格线，可再次作答。';
 
   return (
@@ -119,7 +120,6 @@ export default function Result() {
               <span className={`yj-badge ${!graded ? '' : notPassed === 0 ? 'ok' : 'bad'}`}>
                 知识点组达标 {groups.filter((g: any) => g.passed).length} / {groups.length}
               </span>
-              {d.admission?.status === 'active' && <span className="yj-badge gold">准入资格有效</span>}
             </div>
           </div>
         </div>
@@ -144,11 +144,16 @@ export default function Result() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-            <Button icon={<BookOutlined />} onClick={() => nav('/wrong')}>错题本</Button>
-            <Button icon={<ArrowRightOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>返回考试</Button>
-            <Button type="primary" icon={<ReloadOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
-              再考一次
+            {/* 教师端只查看成绩：错题本/再考一次是学员作答链路，对其隐藏；返回考试改为查看考试情况 */}
+            {!isTeacher && <Button icon={<BookOutlined />} onClick={() => nav('/wrong')}>错题本</Button>}
+            <Button icon={<ArrowRightOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
+              {isTeacher ? '查看考试情况' : '返回考试'}
             </Button>
+            {!isTeacher && (
+              <Button type="primary" icon={<ReloadOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
+                再考一次
+              </Button>
+            )}
           </div>
         </div>
       </div>

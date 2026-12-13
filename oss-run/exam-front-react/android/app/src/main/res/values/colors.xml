@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  主题色（styles.xml 的 AppTheme 引用）。
+  Capacitor 模板未生成此文件，缺省会报 color/colorPrimary 未定义而编译失败，
+  2026-12-12 打包 APK 时补齐。取值与 Web 端 src/constants/theme.ts 一致。
+-->
+<resources>
+    <color name="colorPrimary">#1657D6</color>
+    <color name="colorPrimaryDark">#0A1729</color>
+    <color name="colorAccent">#C89B3C</color>
+</resources>

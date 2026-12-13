@@ -11,7 +11,7 @@
  * - 刷新令牌由服务端以 httpOnly Cookie 下发，前端读不到也存不了，续期时浏览器自动带上。
  */
 import { message } from 'antd';
-import { config } from '../env';
+import { config, appPath } from '../env';
 import type { ApiEnvelope, ApiErrorCode } from '../types/api';
 
 export const APP_CODE = config.appCode;
@@ -94,7 +94,7 @@ export async function refreshSession(): Promise<boolean> {
 function toLogin() {
   clearSession();
   const redirect = encodeURIComponent(window.location.pathname + window.location.search);
-  window.location.href = `/yj/login?redirect=${redirect}`;
+  window.location.href = appPath(`/login?redirect=${redirect}`);
 }
 
 interface RequestOptions {
@@ -121,8 +121,8 @@ export async function api<T = any>(path: string, opts: RequestOptions = {}): Pro
 
   let body = await send();
 
-  // §7.4：Token 过期 → 续期后重试一次
-  if ((body.code as ApiErrorCode) === 'AUTH_TOKEN_EXPIRED') {
+  // §7.4：Token 过期或本地无令牌（规范回调链路下首次进入）→ 凭 httpOnly Cookie 续期后重试一次
+  if ((body.code as ApiErrorCode) === 'AUTH_TOKEN_EXPIRED' || (body.code as ApiErrorCode) === 'AUTH_REQUIRED') {
     const done = await refreshSession();
     if (done) body = await send();
   }

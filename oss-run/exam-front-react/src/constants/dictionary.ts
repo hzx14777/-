@@ -23,7 +23,7 @@ export type DictKind =
   | 'examStatus'
   | 'recordStatus'
   | 'reviewStatus'
-  | 'admissionStatus'
+  | 'cheatLevel'
   | 'level'
   | 'jobStatus'
   | 'eventType'
@@ -52,11 +52,18 @@ export const QUESTION_STATUS: Record<string, DictEntry> = {
   archived: { label: '已归档', color: 'default' }
 };
 
+/** 防作弊等级（发布考试时设置：low / medium / high） */
+export const CHEAT_LEVEL: Record<string, DictEntry> = {
+  low: { label: '低', color: 'green' },
+  medium: { label: '中', color: 'orange' },
+  high: { label: '高', color: 'red' }
+};
+
 /** 考试类型 */
 export const EXAM_TYPE: Record<string, DictEntry> = {
   chapter_quiz: { label: '随堂测试', color: 'blue' },
   skill_exam: { label: '专项考试', color: 'geekblue' },
-  admission_exam: { label: '项目准入', color: 'purple' }
+  admission_exam: { label: '专项考试', color: 'geekblue' }
 };
 
 /** 考试 / 试卷状态（§9.3 draft / published / archived） */
@@ -78,14 +85,6 @@ export const REVIEW_STATUS: Record<string, DictEntry> = {
   pending: { label: '待审核', color: 'gold' },
   approved: { label: '已通过', color: 'green' },
   rejected: { label: '已驳回', color: 'red' }
-};
-
-/** 准入资格状态 */
-export const ADMISSION_STATUS: Record<string, DictEntry> = {
-  active: { label: '有效', color: 'gold' },
-  used: { label: '已使用', color: 'default' },
-  revoked: { label: '已撤销', color: 'red' },
-  expired: { label: '已过期', color: 'default' }
 };
 
 /** 成绩等级 */
@@ -126,7 +125,7 @@ const DICTS: Record<DictKind, Record<string, DictEntry>> = {
   examStatus: EXAM_STATUS,
   recordStatus: RECORD_STATUS,
   reviewStatus: REVIEW_STATUS,
-  admissionStatus: ADMISSION_STATUS,
+  cheatLevel: CHEAT_LEVEL,
   level: LEVEL,
   jobStatus: JOB_STATUS,
   eventType: EVENT_TYPE,

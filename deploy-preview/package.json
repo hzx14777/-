@@ -1,0 +1,13 @@
+{
+  "name": "exam-mobile-preview",
+  "private": true,
+  "version": "1.0.0",
+  "description": "警院智慧考试 · 移动端改版预览（静态产物 + 接口反代，零依赖）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=16"
+  }
+}

@@ -2,7 +2,7 @@
  * 统一主题令牌（约束规范 §5.1 字体、颜色变量、间距、圆角、阴影和层级变量）
  * 全站只此一处定义 Ant Design 主题，页面不得覆盖公共组件样式（§5.2）。
  *
- * 视觉基线：output/ui-redesign 效果图（深海军蓝外壳 + 单一主蓝 + 准入金强调）。
+ * 视觉基线：output/ui-redesign 效果图（深海军蓝外壳 + 单一主蓝 + 金色强调）。
  */
 import type { ThemeConfig } from 'antd';
 
@@ -13,7 +13,7 @@ export const COLORS = {
   primaryHover: '#3D7BF0',
   /** 主色浅底：选中行、次级按钮、信息块 */
   primaryWeak: '#EDF3FE',
-  /** 准入金：资格、等级、权威标记，仅用于语义强调 */
+  /** 强调金：等级、权威标记，仅用于语义强调 */
   gold: '#C89B3C',
   goldWeak: '#FBF3E2',
   success: '#0F9D76',

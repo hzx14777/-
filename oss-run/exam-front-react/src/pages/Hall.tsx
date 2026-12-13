@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Typography } from 'antd';
+import { Button } from 'antd';
 import {
   AimOutlined,
   ArrowRightOutlined,
@@ -164,14 +164,6 @@ export default function Hall() {
               : '完成首场考试后在此汇总'
           }
         />
-        <StatCard
-          label="有效准入资格"
-          value={s.admissions}
-          suffix="项"
-          icon={<SafetyCertificateOutlined />}
-          color={s.admissions > 0 ? '#C89B3C' : undefined}
-          note={s.admissions > 0 ? '可在实训工坊兑换项目' : '双达标通过后自动发放'}
-        />
       </div>
 
       {featured && (
@@ -279,6 +271,16 @@ export default function Hall() {
                   <div>
                     <AimOutlined /> {e.groups.length ? `知识点组：${e.groups.map((g: any) => g.name).join('、')}` : '未设置知识点组'}
                   </div>
+                  {(e.unlockPolicy?.type === 'learning_progress' || e.unlockPolicy?.threshold != null) && (
+                    <div>
+                      <LockOutlined /> 解锁条件：本课程学习进度 ≥ {e.unlockPolicy.threshold}%
+                      {e.progressSource === 'none'
+                        ? '（暂无学习记录）'
+                        : e.unlockProgress != null
+                          ? `（当前 ${Math.round(Number(e.unlockProgress))}%）`
+                          : ''}
+                    </div>
+                  )}
                 </div>
 
                 <div className="yj-exam-score">
@@ -333,10 +335,6 @@ export default function Hall() {
           })}
         </div>
       )}
-
-      <Typography.Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 14, marginBottom: 0 }}>
-        考试通过状态将通过统一事件 exam.passed / exam.failed 提供给实训工坊做项目准入判断。
-      </Typography.Paragraph>
     </PageContainer>
   );
 }

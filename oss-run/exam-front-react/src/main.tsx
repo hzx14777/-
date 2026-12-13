@@ -6,9 +6,12 @@ import zhCN from 'antd/locale/zh_CN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn';
 import App from './App';
+import { config } from './env';
 import { SessionProvider } from './contexts/session';
+import { DeviceProvider } from './device';
 import { theme } from './constants/theme';
 import './styles.css';
+import './mobile.css';
 
 dayjs.locale('zh-cn');
 
@@ -16,12 +19,16 @@ dayjs.locale('zh-cn');
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ConfigProvider locale={zhCN} theme={theme}>
-      <AntApp>
-        <SessionProvider>
-          <BrowserRouter basename="/yj">
-            <App />
-          </BrowserRouter>
-        </SessionProvider>
+      {/* message.top 让提示条落在页头之下：默认 8px 会压住外壳标题（两端页头都是 56~64px） */}
+      <AntApp message={{ top: 64, maxCount: 1 }}>
+        <DeviceProvider>
+          <SessionProvider>
+            {/* basename 随构建环境切换：Web 部署 /yj，App 打包 /（见 .env.app） */}
+            <BrowserRouter basename={config.routerBase || '/'}>
+              <App />
+            </BrowserRouter>
+          </SessionProvider>
+        </DeviceProvider>
       </AntApp>
     </ConfigProvider>
   </React.StrictMode>

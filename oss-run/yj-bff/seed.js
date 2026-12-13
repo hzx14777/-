@@ -3,6 +3,25 @@
  * 场景：数据警务 / AI 实训 / 网络安全 三个专业的实训课程
  */
 const { gradeAttempt, uid, seededShuffle } = require('./engine');
+const { hashPassword } = require('./auth');
+const { ROLE_PERMISSIONS } = require('./roles');
+
+/* 登录邮箱默认域（与 server.js 的 YJ_LOGIN_EMAIL_DOMAIN 保持一致；真实邮箱由教务导入覆盖） */
+const LOGIN_EMAIL_DOMAIN = process.env.YJ_LOGIN_EMAIL_DOMAIN || 'jy.edu.cn';
+const loginEmail = (account) => `${String(account).toLowerCase()}@${LOGIN_EMAIL_DOMAIN}`;
+
+/*
+ * 管理员初始口令（仅种子数据使用，可用 YJ_ADMIN_PASSWORD 覆盖）
+ *
+ * 说明：账号体系与口令处理沿用 auth.js 的 scrypt 加盐哈希，不额外新增认证实现；
+ * 该口令不满足 checkPassword 的复杂度策略（≥10 位 + 大小写 + 数字 + 符号），
+ * 是演示/验收环境按需求指定的简化口令。正式环境请在首次登录后改密，
+ * 或设置 YJ_ADMIN_PASSWORD 后重新种子化，避免继续沿用弱口令。
+ */
+const ADMIN_SEED_PASSWORD = String(process.env.YJ_ADMIN_PASSWORD || '123456');
+
+/** 演示/联调测试账号（学员·教师·管理员）统一口令，同样只落 scrypt 哈希 */
+const TEST_SEED_PASSWORD = String(process.env.YJ_TEST_PASSWORD || '123456');
 
 /* ================= 课程 · 章节 · 知识点 ================= */
 const courses = [
@@ -439,11 +458,49 @@ const exams = [
 /* ================= 用户 ================= */
 /* §7.3 统一认证字段映射：studentNo / organizationId / classId 由认证中心提供，本地仅镜像 */
 const users = [
-  { id: 'u_stu1', account: '2023011', name: '张予安', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0, studentNo: '2023011', organizationId: 'org_dp', classId: 'cls_2023_dp' },
-  { id: 'u_stu2', account: '2023012', name: '李明轩', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#0f9d76', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2', 'ch_dp_3'], points: 0, studentNo: '2023012', organizationId: 'org_dp', classId: 'cls_2023_dp' },
-  { id: 'u_stu3', account: '2023013', name: '王思远', role: 'student', dept: '网络安全学院 · 2023 级', avatarColor: '#c2761b', completed: ['ch_py_1', 'ch_ns_1'], points: 0, studentNo: '2023013', organizationId: 'org_ns', classId: 'cls_2023_ns' },
-  { id: 'u_tch', account: 'T1001', name: '陈立群', role: 'teacher', dept: '数据警务学院 · 教研室', avatarColor: '#6b46c1', completed: [], points: 0, studentNo: null, organizationId: 'org_dp', classId: null },
-  { id: 'u_adm', account: 'admin', name: '平台管理员', role: 'admin', dept: '教务处', avatarColor: '#334155', completed: [], points: 0, studentNo: null, organizationId: 'org_jw', classId: null }
+  { id: 'u_stu1', account: '2023011', email: loginEmail('2023011'), name: '张予安', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0, studentNo: '2023011', organizationId: 'org_dp', classId: 'cls_2023_dp' },
+  { id: 'u_stu2', account: '2023012', email: loginEmail('2023012'), name: '李明轩', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#0f9d76', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2', 'ch_dp_3'], points: 0, studentNo: '2023012', organizationId: 'org_dp', classId: 'cls_2023_dp' },
+  { id: 'u_stu3', account: '2023013', email: loginEmail('2023013'), name: '王思远', role: 'student', dept: '网络安全学院 · 2023 级', avatarColor: '#c2761b', completed: ['ch_py_1', 'ch_ns_1'], points: 0, studentNo: '2023013', organizationId: 'org_ns', classId: 'cls_2023_ns' },
+  { id: 'u_tch', account: 'T1001', email: loginEmail('T1001'), name: '陈立群', role: 'teacher', dept: '数据警务学院 · 教研室', avatarColor: '#6b46c1', completed: [], points: 0, studentNo: null, organizationId: 'org_dp', classId: null },
+  {
+    id: 'u_adm', account: 'admin', email: loginEmail('admin'), name: '平台管理员', role: 'admin',
+    dept: '教务处', avatarColor: '#334155', completed: [], points: 0, studentNo: null,
+    organizationId: 'org_jw', classId: null,
+    /* 独立口令（scrypt 加盐哈希，与 scripts/account.js 同一套存储格式），便于种子环境直接登录 */
+    passwordHash: hashPassword(ADMIN_SEED_PASSWORD), passwordAlgo: 'scrypt',
+    passwordUpdatedAt: new Date().toISOString(), mustChangePassword: false,
+    /* 权限点直接取角色表的唯一数据源（roles.js），避免与 ROLE_PERMISSIONS 漂移 */
+    permissions: ROLE_PERMISSIONS.admin.slice()
+  },
+  /*
+   * 开发/演示测试账号：账号名与角色同名，口令统一 123456，便于手工联调时快速切换身份。
+   * 口令仍是 auth.js 的 scrypt 加盐哈希；权限点同样取 ROLE_PERMISSIONS，与正式账号无差别。
+   * 生产环境请删除或改密（或把 YJ_TEST_PASSWORD 设为强口令后重新种子化）。
+   */
+  {
+    id: 'u_tst_stu', account: '学员', email: loginEmail('xueyuan'), name: '测试学员', role: 'student',
+    dept: '数据警务学院 · 2023 级', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0,
+    studentNo: '2023999', organizationId: 'org_dp', classId: 'cls_2023_dp',
+    passwordHash: hashPassword(TEST_SEED_PASSWORD), passwordAlgo: 'scrypt',
+    passwordUpdatedAt: new Date().toISOString(), mustChangePassword: false,
+    permissions: ROLE_PERMISSIONS.student.slice()
+  },
+  {
+    id: 'u_tst_tch', account: '教师', email: loginEmail('jiaoshi'), name: '测试教师', role: 'teacher',
+    dept: '数据警务学院 · 教务办', avatarColor: '#6b46c1', completed: [], points: 0,
+    studentNo: null, organizationId: 'org_dp', classId: null,
+    passwordHash: hashPassword(TEST_SEED_PASSWORD), passwordAlgo: 'scrypt',
+    passwordUpdatedAt: new Date().toISOString(), mustChangePassword: false,
+    permissions: ROLE_PERMISSIONS.teacher.slice()
+  },
+  {
+    id: 'u_tst_adm', account: '管理员', email: loginEmail('guanliyuan'), name: '测试管理员', role: 'admin',
+    dept: '教务处', avatarColor: '#334155', completed: [], points: 0,
+    studentNo: null, organizationId: 'org_jw', classId: null,
+    passwordHash: hashPassword(TEST_SEED_PASSWORD), passwordAlgo: 'scrypt',
+    passwordUpdatedAt: new Date().toISOString(), mustChangePassword: false,
+    permissions: ROLE_PERMISSIONS.admin.slice()
+  }
 ];
 
 /* ================= 历史答卷（演示用） ================= */
@@ -525,7 +582,7 @@ seedAttempt({ id: 'att_seed_05', examId: 'e_dp_admission', userId: 'u_stu3', wro
 seedAttempt({ id: 'att_seed_06', examId: 'e_py_skill', userId: 'u_stu2', partial: ['q_017'], submittedAt: '2026-10-09T15:30:00+08:00', graded: true, essayText: { q_024: '用 groupby 按辖区分组，再用 agg 求和。' } });
 seedAttempt({ id: 'att_seed_07', examId: 'e_py_skill', userId: 'u_stu3', wrong: ['q_015', 'q_016'], submittedAt: '2026-10-12T10:10:00+08:00', graded: true, essayText: { q_024: '' } });
 seedAttempt({ id: 'att_seed_08', examId: 'e_ns_skill', userId: 'u_stu3', partial: ['q_027'], submittedAt: '2026-10-18T13:45:00+08:00', graded: true });
-/* 待阅卷：AI 初评完成、教师尚未确认 */
+/* 待阅卷：AI 初评完成、管理员尚未确认 */
 seedAttempt({ id: 'att_seed_09', examId: 'e_dp_admission', userId: 'u_stu3', wrong: ['q_009', 'q_010'], submittedAt: '2026-11-02T15:20:00+08:00', graded: false, essayText: { q_007: ESSAY_STRONG, q_014: '结论先行，数据支撑，处置建议。' } });
 seedAttempt({ id: 'att_seed_10', examId: 'e_py_skill', userId: 'u_stu2', submittedAt: '2026-11-02T18:30:00+08:00', graded: false, essayText: { q_024: '按 groupby 分组聚合，注意 dtype。' } });
 
