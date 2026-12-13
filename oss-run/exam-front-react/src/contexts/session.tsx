@@ -4,6 +4,7 @@
  */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, getAccess, getStoredUser, setStoredUser, clearSession, refreshSession } from '../api/request';
+import { appPath } from '../env';
 import type { SessionUser } from '../types/api';
 
 interface SessionCtx {
@@ -60,10 +61,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       // §7.2.6 退出时按统一规则退出认证中心
       if (r?.endSessionUrl) window.location.href = r.endSessionUrl;
-      else window.location.href = '/yj/login';
+      else window.location.href = appPath('/login');
     } catch {
       clearSession();
-      window.location.href = '/yj/login';
+      window.location.href = appPath('/login');
     }
   };
 

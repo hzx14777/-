@@ -6,12 +6,19 @@ export const endpoints = {
   meta: () => api('/api/v1/meta'),
   me: () => api('/api/v1/me'),
 
-  ssoUrl: (redirect: string) => api(`/api/v1/sso/url?redirect=${encodeURIComponent(redirect)}`),
+  ssoUrl: (redirect: string, quick = false) =>
+    api(`/api/v1/sso/url?redirect=${encodeURIComponent(redirect)}${quick ? '&quick=1' : ''}`),
   ssoExchange: (code: string, state: string) => api('/api/v1/sso/exchange', { method: 'POST', body: { code, state } }),
+  /** 谷歌登录配置摘要（不含 secret），用于按钮状态与未配置时的指引 */
+  googleConfig: () => api('/api/v1/auth/google/config'),
+  /** 谷歌回调后的一次性票据换平台令牌 */
+  googleExchange: (ticket: string) => api('/api/v1/auth/google/exchange', { method: 'POST', body: { ticket } }),
   logout: () => api('/api/v1/auth/logout', { method: 'POST', body: {} }),
 
   hall: () => api('/api/v1/hall'),
   exam: (id: string) => api(`/api/v1/exams/${id}`),
+  /** 学员开考进度名单（教师/管理员）：按考试看全班学习进度与三类进度分组 */
+  examAdmission: (id: string) => api(`/api/v1/exams/${id}/admission`),
   startAttempt: (examId: string) => api(`/api/v1/exams/${examId}/attempts`, { method: 'POST' }),
   attempt: (id: string) => api(`/api/v1/attempts/${id}`),
   saveAnswers: (id: string, answers: Record<string, any>) => api(`/api/v1/attempts/${id}/answers`, { method: 'PATCH', body: { answers } }),
@@ -22,7 +29,6 @@ export const endpoints = {
   records: (page = 1, pageSize = 20) => api(`/api/v1/records?page=${page}&pageSize=${pageSize}`),
   wrongBook: () => api('/api/v1/wrong-book'),
   masterWrong: (qid: string, mastered: boolean) => api('/api/v1/wrong-book/master', { method: 'POST', body: { qid, mastered } }),
-  admissions: (page = 1, pageSize = 20) => api(`/api/v1/admissions?page=${page}&pageSize=${pageSize}`),
 
   courses: (page = 1, pageSize = 50) => api(`/api/v1/courses?page=${page}&pageSize=${pageSize}`),
   chapter: (id: string) => api(`/api/v1/chapters/${id}`),
@@ -60,6 +66,17 @@ export const endpoints = {
   gradingDetail: (id: string) => api(`/api/v1/grading/${id}`),
   gradingConfirm: (id: string, items: any[]) => api(`/api/v1/grading/${id}/confirm`, { method: 'POST', body: { items } }),
 
+  /**
+   * 成绩中心（教师端）
+   * 查询参数：examId / courseId / keyword / passed / from / to / page / pageSize
+   * 返回：{ items, summary, page, pageSize, total, schemaVersion, generatedAt }
+   */
+  teacherScores: (query: string) => api(`/api/v1/teacher/scores?${query}`),
+  teacherScore: (id: string) => api(`/api/v1/teacher/scores/${id}`),
+  /** 推送到网关 → 实训平台；未配置对端时后端只留痕（status=skipped） */
+  teacherPushScores: (body: any) => api('/api/v1/teacher/scores/push', { method: 'POST', body }),
+  teacherPushLogs: (query: string) => api(`/api/v1/teacher/scores/push-logs?${query}`),
+
   stats: (examId: string) => api(`/api/v1/stats/${examId}`),
   papers: (page = 1, pageSize = 50) => api(`/api/v1/papers?page=${page}&pageSize=${pageSize}`),
   exams: (page = 1, pageSize = 50) => api(`/api/v1/exams?page=${page}&pageSize=${pageSize}`),
@@ -67,5 +84,13 @@ export const endpoints = {
 
   audit: (page = 1, pageSize = 20) => api(`/api/v1/audit?page=${page}&pageSize=${pageSize}`),
   events: (page = 1, pageSize = 20) => api(`/api/v1/events?page=${page}&pageSize=${pageSize}`),
-  outboxRetry: (eventId: string) => api('/api/v1/admin/outbox/retry', { method: 'POST', body: { eventId } })
+  outboxRetry: (eventId: string) => api('/api/v1/admin/outbox/retry', { method: 'POST', body: { eventId } }),
+
+  /**
+   * 账户批量导入（管理员，user:manage）
+   * GET 取 CSV 模板；POST dryRun=1 只校验不落库（预检），dryRun 省略则真实写入。
+   * 返回 { dryRun, mode, summary:{total,created,updated,skipped,failed,ok,reasons[]}, items[] }
+   */
+  accountsImport: (body: any) => api('/api/v1/accounts/import', { method: 'POST', body }),
+  accountsImportTemplate: () => api('/api/v1/accounts/import')
 };

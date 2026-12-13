@@ -9,26 +9,31 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, Button, Drawer, Dropdown, Layout, Typography } from 'antd';
+import type { MenuProps } from 'antd';
 import {
   CloseOutlined,
   DownOutlined,
   LogoutOutlined,
   MenuOutlined,
+  MobileOutlined,
+  ReloadOutlined,
   SafetyCertificateFilled,
   UserOutlined
 } from '@ant-design/icons';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useSession } from '../contexts/session';
-import { MENU_GROUPS, activeMenuKey, matchRoute, menuItems } from '../routes';
+import { MENU_GROUPS, activeMenuKey, matchRoute, menuItems, routeAllowedFor } from '../routes';
 import { ROLE, dict } from '../constants/dictionary';
 import PageLoading from '../components/PageLoading';
 import ErrorResult from '../components/ErrorResult';
+import { ViewSwitch, useDeviceSwitch } from '../components/DeviceSwitch';
 import { pageIn } from '../utils/motion';
 
 const { Content } = Layout;
 
 export default function AppShell() {
   const { user, loading, signOut, hasPerm } = useSession();
+  const { isPhone, toMobile, toAuto, pref, mode } = useDeviceSwitch();
   const loc = useLocation();
   const ref = useRef<HTMLDivElement>(null);
   const [navOpen, setNavOpen] = useState(false);
@@ -43,8 +48,10 @@ export default function AppShell() {
   if (!user) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
 
   const current = matchRoute(loc.pathname);
-  if (current?.perm && !hasPerm(current.perm)) {
-    return <ErrorResult status={403} subTitle={`访问该页面需要权限点「${current.perm}」`} />;
+  if (!routeAllowedFor(current, hasPerm, user.roles || [])) {
+    /* 教师端已收敛：访问被移除的页面统一回到考试管理，避免出现死链或空白页；其他角色仍走 403 */
+    if ((user.roles || []).includes('teacher')) return <Navigate to="/manage" replace />;
+    return <ErrorResult status={403} subTitle="当前角色无权访问该页面" />;
   }
 
   /* 答题页全屏：考试条由页面自身承担，外壳不渲染导航 */
@@ -57,10 +64,36 @@ export default function AppShell() {
   }
 
   const selected = activeMenuKey(loc.pathname);
-  const items = menuItems(hasPerm);
+  const items = menuItems(hasPerm, user.roles || []);
   const roleLabel = dict('role', user.roles?.[0]).label || ROLE.student.label;
   const parentLabel = current?.parent ? items.find((i) => i.key === current.parent)?.label : undefined;
-  const crumb = current?.menu?.label || parentLabel || '考试大厅';
+  /* /me 不在 ROUTES（不是侧栏菜单），面包屑单独给名，避免切端后仍显示上一级标题 */
+  const crumb = current?.menu?.label || (loc.pathname === '/me' ? '账号与显示设置' : parentLabel) || '考试大厅';
+
+  /* 账号菜单：顶部固定一行「当前视图」状态，再给切换入口与「恢复自动判定」。
+     电脑访问时也能从这里切到手机版（与顶栏两段控件是同一动作、同一提示语）。 */
+  const meMenuItems: MenuProps['items'] = [
+    {
+      key: 'view-state',
+      disabled: true,
+      label: (
+        <span className="yj-menu-status">
+          当前视图<b>{mode === 'mobile' ? '手机版' : '电脑版'}</b>
+        </span>
+      )
+    },
+    { type: 'divider' }
+  ];
+  if (mode === 'desktop') {
+    meMenuItems.push({
+      key: 'to-mobile',
+      icon: <MobileOutlined />,
+      label: isPhone ? '切换回手机版' : '切换到手机版视图'
+    });
+  }
+  if (pref !== 'auto') meMenuItems.push({ key: 'to-auto', icon: <ReloadOutlined />, label: '恢复自动判定' });
+  meMenuItems.push({ type: 'divider' });
+  meMenuItems.push({ key: 'logout', icon: <LogoutOutlined />, label: '退出登录' });
 
   const navList = (
     <nav className="yj-nav" aria-label="站点导航">
@@ -153,12 +186,15 @@ export default function AppShell() {
           </div>
 
           <div className="yj-topbar-right">
+            <ViewSwitch />
             <Dropdown
               placement="bottomRight"
               menu={{
-                items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录' }],
+                items: meMenuItems,
                 onClick: ({ key }) => {
                   if (key === 'logout') signOut();
+                  else if (key === 'to-mobile') toMobile();
+                  else if (key === 'to-auto') toAuto();
                 }
               }}
             >

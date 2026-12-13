@@ -7,6 +7,7 @@ import { Button, Typography } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { endpoints } from '../api';
 import { setAccess, setStoredUser } from '../api/request';
+import { appPath, stripBase } from '../env';
 import { useSession } from '../contexts/session';
 import { PageLoading } from '../components';
 
@@ -29,7 +30,11 @@ export default function SsoCallback() {
         setAccess(r.accessToken);
         setStoredUser(r.user);
         await reload();
-        nav(r.redirect || '/hall', { replace: true });
+        /* 登录前的地址可能带 basename 前缀（Web 为 /yj，App 为 /），这里统一剥掉，避免 /yj/yj/xxx */
+        let back = stripBase(String(r.redirect || '/hall')) || '/hall';
+        /* 教师端收敛：默认大厅对其不可见，落到考试管理 */
+        if ((r.user?.roles || []).includes('teacher') && (back === '/hall' || back === '/wrong')) back = '/manage';
+        nav(back, { replace: true });
       } catch (e: unknown) {
         setErr((e as Error)?.message || '登录失败');
       }
@@ -41,7 +46,7 @@ export default function SsoCallback() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
         <Typography.Text type="danger">{err}</Typography.Text>
-        <Button type="primary" onClick={() => (window.location.href = '/yj/login')}>
+        <Button type="primary" onClick={() => (window.location.href = appPath('/login'))}>
           返回重新登录
         </Button>
       </div>
