@@ -13,13 +13,6 @@ export function formatDateTime(v?: string | null): string {
   return d.isValid() ? d.format('YYYY-MM-DD HH:mm') : String(v);
 }
 
-/** ISO 8601 → `HH:mm`（同一场考试内只关心时分的场景，如统一结束时刻），空值返回空串 */
-export function formatTimeHM(v?: string | null): string {
-  if (!v) return '';
-  const d = dayjs(v);
-  return d.isValid() ? d.format('HH:mm') : '';
-}
-
 /** ISO 8601 → `YYYY-MM-DD` */
 export function formatDate(v?: string | null): string {
   if (!v) return '-';
