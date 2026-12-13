@@ -19,6 +19,9 @@ tags:
   - name: 文档库
   - name: 事件与联动
   - name: 管理
+  - name: 学习平台对接
+  - name: 实训平台对接
+  - name: 成绩中心
 
 components:
   securitySchemes:
@@ -86,6 +89,79 @@ components:
         sourcePlatform: { type: string, example: exam }
         operatorId: { type: string, nullable: true }
         data: { type: object }
+    TrainingScore:
+      type: object
+      description: |
+        实训平台对接 · 成绩单 schema v1（由 training.buildScoreRecord 统一组装）。
+        刻意不含题干 / 选项 / 标准答案 / 解析；details 仅在 detail=1 时返回。
+      required: [schemaVersion, scoreId, attemptId, examId, userId, totalScore, dualPass, gradeStatus]
+      properties:
+        schemaVersion: { type: string, example: '1.0' }
+        scoreId: { type: string, description: '幂等主键 = sc_ + attemptId', example: sc_att_seed_01 }
+        attemptId: { type: string, example: att_seed_01 }
+        version: { type: integer, example: 1, description: 成绩版本，改分后递增（预留） }
+        examId: { type: string }
+        examTitle: { type: string }
+        examType: { type: string, enum: [chapter_quiz, skill_exam, admission_exam] }
+        courseId: { type: string }
+        courseName: { type: string }
+        userId: { type: string }
+        studentNo: { type: string }
+        realName: { type: string }
+        organizationId: { type: string }
+        classId: { type: string }
+        fullScore: { type: number }
+        passLine: { type: number }
+        passRate: { type: number }
+        totalScore: { type: number }
+        objectiveScore: { type: number }
+        essayScore: { type: number }
+        totalPassed: { type: boolean }
+        dualPass: { type: boolean, description: 双达标，准入判定以此为准 }
+        level: { type: string, enum: [excellent, qualified, none] }
+        gradeStatus: { type: string, enum: [graded] }
+        failType: { type: string }
+        failReason: { type: string }
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              weight: { type: number }
+              threshold: { type: number }
+              full: { type: number }
+              score: { type: number }
+              rate: { type: number }
+              passed: { type: boolean }
+        abilityScope: { type: array, items: { type: string } }
+        submittedAt: { type: string, format: date-time }
+        gradedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time, description: 增量同步依据 }
+        admission:
+          type: object
+          nullable: true
+          properties:
+            admissionId: { type: string }
+            status: { type: string, enum: [active, used, revoked, expired] }
+            level: { type: string }
+            issuedAt: { type: string, format: date-time }
+            expireAt: { type: string, format: date-time }
+        sourcePlatform: { type: string, example: exam }
+        details:
+          type: array
+          description: 仅 detail=1 返回；不含题干 / 答案 / 解析
+          items:
+            type: object
+            properties:
+              qid: { type: string }
+              type: { type: string }
+              group: { type: string }
+              score: { type: number }
+              awarded: { type: number }
+              correct: { type: boolean, nullable: true }
+              level: { type: string }
 
 paths:
   /api/v1/health:
@@ -822,3 +898,387 @@ paths:
         '200': { description: PageResult }
         '403': { description: FORBIDDEN 缺少 outbox:manage }
 
+  # ---------------- 学习平台对接（预留接口，selfstudy → 网关 → 考试平台） ----------------
+  /api/v1/integration/learning/progress:
+    post:
+      tags: [学习平台对接]
+      summary: 学习平台上报学生学习进度（批量 + 幂等）
+      description: |
+        服务态接口。链路：学习平台 → API 网关 /gw/selfstudy/yjapi/api/v1/integration/learning/progress → 本接口。
+        鉴权：X-Platform-Key（平台直连联调）；或网关注入头 X-Auth-Mode / X-User-Id，
+        生产开启 YJ_GATEWAY_VERIFY_SIGN=1 后必须携带合法 X-Internal-Sign，否则 403。
+        幂等：Idempotency-Key 请求头（或 body.batchId），重复提交回放首次结果（duplicate=true）。
+        章节完成判定（决定是否解锁考试）：
+        1) 显式 chapterStatus=completed 或 chapterProgress>=100；
+        2) 或该章节在学习平台同步的内容目录（contents 接口）内全部内容完成；
+        3) 无目录时，需至少 2 个内容全部完成——单条内容 100% 不足以判整章完成。
+        章节完成后回写用户章节完成状态，并解锁 requireChapter 指向该章节的已发布考试（见 unlockedExams）。
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string }, description: 平台间调用密钥 }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string }, description: 幂等键，建议用学习平台批次号 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sourcePlatform: { type: string, default: selfstudy }
+                batchId: { type: string, description: 批次号，可同时作为幂等键 }
+                items:
+                  type: array
+                  maxItems: 200
+                  description: 也可直接传单条对象（不带 items 包裹）
+                  items:
+                    type: object
+                    properties:
+                      userId: { type: string, description: 论坛用户主键，与 studentNo 二选一 }
+                      studentNo: { type: string, description: 学号，与 userId 二选一 }
+                      courseId: { type: string }
+                      courseCode: { type: string, description: 课程代码，与 courseId 二选一 }
+                      chapterId: { type: string, description: 考试平台章节 ID，与 chapterName 二选一 }
+                      chapterName: { type: string }
+                      contentId: { type: string, description: 学习平台内容项 ID }
+                      contentTitle: { type: string }
+                      contentType: { type: string, enum: [video, audio, document, slide, article, exercise, live, other] }
+                      kpIds: { type: array, items: { type: string } }
+                      progress: { type: number, description: 本条内容进度 0-100，也接受 percent / 0-1 小数 }
+                      chapterProgress: { type: number, description: 本章节整体进度 0-100（可选，优先于内容聚合） }
+                      chapterStatus: { type: string, enum: [not_started, learning, completed] }
+                      status: { type: string, enum: [not_started, learning, completed], description: 本条内容学习状态 }
+                      positionSec: { type: integer, description: 视频/音频播放位置 }
+                      durationSec: { type: integer }
+                      studiedSeconds: { type: integer, description: 本次内容累计学习时长 }
+                      startedAt: { type: string, format: date-time }
+                      lastStudiedAt: { type: string, format: date-time }
+                      completedAt: { type: string, format: date-time }
+      responses:
+        '200':
+          description: |
+            { reportId, accepted, skipped[], chapters[], unlockedExams[], summaries[] }。
+            skipped[].reason：user_not_found / course_not_found / missing_progress / invalid_item。
+        '200a': { description: VALIDATION_ERROR 单批超过 200 条 / 请求体非法 }
+        '403': { description: FORBIDDEN 缺少平台密钥或网关注入头，或 X-Internal-Sign 校验失败 }
+    get:
+      tags: [学习平台对接]
+      summary: 查询学生学习进度与学习内容（服务态）
+      description: 供学习平台、实训工坊按 userId / studentNo 回查；detail=1 返回内容明细，catalog=1 返回学习平台内容目录。
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string } }
+        - { name: userId, in: query, required: false, schema: { type: string }, description: 与 studentNo 二选一 }
+        - { name: studentNo, in: query, required: false, schema: { type: string } }
+        - { name: courseId, in: query, required: false, schema: { type: string }, description: 缺省返回有进度的全部课程 }
+        - { name: detail, in: query, required: false, schema: { type: string, enum: ['0', '1'], default: '1' } }
+        - { name: catalog, in: query, required: false, schema: { type: string, enum: ['0', '1'], default: '0' } }
+      responses:
+        '200': { description: '{ userId, studentNo, realName, generatedAt, courses[] }，课程含 coursePercent / chaptersCompleted / chapters[] / contents[] / catalog' }
+        '200b': { description: VALIDATION_ERROR 缺少 userId / studentNo }
+        '200c': { description: NOT_FOUND 用户或课程不存在 }
+        '403': { description: FORBIDDEN 鉴权失败 }
+
+  /api/v1/integration/learning/contents:
+    post:
+      tags: [学习平台对接]
+      summary: 同步学习平台的课程内容目录（章节 → 内容项映射）
+      description: |
+        把学习平台的课件/视频/实验清单映射到考试平台章节，供进度聚合与「学生学的是什么」回查。
+        内容项 chapterId（或 chapterName）必须能在该课程下匹配到章节，否则仅入目录、不参与章节聚合。
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                courseId: { type: string }
+                courseCode: { type: string }
+                title: { type: string }
+                sourcePlatform: { type: string, default: selfstudy }
+                contents:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      contentId: { type: string }
+                      title: { type: string }
+                      type: { type: string, enum: [video, audio, document, slide, article, exercise, live, other] }
+                      chapterId: { type: string }
+                      chapterName: { type: string }
+                      kpIds: { type: array, items: { type: string } }
+                      durationSec: { type: integer }
+                      order: { type: integer }
+                      url: { type: string }
+      responses:
+        '200': { description: '{ synced, items[], skipped[] }' }
+        '403': { description: FORBIDDEN 鉴权失败 }
+
+  /api/v1/me/learning:
+    get:
+      tags: [学习平台对接]
+      summary: 学生查看自己的学习进度与已学内容（用户态）
+      description: 权限点 course:read；教师/管理员带 userId 查他人需 stats:read。
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: userId, in: query, required: false, schema: { type: string }, description: 缺省为当前登录用户 }
+        - { name: courseId, in: query, required: false, schema: { type: string } }
+        - { name: detail, in: query, required: false, schema: { type: string, enum: ['0', '1'], default: '1' } }
+      responses:
+        '200': { description: 同服务态查询结构 }
+        '401': { description: AUTH_REQUIRED / AUTH_TOKEN_EXPIRED }
+        '403': { description: FORBIDDEN 缺少权限点 }
+
+  # ---------------- 实训平台对接（预留接口，成绩类业务数据） ----------------
+  /api/v1/integration/training/scores:
+    get:
+      tags: [实训平台对接]
+      summary: 批量查询已生效成绩单（服务态，游标分页）
+      description: |
+        链路：实训平台 → API 网关 /gw/training/yjapi/api/v1/integration/training/scores → 本接口。
+        鉴权：X-Platform-Key（直连联调）；或网关注入头 X-Auth-Mode / X-Client-Id，开启
+        YJ_GATEWAY_VERIFY_SIGN=1 后必须带合法 X-Internal-Sign。YJ_TRAINING_ALLOWED_CLIENTS 非空时校验 X-Client-Id 白名单。
+        边界：只返回成绩与准入结论，不返回题干 / 选项 / 答案 / 解析；不允许无筛选条件全量导出。
+        分页：按 submittedAt 倒序，cursor 透传 nextCursor；limit 1-200（默认 50）。
+        增量：updatedAfter 只返回该时间之后变动的记录，适合定时同步。
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string } }
+        - { name: X-Client-Id, in: header, required: false, schema: { type: string }, description: 调用方应用标识，用于白名单 }
+        - { name: userId, in: query, required: false, schema: { type: string }, description: 与 studentNo 二选一 }
+        - { name: studentNo, in: query, required: false, schema: { type: string } }
+        - { name: examId, in: query, required: false, schema: { type: string } }
+        - { name: courseId, in: query, required: false, schema: { type: string } }
+        - { name: passed, in: query, required: false, schema: { type: string, enum: ['true', 'false'] }, description: 按双达标过滤 }
+        - { name: updatedAfter, in: query, required: false, schema: { type: string, format: date-time }, description: 增量同步时间点 }
+        - { name: submittedFrom, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: submittedTo, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: detail, in: query, required: false, schema: { type: string, enum: ['0', '1'], default: '0' }, description: 1=附逐题得分（仍不含答案） }
+      responses:
+        '200':
+          description: |
+            { dataType: exam.scores, schemaVersion, authMode, items[TrainingScore], nextCursor, hasMore, total, generatedAt }
+        '200a': { description: VALIDATION_ERROR 缺少筛选条件 / limit 越界 }
+        '403': { description: FORBIDDEN 鉴权失败或调用方不在白名单 }
+
+  /api/v1/integration/training/scores/{attemptId}:
+    get:
+      tags: [实训平台对接]
+      summary: 按答卷 ID 查询单条成绩单
+      description: 未阅卷（answering / submitted）返回 BUSINESS_ERROR；用户态（X-Auth-Mode=user）只能查本人。
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string } }
+        - { name: attemptId, in: path, required: true, schema: { type: string } }
+        - { name: detail, in: query, required: false, schema: { type: string, enum: ['0', '1'], default: '0' } }
+      responses:
+        '200': { description: '{ dataType, authMode, score: TrainingScore }' }
+        '200b': { description: NOT_FOUND 成绩不存在 / BUSINESS_ERROR 成绩未生效 }
+        '403': { description: FORBIDDEN 鉴权失败或越权查询他人成绩 }
+
+  /api/v1/integration/training/admissions:
+    get:
+      tags: [实训平台对接]
+      summary: 查询学生准入资格（供实训平台立项判断）
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string } }
+        - { name: userId, in: query, required: false, schema: { type: string }, description: 与 studentNo 二选一 }
+        - { name: studentNo, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: '{ userId, studentNo, realName, generatedAt, activeCount, items[] }，items[].status ∈ active/used/revoked/expired' }
+        '200c': { description: NOT_FOUND 用户不存在 }
+        '403': { description: FORBIDDEN 鉴权失败 }
+
+  /api/v1/integration/training/receipts:
+    post:
+      tags: [实训平台对接]
+      summary: 成绩推送回执（按 pushId 覆盖式留存）
+      description: status 仅 accepted / partial / rejected；回执会回写推送流水状态（accepted/partial→acknowledged，rejected→rejected）。
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pushId, status]
+              properties:
+                pushId: { type: string }
+                status: { type: string, enum: [accepted, partial, rejected] }
+                scoreCount: { type: integer }
+                acceptedCount: { type: integer }
+                rejected:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      scoreId: { type: string }
+                      reason: { type: string }
+                message: { type: string }
+      responses:
+        '200': { description: '{ receipt, pushLogStatus }' }
+        '200d': { description: VALIDATION_ERROR 缺少 pushId / status 非法 }
+        '403': { description: FORBIDDEN 鉴权失败 }
+
+  /api/v1/integration/training/practicum-scores:
+    post:
+      tags: [实训平台对接]
+      summary: 实训平台上报实训成绩（只落库，不参与考试判定）
+      description: |
+        幂等键 sourcePlatform + externalId；支持单条或 items[]（≤500）。
+        落库到 trainingPracticumScores，不修改 attempt / admission，也不触发准入判定。
+      parameters:
+        - { name: X-Platform-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sourcePlatform: { type: string, default: training }
+                items:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [externalId, score]
+                    properties:
+                      externalId: { type: string, description: 实训侧唯一记录号（幂等键） }
+                      userId: { type: string }
+                      studentNo: { type: string }
+                      projectId: { type: string }
+                      projectName: { type: string }
+                      taskId: { type: string }
+                      score: { type: number }
+                      fullScore: { type: number, default: 100 }
+                      level: { type: string }
+                      status: { type: string, default: graded }
+                      abilityScope: { type: array, items: { type: string } }
+                      gradedAt: { type: string, format: date-time }
+                      remark: { type: string }
+      responses:
+        '200': { description: '{ accepted, skipped[{index,externalId,reason}], items[], sourcePlatform }' }
+        '200e': { description: VALIDATION_ERROR 全部条目被跳过（missing_external_id / user_not_found / invalid_score） }
+        '403': { description: FORBIDDEN 鉴权失败 }
+
+  /api/v1/admin/integration/training/push:
+    post:
+      tags: [实训平台对接]
+      summary: 管理端触发成绩推送（占位投递，未配置对端时落 skipped）
+      description: |
+        权限点 outbox:manage。未启用（YJ_TRAINING_ENABLED≠1）或未配置 YJ_TRAINING_BASE_URL 时只写流水、不发起请求。
+        dryRun=true 只返回报文预览，不写流水，供对端按样例开发。
+        传已有 pushId 即重试：按首次记录的 attemptIds 重放，attempts 累加，对端按 pushId 幂等。
+      security: [{ bearer: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                examId: { type: string }
+                userId: { type: string }
+                studentNo: { type: string }
+                attemptIds: { type: array, items: { type: string } }
+                limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
+                detail: { type: boolean }
+                dryRun: { type: boolean }
+                pushId: { type: string, description: 传入即重试 }
+      responses:
+        '200': { description: '{ pushId, status, scoreCount, target, attempts, lastError, receiptStatus, digest }；dryRun 时返回 { pushId, dryRun, count, digest, payload }' }
+        '200f': { description: VALIDATION_ERROR 没有可推送的已生效成绩 }
+        '401': { description: AUTH_REQUIRED / AUTH_TOKEN_EXPIRED }
+        '403': { description: FORBIDDEN 缺少 outbox:manage }
+    get:
+      tags: [实训平台对接]
+      summary: 查询成绩推送流水（运维对账）
+      security: [{ bearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200': { description: PageResult，items 含 pushId / status / attemptIds / examIds / digest / lastError / receiptStatus }
+        '403': { description: FORBIDDEN 缺少 outbox:manage }
+
+  # ---------------- 成绩中心（教师端，内部页面接口） ----------------
+  /api/v1/teacher/scores:
+    get:
+      tags: [成绩中心]
+      summary: 成绩列表 + 汇总（教师端）
+      description: |
+        数据来源 attempts(status='graded')，与阅卷确认结果同源，不另建成绩表。
+        每行由 training.buildScoreRecord 组装（与推给实训平台的成绩单同一口径），再附加 userAccount / levelText / push 展示字段。
+        列表不返回题干与逐题明细，需要核对扣分请调用详情接口。
+        汇总口径：双达标通过率 = 双达标份数 / 已生效答卷数；优秀率 = level=excellent 占比。
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: examId, in: query, required: false, schema: { type: string } }
+        - { name: courseId, in: query, required: false, schema: { type: string } }
+        - { name: keyword, in: query, required: false, schema: { type: string }, description: 姓名 / 学号 / 账号 / 考试名 模糊匹配 }
+        - { name: passed, in: query, required: false, schema: { type: string, enum: ['true', 'false'] }, description: 按双达标过滤 }
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200': { description: '{ items[], summary{attempts,students,avg,median,max,min,passRate,excellentRate,pushedTotal,push}, page, pageSize, total, schemaVersion, generatedAt }' }
+        '401': { description: AUTH_REQUIRED / AUTH_TOKEN_EXPIRED }
+        '403': { description: FORBIDDEN 缺少 stats:read }
+
+  /api/v1/teacher/scores/{attemptId}:
+    get:
+      tags: [成绩中心]
+      summary: 成绩详情（含逐题得分，教师内部视图）
+      description: 返回考生、考试、行为留痕、分组得分、逐题得分（含题干）、准入资格与同步状态。未阅卷答卷返回 BUSINESS_ERROR。
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: attemptId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '{ schemaVersion, score, student, exam, behavior, questions[], reviews[], push }' }
+        '401': { description: AUTH_REQUIRED / AUTH_TOKEN_EXPIRED }
+        '403': { description: FORBIDDEN 缺少 stats:read }
+        '200a': { description: NOT_FOUND 成绩不存在 / BUSINESS_ERROR 成绩未生效 }
+
+  /api/v1/teacher/scores/push:
+    post:
+      tags: [成绩中心]
+      summary: 推送成绩至网关 → 实训平台
+      description: |
+        复用管理端同一套 runTrainingPush：同一成绩单 schema、同一 pushId 幂等、同一流水与审计。
+        必须指定 examId 或 attemptIds（防止教师误推全平台）；带 pushId 时按首次 attemptIds 重试。
+        未启用或未配置对端时只写流水（status=skipped），不发起网络请求。
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                examId: { type: string, description: 按考试推送整场 }
+                attemptIds: { type: array, items: { type: string }, description: 按勾选推送 }
+                limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
+                detail: { type: boolean, description: 是否附逐题得分 }
+                dryRun: { type: boolean, description: true=只返回报文预览，不写流水 }
+                pushId: { type: string, description: 传入即重试 }
+      responses:
+        '200': { description: '{ pushId, status, scoreCount, target, attempts, lastError, receiptStatus, digest, enabled, trigger }；dryRun 时返回 { pushId, dryRun, count, digest, payload, target, enabled }' }
+        '200b': { description: VALIDATION_ERROR 缺少 examId/attemptIds 或没有可推送成绩 }
+        '401': { description: AUTH_REQUIRED / AUTH_TOKEN_EXPIRED }
+        '403': { description: FORBIDDEN 缺少 exam:grade }
+
+  /api/v1/teacher/scores/push-logs:
+    get:
+      tags: [成绩中心]
+      summary: 成绩推送流水（教师端，可按考试过滤）
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: examId, in: query, required: false, schema: { type: string } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200': { description: '{ items[], page, pageSize, total, training{enabled,target,platformCode} }' }
+        '403': { description: FORBIDDEN 缺少 exam:grade }

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>跨平台对接总览</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    background: #f5f7fa; color: #1f2937; padding: 40px 48px;
+  }
+  h1 { font-size: 26px; color: #111827; margin-bottom: 6px; }
+  .sub { font-size: 14px; color: #6b7280; margin-bottom: 24px; }
+  .sub b { color: #2563eb; }
+  table {
+    width: 100%; border-collapse: collapse; background: #fff;
+    box-shadow: 0 2px 10px rgba(0,0,0,.08); border-radius: 10px; overflow: hidden;
+    font-size: 14px; line-height: 1.65;
+  }
+  th {
+    background: #1e3a8a; color: #fff; font-weight: 600; text-align: left;
+    padding: 12px 14px; white-space: nowrap; font-size: 14px;
+  }
+  td { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  tr:last-child td { border-bottom: none; }
+  td.plat { font-weight: 600; color: #111827; white-space: nowrap; }
+  code {
+    font-family: Consolas, "Courier New", monospace; font-size: 12.5px;
+    background: #eef2ff; color: #1e40af; padding: 1px 5px; border-radius: 4px;
+    word-break: break-all;
+  }
+  .badge {
+    display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px;
+    background: #dbeafe; color: #1d4ed8; white-space: nowrap; margin: 1px 2px 1px 0;
+  }
+  .badge.out { background: #dcfce7; color: #15803d; }
+  .badge.in  { background: #fef3c7; color: #b45309; }
+  .badge.evt { background: #fce7f3; color: #be185d; }
+  .foot { margin-top: 14px; font-size: 12px; color: #9ca3af; }
+</style>
+</head>
+<body>
+  <h1>警院智慧考试平台 · 跨平台对接总览（五平台 + 网关）</h1>
+  <div class="sub">事实源：<b>oss-run/yj-bff/interop.js</b> PLATFORMS 注册表（第 65–131 行） · 配置默认值 <b>server.js:60-161</b> · 实际生效值 <b>gw-integration/yj.env</b> · 整理时间：2026-11-06</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:170px">平台</th>
+        <th style="width:110px">网关编码</th>
+        <th style="width:130px">方向</th>
+        <th>接口地址 / 路由</th>
+        <th style="width:300px">用途说明</th>
+        <th style="width:230px">代码位置</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="plat">统一 API 网关</td>
+        <td>—</td>
+        <td><span class="badge">全部出入口</span></td>
+        <td><code>http://8.138.246.181</code>（APISIX 3.13.0）</td>
+        <td>所有跨平台出站调用唯一公网入口；<code>YJ_GATEWAY_PUBLIC_BASE</code> 为空时直接拒绝外发（GATEWAY_UNCONFIGURED）</td>
+        <td><code>server.js:119</code><br><code>gw-integration/README.md:5</code></td>
+      </tr>
+      <tr>
+        <td class="plat">考试平台 BFF（本平台）</td>
+        <td><code>exam</code></td>
+        <td><span class="badge in">被调</span></td>
+        <td><code>8.134.60.240</code>（nginx:80 → 127.0.0.1:8090），路径 <code>/api/v1/exam/*</code> 原样透传</td>
+        <td>入站三条网关路由（exam-internal / exam-reports / exam-api）的上游目标</td>
+        <td><code>switch-exam-upstream.py:13</code></td>
+      </tr>
+      <tr>
+        <td class="plat">论坛（统一身份中心）</td>
+        <td><code>forum</code></td>
+        <td><span class="badge out">出站认证</span></td>
+        <td><code>{YJ_SSO_BASE_URL}</code> + <code>/oauth/authorize</code>、<code>/oauth/token</code>、<code>/oauth/userinfo</code>、<code>/protocol/logout</code>；默认 <code>http://127.0.0.1:{端口}/sso</code>（Mock）</td>
+        <td>OAuth 2.0 授权码统一登录；唯一令牌签发方与角色权威源</td>
+        <td><code>interop.js:67-81</code><br><code>server.js:68</code></td>
+      </tr>
+      <tr>
+        <td class="plat">自学平台</td>
+        <td><code>learning</code></td>
+        <td><span class="badge out">出站 API</span></td>
+        <td><code>GET {网关}/api/v1/learning/completion/{userId}/{courseId}</code></td>
+        <td>准入判定课程完成状态回源（L2 签名、只读不回写、60s 缓存、超时返回 pending 不拒绝）</td>
+        <td><code>interop.js:83-94</code><br><code>interop.js:269</code></td>
+      </tr>
+      <tr>
+        <td class="plat">实训平台（实训工坊）</td>
+        <td><code>training</code> / <code>workshop</code></td>
+        <td><span class="badge in">入站</span><span class="badge out">出站推送</span></td>
+        <td>入站：<code>GET /api/v1/exam/admissions/*</code>、<code>POST /api/v1/exam/internal/admissions</code>；出站：<code>{YJ_TRAINING_BASE_URL}</code> + <code>/api/v1/integration/exam/scores/push</code>（网关编码侧为 <code>/api/v1/workshop/internal/*</code>）</td>
+        <td>实训方经网关查询准入资格与成绩单；考试平台向其推送已发布成绩（回执按 pushId 对账）</td>
+        <td><code>interop.js:96-121</code><br><code>server.js:148-161</code></td>
+      </tr>
+      <tr>
+        <td class="plat">成果展示平台（成长档案 / 广场）</td>
+        <td><code>archive</code> / <code>plaza</code></td>
+        <td><span class="badge in">入站</span><span class="badge evt">事件</span></td>
+        <td>入站：<code>GET /api/v1/exam/internal/exams/{examId}/passed</code>（网关编码侧为 <code>/api/v1/plaza/internal/*</code>）；事件：<code>exam.passed</code> / <code>exam.failed</code></td>
+        <td>消费通过名单与成绩事件，写入成长档案</td>
+        <td><code>interop.js:104-129</code></td>
+      </tr>
+      <tr>
+        <td class="plat">事件总线</td>
+        <td>—</td>
+        <td><span class="badge out">出站事件</span></td>
+        <td><code>{YJ_EVENT_BASE_URL}</code> + <code>/api/v1/events</code>（<code>YJ_EVENT_INGEST_PATH</code>）</td>
+        <td>course.completed / exam.passed / exam.failed 等业务事件外发（evt_/flow_ ULID 封套 + 24h 幂等）</td>
+        <td><code>server.js:105-108</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="foot">依据文档：《考试平台_统一身份与网关接入说明 V1.0》（JYWC-INT-EXAM-001）、《统一 API 网关部署报告》 · 密钥值不在此表呈现（见 gw-integration/configs/secrets.json，勿截图外传）</div>
+</body>
+</html>

@@ -1,0 +1,355 @@
+{
+  "profile": "jingyuan-three-platform",
+  "version": "1.0",
+  "generatedAt": "2026-11-06T13:50:16.977Z",
+  "routes": [
+    {
+      "id": "exam-public",
+      "desc": "考试平台健康检查与登录入口：匿名可访问，按来源 IP 限流防撞库",
+      "priority": 300,
+      "plugins": {
+        "jy-identity": {
+          "anonymous": true
+        },
+        "limit-count": {
+          "count": 60,
+          "time_window": 60,
+          "key_type": "var",
+          "key": "remote_addr",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18080": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 5,
+          "read": 5
+        }
+      },
+      "uris": [
+        "/api/v1/exam/health",
+        "/api/v1/exam/ping",
+        "/api/v1/exam/auth/login",
+        "/api/v1/exam/auth/password/login",
+        "/api/v1/exam/auth/oauth/callback",
+        "/api/v1/exam/auth/logout",
+        "/api/v1/exam/gateway/echo",
+        "/api/v1/exam/gateway/status"
+      ]
+    },
+    {
+      "id": "learning-public",
+      "desc": "自学平台能力发现与握手自检：对端联调期免签，生产仍受网关 L2 保护（按路由配置）",
+      "priority": 300,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l2-sign": {
+          "skew": 300
+        },
+        "limit-count": {
+          "count": 60,
+          "time_window": 60,
+          "key_type": "var",
+          "key": "http_x_app_key",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18101": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 3,
+          "read": 3
+        }
+      },
+      "labels": {
+        "allow_consumers": "jy-exam-svc"
+      },
+      "uris": [
+        "/api/v1/learning/internal/peers",
+        "/api/v1/learning/internal/peers/exam/handshake"
+      ]
+    },
+    {
+      "id": "exam-integration-training",
+      "desc": "实训平台 → 考试平台：成绩单查询 / 准入资格 / 回执 / 实训成绩上报（服务态）",
+      "priority": 220,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l2-sign": {
+          "skew": 300
+        },
+        "limit-count": {
+          "count": 100,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_app_key",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18080": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 10,
+          "read": 10
+        }
+      },
+      "labels": {
+        "allow_consumers": "jy-training-svc"
+      },
+      "uri": "/api/v1/integration/training/*"
+    },
+    {
+      "id": "exam-internal",
+      "desc": "考试平台服务态内部接口：事件接收、准入资格发放、通过名单（L2 强鉴权）",
+      "priority": 210,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l2-sign": {
+          "skew": 300
+        },
+        "limit-count": {
+          "count": 200,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_app_key",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18080": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 10,
+          "read": 10
+        }
+      },
+      "labels": {
+        "allow_consumers": "jy-learning-svc,jy-training-svc"
+      },
+      "uri": "/api/v1/exam/internal/*"
+    },
+    {
+      "id": "exam-reports",
+      "desc": "考试平台报表导出：耗时较长，独立超时与更低限流",
+      "priority": 205,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l1-token": {},
+        "limit-count": {
+          "count": 2,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_user_id",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18080": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 120,
+          "read": 120
+        }
+      },
+      "uri": "/api/v1/exam/reports/*"
+    },
+    {
+      "id": "exam-api",
+      "desc": "考试平台用户态接口：按用户限流，超时 10s",
+      "priority": 200,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l1-token": {},
+        "limit-count": {
+          "count": 20,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_user_id",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18080": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 10,
+          "read": 10
+        }
+      },
+      "uri": "/api/v1/exam/*"
+    },
+    {
+      "id": "learning-internal",
+      "desc": "自学平台对端通道：准入回源、进度快照、补拉、回执（服务态）",
+      "priority": 180,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l2-sign": {
+          "skew": 300
+        },
+        "limit-count": {
+          "count": 150,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_app_key",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18101": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 3,
+          "read": 3
+        }
+      },
+      "labels": {
+        "allow_consumers": "jy-exam-svc"
+      },
+      "uri": "/api/v1/learning/internal/*"
+    },
+    {
+      "id": "learning-api",
+      "desc": "自学平台用户态接口",
+      "priority": 170,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l1-token": {},
+        "limit-count": {
+          "count": 20,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_user_id",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18101": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 8,
+          "read": 8
+        }
+      },
+      "uri": "/api/v1/learning/*"
+    },
+    {
+      "id": "training-internal",
+      "desc": "实训平台服务态接口：接收考试成绩推送、实训成绩回传（服务态）",
+      "priority": 160,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l2-sign": {
+          "skew": 300
+        },
+        "limit-count": {
+          "count": 100,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_app_key",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18102": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 8,
+          "read": 8
+        }
+      },
+      "labels": {
+        "allow_consumers": "jy-exam-svc"
+      },
+      "uri": "/api/v1/training/internal/*"
+    },
+    {
+      "id": "training-api",
+      "desc": "实训平台用户态接口",
+      "priority": 150,
+      "plugins": {
+        "jy-identity": {},
+        "jy-l1-token": {},
+        "limit-count": {
+          "count": 20,
+          "time_window": 1,
+          "key_type": "var",
+          "key": "http_x_user_id",
+          "policy": "local",
+          "rejected_code": 429,
+          "rejected_msg": "触发网关限流",
+          "show_limit_quota_header": true
+        }
+      },
+      "upstream": {
+        "type": "roundrobin",
+        "nodes": {
+          "127.0.0.1:18102": 1
+        },
+        "timeout": {
+          "connect": 1,
+          "send": 8,
+          "read": 8
+        }
+      },
+      "uri": "/api/v1/training/*"
+    }
+  ]
+}

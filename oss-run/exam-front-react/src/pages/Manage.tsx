@@ -9,10 +9,14 @@ import { Button, Input, Select, Space, Tabs, Tag, Typography, App as AntApp } fr
 import { EditOutlined, FundOutlined, SearchOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../api';
+import { useSession } from '../contexts/session';
 import { formatDateTime, formatDateTimeRange, formatPercent, formatDuration, formatScore } from '../utils/format';
 import { PageContainer, DataTable, StatCard, StatusTag } from '../components';
 
 export default function Manage() {
+  const { user } = useSession();
+  /* 教师端只保留「查看学生考试情况 + 成绩」：文档库组卷、考试发布等编辑入口对其隐藏 */
+  const isTeacher = (user?.roles || []).includes('teacher');
   const [papers, setPapers] = useState<any[]>([]);
   const [exams, setExams] = useState<any[]>([]);
   const [tab, setTab] = useState('papers');
@@ -99,7 +103,7 @@ export default function Manage() {
         />
         <span className="yj-hint">共 {paperRows.length} 份</span>
         <span className="sp" />
-        <Button onClick={() => nav('/doclib')}>去文档库组卷</Button>
+        {!isTeacher && <Button onClick={() => nav('/doclib')}>去文档库组卷</Button>}
       </div>
       <div style={{ padding: '10px 13px 6px' }}>
         <DataTable
@@ -172,7 +176,7 @@ export default function Manage() {
         </div>
         <span className="yj-hint">共 {examRows.length} 场</span>
         <span className="sp" />
-        <Button type="primary" ghost onClick={() => nav('/publish')}>考试发布 →</Button>
+        {!isTeacher && <Button type="primary" ghost onClick={() => nav('/publish')}>考试发布 →</Button>}
       </div>
       <div style={{ padding: '10px 13px 6px' }}>
         <DataTable

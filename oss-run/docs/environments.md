@@ -52,11 +52,33 @@
 | `YJ_SSO_CLIENT_SECRET` | `exam-platform-secret` | OAuth client_secret（生产必须替换） |
 | `YJ_SSO_REDIRECT_PATH` | `/yj/sso/callback` | 回调地址白名单路径（§7.4），不在此路径的回调一律拒绝下发授权码 |
 | `YJ_SSO_REDIRECT_HOSTS` | 空 | 额外允许的回调主机（逗号分隔）；同源部署留空 |
+| `YJ_JIT_ENABLED` | 开启（`0` 关闭） | 论坛账号首次登录自动建档（JIT）：本地查不到账号时回源核验并开户 |
+| `YJ_JIT_IDENTITY_BASE` | `http://127.0.0.1:9100/sso` | 统一登录服务基址（直连 9100，不经 nginx） |
+| `YJ_JIT_PLATFORM` | `forum` | 核验时上报的 `platform` 字段；身份源即论坛 |
+| `YJ_JIT_TIMEOUT_MS` | `4000` | 单人核验超时；超时按「身份服务不可用」处理并熔断 60s |
+| `YJ_JIT_ALLOW_ADMIN` | `0` | 置 `1` 才按论坛管理员角色建档；默认降级为 `student`，防自助注册提权 |
+| `YJ_JIT_MAX_PER_IP` | `6` | 建档限频：单 IP 每窗口次数 |
+| `YJ_JIT_MAX_PER_ACCOUNT` | `3` | 建档限频：单账号每窗口次数 |
+| `YJ_JIT_MAX_PER_HOUR` | `60` | 全局每小时建档上限（防批量刷号） |
+| `YJ_JIT_WINDOW_MS` | `600000` | 限频窗口，默认 10 分钟 |
 | `YJ_SESSION_SECRET` | 自动生成并落盘 `data/.session-secret` | 会话签名密钥（§14 不硬编码）；多实例部署必须显式配置同一个值 |
 | `YJ_CORS_ORIGINS` | 空 | 允许跨域访问的前端源（逗号分隔）；同源部署留空，跨域时不能用 `*`（Cookie 凭证要求精确 Origin） |
 | `YJ_EVENT_BASE_URL` | 空 | 事件总线基地址；为空时出站事件标记 `skipped` 并留痕 |
 | `YJ_EVENT_INGEST_PATH` | `/api/v1/events` | 事件投递路径 |
 | `YJ_FILE_BASE_URL` | 空 | 统一文件服务地址（§13 预留） |
+| `YJ_GATEWAY_PLATFORM_CODE` | `exam` | 本平台在网关中的平台码 |
+| `YJ_GATEWAY_VERIFY_SIGN` | `0` | 置 `1` 时强制校验网关注入的 `X-Internal-Sign`（经网关必须开启） |
+| `YJ_GATEWAY_SIGN_SECRET` | 空 | 与网关共享的 HMAC 签名密钥，开启验签后必填 |
+| `YJ_LEARNING_SOURCE` | `selfstudy` | 学习平台来源标识，写入学习进度 `sourcePlatform` |
+| `YJ_TRAINING_ENABLED` | `0` | 置 `1` 启用向实训平台推送成绩；未启用时推送只留痕 `skipped` |
+| `YJ_TRAINING_BASE_URL` | 空 | 实训平台网关基地址，推送目标（空=不投递） |
+| `YJ_TRAINING_SCORE_PUSH_PATH` | `/api/v1/integration/exam/scores/push` | 实训平台成绩接收路径 |
+| `YJ_TRAINING_SIGN_SCHEME` | `hmac-sha256-v1` | 出站签名算法：`hmac-sha256-v1` / `none` |
+| `YJ_TRAINING_SIGN_SECRET` | 空 | 出站签名密钥，`signScheme≠none` 时必填，缺失则推送直接 failed |
+| `YJ_TRAINING_APP_KEY` | 空 | 出站调用凭证（对方网关用 AppKey 时配置，发送为 `X-Platform-Key`） |
+| `YJ_TRAINING_PLATFORM_CODE` | `training` | 对端平台码，写入 `X-Client-Id` |
+| `YJ_TRAINING_TIMEOUT_MS` | `8000` | 出站推送超时 |
+| `YJ_TRAINING_ALLOWED_CLIENTS` | 空 | 入站 `X-Client-Id` 白名单（逗号分隔）；空=不限制，平台密钥直连不受限 |
 
 数据文件固定为 `yj-bff/data/db.json`（删除后重启按 `seed.js` 重建演示数据）。
 
@@ -67,3 +89,7 @@
 3. `YJ_PLATFORM_KEY` 已替换为与平台约定一致的密钥；
 4. `VITE_*` 与后端同源路径一致（默认 `/yjapi`），否则前端跨域或 404；
 5. 改完前端必须重新 `build`（产物 `exam-front-react/dist`），改完后端需重启服务。
+6. 经网关调用时 `YJ_GATEWAY_VERIFY_SIGN=1` 且 `YJ_GATEWAY_SIGN_SECRET` 与网关一致，否则所有入站请求 403；
+7. 需要向实训平台推送成绩时，`YJ_TRAINING_ENABLED=1` 且 `YJ_TRAINING_BASE_URL` / `YJ_TRAINING_SIGN_SECRET` 已填；只填部分配置会在推送流水留下 `failed` 原因，不会静默丢数据。
+
+> `yj-bff/config.example.json` 是配置样例：复制为 `config.json` 可本机联调，但**其字段会覆盖同名环境变量**，生产请只用环境变量（`yj.env`）。

@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="docx-page-size" content="A4">
+  <title>考试平台跨子系统对接接口设计说明</title>
+  <style>
+  /* --- 页面规则：正文页脚居中页码；封面与目录页无页脚 --- */
+  @page {
+    @bottom-center { content: counter(page); }
+  }
+  @page cover {
+    @bottom-center { content: none; }
+  }
+  section[role="cover"] { page: cover; }
+
+  :root {
+    --fs-h1: var(--typography-fontSize-title, 20pt);
+    --fs-h2: var(--typography-fontSize-h1, 16pt);
+    --fs-h3: var(--typography-fontSize-h3, 13pt);
+    --fs-body: var(--typography-fontSize-body, 12pt);
+    --fs-small: var(--typography-fontSize-small, 10pt);
+    --fs-cover-title: var(--typography-fontSize-title, 28pt);
+    --fs-cover-cat: var(--typography-fontSize-subtitle, 14pt);
+    --fs-cover-sub: var(--typography-fontSize-h2, 15pt);
+    --fs-table: var(--typography-fontSize-small, 10.5pt);
+    --fs-code: var(--typography-fontSize-small, 9.5pt);
+    --fs-note: var(--typography-fontSize-small, 10.5pt);
+    --ff-heading: var(--typography-fontFamily-heading, "微软雅黑", "Microsoft YaHei", sans-serif);
+    --ff-body-cn: var(--typography-fontFamily-body, "宋体", "SimSun", serif);
+    --ff-code: var(--typography-fontFamily-code, "Consolas", monospace);
+    --lh-body: var(--typography-lineHeight-body, 1.6);
+    --fw-bold: var(--typography-fontWeight-bold, 700);
+    --color-primary: #1450c8;
+    --color-text: #16202e;
+    --color-muted: #666666;
+    --color-border: #cccccc;
+    --color-bg: #ffffff;
+    --color-highlight: #eef3fb;
+    --color-emphasis: #c62828;
+    --sp-para: var(--spacing-paragraph, 0.8em);
+    --sp-section: var(--spacing-section, 1.6em);
+    --sp-block: var(--spacing-block, 1em);
+    --sp-xs: var(--spacing-block, 0.2em);
+    --sp-s: var(--spacing-block, 0.4em);
+    --sp-m: var(--spacing-block, 0.6em);
+    --margin-page: var(--layout-margin, 2.5cm);
+    --page-content-width: 15.6cm;
+    --color-summary-bg: var(--color-highlight, #eef3fb);
+    --color-summary-border: var(--color-primary, #1450c8);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--ff-body-cn);
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    color: var(--color-text);
+    background: var(--color-bg);
+    max-width: var(--page-content-width);
+    margin-left: auto; margin-right: auto;
+  }
+
+  /* ---------- 封面 ---------- */
+  .report-cover {
+    display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+    min-height: 60vh; padding: var(--margin-page);
+    background: var(--color-highlight);
+  }
+  .cover-category { font-size: var(--fs-cover-cat); font-family: var(--ff-heading); font-weight: var(--fw-bold); color: var(--color-primary); letter-spacing: 0.08em; margin-bottom: var(--sp-block); text-align: left; }
+  .cover-title { font-size: var(--fs-cover-title); font-family: var(--ff-heading); font-weight: var(--fw-bold); color: var(--color-primary); margin-bottom: var(--sp-m); text-align: left; }
+  .cover-subtitle { font-size: var(--fs-cover-sub); color: var(--color-muted); margin-bottom: var(--sp-section); text-align: left; }
+  .cover-meta { font-size: var(--fs-small); color: var(--color-muted); line-height: 2; }
+  .cover-meta p { text-align: left; margin: 0; font-size: var(--fs-small); font-family: var(--ff-body-cn); }
+
+  /* ---------- 目录 ---------- */
+  .doc-toc { padding: var(--sp-block) 0; }
+  .toc-title { font-weight: var(--fw-bold); font-family: var(--ff-heading); font-size: var(--fs-h2); margin-bottom: var(--sp-m); }
+  .toc-list, .toc-list ol, .toc-list ul { list-style: none; list-style-type: none; padding-left: var(--sp-section); }
+  .toc-list > li { margin-bottom: var(--sp-xs); }
+  .toc-list ol > li { margin-bottom: var(--sp-xs); }
+  .toc-list a { color: var(--color-text); text-decoration: none; font-size: var(--fs-body); font-family: var(--ff-body-cn); }
+
+  /* ---------- 执行摘要 ---------- */
+  .executive-summary {
+    margin: var(--sp-section) 0;
+    padding: var(--sp-section);
+    border-left: 4px solid var(--color-summary-border);
+    background: var(--color-summary-bg);
+  }
+  .summary-header { margin-bottom: var(--sp-block); }
+  .summary-header h2 { font-size: var(--fs-h2); font-family: var(--ff-heading); }
+  .summary-body p { text-indent: 2em; margin-bottom: var(--sp-s); font-size: var(--fs-body); font-family: var(--ff-body-cn); }
+
+  /* ---------- 正文 ---------- */
+  .doc-main-title { font-size: var(--fs-h1); font-family: var(--ff-heading); font-weight: var(--fw-bold); color: var(--color-primary); text-align: center; margin-bottom: var(--sp-section); }
+  .report-body h2 {
+    font-size: var(--fs-h2); font-family: var(--ff-heading); font-weight: var(--fw-bold);
+    color: var(--color-primary); margin-top: var(--sp-section); margin-bottom: var(--sp-para);
+  }
+  .report-body h3 {
+    font-size: var(--fs-h3); font-family: var(--ff-heading); font-weight: var(--fw-bold);
+    margin-top: var(--sp-block); margin-bottom: var(--sp-para);
+  }
+  .report-body p {
+    margin-bottom: var(--sp-para);
+    font-size: var(--fs-body);
+    font-family: var(--ff-body-cn);
+    text-indent: 2em;
+  }
+  .report-body p.no-indent { text-indent: 0; }
+  .report-body li { font-size: var(--fs-body); font-family: var(--ff-body-cn); margin-bottom: var(--sp-xs); }
+  .report-body ul, .report-body ol { padding-left: var(--sp-section); margin-bottom: var(--sp-para); }
+
+  .data-emphasis { color: var(--color-emphasis); font-weight: var(--fw-bold); }
+
+  /* ---------- 契约表格 ---------- */
+  table.contract {
+    width: 100%; border-collapse: collapse; margin-bottom: var(--sp-block);
+    font-size: var(--fs-table);
+  }
+  table.contract th, table.contract td { border: 1px solid var(--color-border); padding: 0.42em 0.6em; text-align: left; font-family: var(--ff-body-cn); font-size: var(--fs-table); }
+  table.contract th { background: var(--color-highlight); font-family: var(--ff-heading); font-weight: var(--fw-bold); }
+  table.contract td { line-height: 1.45; }
+
+  /* ---------- 代码块 ---------- */
+  pre.code-block {
+    background: var(--color-highlight); border: 1px solid var(--color-border);
+    padding: var(--sp-block); margin-bottom: var(--sp-block);
+    font-family: var(--ff-code); font-size: var(--fs-code); line-height: 1.5; white-space: pre-wrap;
+  }
+  code.inline { font-family: var(--ff-code); font-size: var(--fs-table); background: var(--color-highlight); padding: 0 0.2em; }
+
+  /* ---------- 注意条（单段落强调） ---------- */
+  p.note-p {
+    border-left: 3px solid var(--color-primary); background: var(--color-highlight);
+    padding: var(--sp-m) var(--sp-block); margin-bottom: var(--sp-block); font-size: var(--fs-note);
+    font-family: var(--ff-body-cn);
+  }
+  p.note-p strong { color: var(--color-primary); }
+  </style>
+</head>
+<body>
+  <!-- ================= 封面（无 h1~h6 标题） ================= -->
+  <section role="cover" class="report-cover">
+    <p class="cover-category">警院 WeChat 全生态 · 五平台协同</p>
+    <p class="cover-title">考试平台跨子系统对接<br>接口设计说明</p>
+    <p class="cover-subtitle">统一身份认证 · API 网关鉴权 · 论坛 / 自学 / 实训 / 成果展示四平台接口预留</p>
+    <div class="cover-meta">
+      <p>文档编号：JYWC-INT-EXAM-002</p>
+      <p>编制单位：平台研发组 · 考试平台　|　2026 年 11 月 5 日　|　V1.0　|　密级：内部</p>
+    </div>
+  </section>
+
+  <!-- ================= 目录（独占一节） ================= -->
+  <section role="cover">
+    <nav class="doc-toc" aria-label="文档目录">
+      <p class="toc-title">目录</p>
+      <ol class="toc-list">
+        <li><a href="#sec-1">1　总则</a>
+          <ol><li><a href="#sec-1-1">1.1　对接范围与平台编码</a></li><li><a href="#sec-1-2">1.2　统一调用约定（五条纪律）</a></li></ol></li>
+        <li><a href="#sec-2">2　统一技术规范</a>
+          <ol><li><a href="#sec-2-1">2.1　路由与白名单</a></li><li><a href="#sec-2-2">2.2　L2 服务间签名</a></li><li><a href="#sec-2-3">2.3　统一响应体示例</a></li><li><a href="#sec-2-4">2.4　统一错误码表</a></li></ol></li>
+        <li><a href="#sec-3">3　与论坛（统一身份中心）的对接</a>
+          <ol><li><a href="#sec-3-1">3.1　登录链路（预留入站接口）</a></li><li><a href="#sec-3-2">3.2　出站调用认证中心的端点</a></li></ol></li>
+        <li><a href="#sec-4">4　与自学平台的对接</a>
+          <ol><li><a href="#sec-4-1">4.1　依赖关系</a></li><li><a href="#sec-4-2">4.2　出站回源接口与准入判定五步</a></li><li><a href="#sec-4-3">4.3　入站事件：course.completed</a></li></ol></li>
+        <li><a href="#sec-5">5　与实训平台（实训工坊）的对接</a>
+          <ol><li><a href="#sec-5-1">5.1　依赖关系</a></li><li><a href="#sec-5-2">5.2　准入资格查询接口</a></li><li><a href="#sec-5-3">5.3　服务间发放准入资格</a></li><li><a href="#sec-5-4">5.4　既有对接保留（legacy）</a></li></ol></li>
+        <li><a href="#sec-6">6　与成果展示平台（成长档案）的对接</a>
+          <ol><li><a href="#sec-6-1">6.1　依赖关系</a></li><li><a href="#sec-6-2">6.2　通过名单接口</a></li><li><a href="#sec-6-3">6.3　出站事件：exam.passed / exam.failed</a></li></ol></li>
+        <li><a href="#sec-7">7　事件契约总表</a></li>
+        <li><a href="#sec-8">8　扩展性设计与新平台接入 SOP</a>
+          <ol><li><a href="#sec-8-1">8.1　扩展机制：平台注册表 + 统一客户端</a></li><li><a href="#sec-8-2">8.2　新平台接入 SOP（三步）</a></li><li><a href="#sec-8-3">8.3　兼容策略</a></li></ol></li>
+        <li><a href="#sec-9">9　实现落位与联调</a>
+          <ol><li><a href="#sec-9-1">9.1　代码落位对照表</a></li><li><a href="#sec-9-2">9.2　新增配置项</a></li><li><a href="#sec-9-3">9.3　联调命令集</a></li><li><a href="#sec-9-4">9.4　验收对照</a></li></ol></li>
+        <li><a href="#sec-10">10　风险与待确认事项</a></li>
+      </ol>
+    </nav>
+  </section>
+
+  <!-- ================= 正文 ================= -->
+  <section role="body" class="report-body" data-page-restart="1">
+
+  <p class="doc-main-title no-indent">考试平台跨子系统对接接口设计说明</p>
+
+  <div class="executive-summary">
+    <div class="summary-header"><h2>执行摘要</h2></div>
+    <div class="summary-body">
+      <p>本文依据《考试平台接入说明》V1.0 的网关认证、鉴权、路由转发与数据格式规范，为<strong>论坛（统一身份中心）、自学平台、实训平台、成果展示平台</strong>四个子系统设计并预留了全部对接接口：共 <span class="data-emphasis">9 条契约路由</strong></span>（/api/v1/exam/* 前缀）、<span class="data-emphasis">3 类跨平台事件</span>、1 套 L2 服务间签名、1 个平台注册表驱动的统一出站客户端。每个接口明确定义了请求路径、参数、返回结构与错误码（字符串码与 HTTP 状态成对），并已以预留形式落地在 yj-bff（interop.js），Mock 环境下登录、换码、准入查询、幂等发放、事件投影等全链路自测通过。</p>
+      <p>扩展性设计：新平台接入只需「注册表加一行 + callPlatform 统一调用 + 契约文档同提交更新」三步，鉴权、签名、超时、错误码、响应体由统一层自动对齐规范；遗留 /yjapi 前缀与旧 integration 接口保留一个版本，按迁移策略平滑收敛。</p>
+    </div>
+  </div>
+
+  <p class="no-indent"><strong>设计依据：</strong>《考试平台接入说明——统一身份认证（OAuth 2.0）与 API 网关鉴权》V1.0（JYWC-INT-EXAM-001，下称《接入说明》）、《警院 WeChat 五平台统一开发与功能联动约束规范》V2.0、《警院 WeChat 论坛平台 OAuth 2.0 认证与 API 网关鉴权需求文档》V1.0。</p>
+  <p class="no-indent"><strong>适用读者：</strong>网关开发负责人、论坛（身份中心）负责人、自学平台 / 实训平台 / 成果展示平台对接负责人、考试平台开发与测试验收人员。</p>
+
+  <h2 id="sec-1">1　总则</h2>
+  <h3 id="sec-1-1">1.1　对接范围与平台编码</h3>
+  <table class="contract">
+    <thead><tr><th>子系统</th><th>平台编码</th><th>依赖方向</th><th>对接内容</th></tr></thead>
+    <tbody>
+    <tr><td>论坛（统一身份中心）</td><td>forum</td><td>考试平台 → 论坛（出站）</td><td>OAuth 2.0 授权码登录：authorize / token / userinfo / logout</td></tr>
+    <tr><td>自学平台</td><td>learning</td><td>出站回源 + 事件入站</td><td>准入回源 GET /completion；course.completed 事件</td></tr>
+    <tr><td>实训平台（实训工坊）</td><td>training</td><td>入站查询 / 发放 + 既有出站推送</td><td>/admissions/* 查询、/internal/admissions 发放、成绩单（legacy 保留）</td></tr>
+    <tr><td>成果展示平台（成长档案）</td><td>archive</td><td>入站查询 + 事件消费</td><td>/internal/exams/{examId}/passed、exam.passed / exam.failed 事件</td></tr>
+    </tbody>
+  </table>
+  <p class="note-p">&nbsp;&nbsp;<strong>注意：</strong>training 与 archive 的平台编码沿用仓库既有取值与共享契约登记口径，正式接入前以三方书面确认为准（《接入说明》13 章 Q3 同源问题）。</p>
+
+  <h3 id="sec-1-2">1.2　统一调用约定（五条纪律，全部接口适用）</h3>
+  <ol>
+    <li><strong>统一响应体：</strong><code class="inline">{ code, message, data, requestId }</code>；列表一律 <code class="inline">{ items, page, pageSize, total }</code>。字段命名 camelCase，时间 RFC 3339 带时区，可空字段显式 null，不得用空串代替。</li>
+    <li><strong>错误码成对：</strong>字符串业务码与 HTTP 状态码成对出现（见 2.4 节），禁止 200 + FORBIDDEN 组合；数字码只进网关访问日志与审计。</li>
+    <li><strong>鉴权分层：</strong>浏览器侧只持会话 Cookie（L1，令牌不出服务端）；服务间调用走网关 L2 签名（AppKey + HMAC-SHA256）；业务代码只认网关注入的可信头并校验 X-Internal-Sign，不解析 Authorization。</li>
+    <li><strong>写接口幂等：</strong>所有写操作必须携带 Idempotency-Key，服务端按 key <span class="data-emphasis">24 小时</span>去重；同 key 处理中返回 409 CONFLICT。</li>
+    <li><strong>路径与版本：</strong>对外路径统一挂 /api/v1/exam 前缀，网关只做前缀归属与转发、不重写路径；破坏性变更新增 /v2 并保留迁移期，新增可选字段属兼容变更。</li>
+  </ol>
+
+  <h2 id="sec-2">2　统一技术规范</h2>
+  <h3 id="sec-2-1">2.1　路由与白名单（遵循《接入说明》5.2 / 5.4）</h3>
+  <p>网关对外只暴露两个前缀：<code class="inline">/api/v1/exam/*</code>（业务与契约接口）与 <code class="inline">/oauth/*</code>（身份中心转发）。白名单为<strong>精确路径</strong>，不得使用前缀通配：</p>
+  <table class="contract">
+    <thead><tr><th>网关对外路径</th><th>鉴权</th><th>说明</th></tr></thead>
+    <tbody>
+    <tr><td>/api/v1/exam/auth/login</td><td>无（白名单，限流 10 次/分/IP）</td><td>发起授权 302</td></tr>
+    <tr><td>/api/v1/exam/auth/oauth/callback</td><td>无（靠 state 防伪）</td><td>服务端换码</td></tr>
+    <tr><td>/api/v1/exam/auth/logged-out</td><td>无（白名单）</td><td>登出回跳页</td></tr>
+    <tr><td>/api/v1/exam/health</td><td>无（白名单，仅 GET）</td><td>探活</td></tr>
+    <tr><td>/api/v1/exam/auth/userinfo、/auth/logout</td><td>L1 会话</td><td>身份恢复与退出</td></tr>
+    <tr><td>/api/v1/exam/admissions/*</td><td>L1 / L2</td><td>准入查询（本人或服务态）</td></tr>
+    <tr><td>/api/v1/exam/internal/*</td><td>L2 签名</td><td>服务间接口，不对浏览器开放</td></tr>
+    </tbody>
+  </table>
+  <p class="no-indent"><strong>可信头体系</strong>（网关注入 7 头，外部同名头被剥离）：X-User-Id（= 论坛 sub 原值）、X-User-Role、X-Client-Id、X-Token-Exp、X-Request-Id、X-Auth-Mode（user / service）、X-Internal-Sign（HMAC-SHA256，BFF 校验，防绕过网关直连）。</p>
+
+  <h3 id="sec-2-2">2.2　L2 服务间签名（遵循《接入说明》8.5）</h3>
+  <table class="contract">
+    <thead><tr><th>项</th><th>规范</th></tr></thead>
+    <tbody>
+    <tr><td>凭证</td><td>AppKey + AppSecret（考试平台服务身份 svc-exam），与网关自省凭证、论坛 client_secret 三者不复用</td></tr>
+    <tr><td>签名头</td><td>X-App-Key、X-Timestamp（秒）、X-Nonce、X-Sign-Alg=HMAC-SHA256、X-Signature</td></tr>
+    <tr><td>签名串</td><td>METHOD、path、canonicalQuery、sha256hex(body) 四段按序以换行符分隔；canonicalQuery 按 key 字典序拼 k=v&amp;…（URL 编码），无参数为空串</td></tr>
+    <tr><td>时间窗</td><td><span class="data-emphasis">±300 秒</span>，机器强制 NTP</td></tr>
+    <tr><td>超时</td><td>连接 1 秒、总超时 <span class="data-emphasis">2 秒</span>；不重试（由用户侧重试一次）</td></tr>
+    <tr><td>路径</td><td>只走网关 /api/v1/learning/*，不直连对方内网地址</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="sec-2-3">2.3　统一响应体示例</h3>
+<pre class="code-block">// 成功
+{ "code": "OK", "message": "success", "data": { "eligible": true }, "requestId": "8c1f..." }
+// 列表
+{ "code": "OK", "message": "success",
+  "data": { "items": [], "page": 1, "pageSize": 20, "total": 0 }, "requestId": "..." }
+// 失败（HTTP 403 与 code 成对）
+{ "code": "FORBIDDEN", "message": "用户态调用只能查询本人准入资格", "data": null, "requestId": "..." }</pre>
+
+  <h3 id="sec-2-4">2.4　统一错误码表（全平台接口共用）</h3>
+  <table class="contract">
+    <thead><tr><th>code</th><th>HTTP</th><th>典型场景</th><th>调用方处置</th></tr></thead>
+    <tbody>
+    <tr><td>OK</td><td>200</td><td>成功</td><td>正常渲染</td></tr>
+    <tr><td>VALIDATION_ERROR</td><td>400</td><td>参数缺失、pageSize 超限、幂等键缺失</td><td>定位字段提示，不重试</td></tr>
+    <tr><td>AUTH_REQUIRED</td><td>401</td><td>无会话、缺少调用凭证</td><td>跳 /auth/login 或补凭证</td></tr>
+    <tr><td>AUTH_TOKEN_EXPIRED</td><td>401</td><td>令牌过期或吊销</td><td>静默重授权一次，失败进登录页</td></tr>
+    <tr><td>FORBIDDEN</td><td>403</td><td>权限点不足、查他人数据、绕过网关、用户态访问 /internal</td><td>统一 403 处置，不重试</td></tr>
+    <tr><td>NOT_FOUND</td><td>404</td><td>用户 / 考试 / 资源不存在</td><td>提示或按业务兜底</td></tr>
+    <tr><td>CONFLICT</td><td>409</td><td>重复交卷、重复发放、幂等键处理中</td><td>提示刷新后重试</td></tr>
+    <tr><td>BUSINESS_ERROR</td><td>409</td><td>业务规则拒绝（未达准入、状态不允许）</td><td>展示具体原因</td></tr>
+    <tr><td>SERVICE_UNAVAILABLE</td><td>503</td><td>身份中心不可用、回源强依赖失败</td><td>退避重试 + 降级提示</td></tr>
+    <tr><td>INTERNAL_ERROR</td><td>500</td><td>未预期异常</td><td>带 requestId 反馈</td></tr>
+    </tbody>
+  </table>
+  <p class="note-p">&nbsp;&nbsp;<strong>注意：</strong>40300 为网关保留码（路由未配鉴权策略），业务侧不得占用。</p>
+
+  <h2 id="sec-3">3　与论坛（统一身份中心）的对接</h2>
+  <h3 id="sec-3-1">3.1　登录链路（本平台预留的入站接口）</h3>
+  <p>统一采用 OAuth 2.0 授权码 + PKCE S256，登录链路核心改造为<strong>服务端换码</strong>（code 不经浏览器 JS、令牌不下发浏览器）。落地为 5 个路由：</p>
+  <table class="contract">
+    <thead><tr><th>#</th><th>方法</th><th>路径</th><th>鉴权</th><th>说明</th></tr></thead>
+    <tbody>
+    <tr><td>1</td><td>GET</td><td>/api/v1/exam/auth/login?redirect=</td><td>白名单</td><td>生成 state（32 字节随机，绑回跳，10 分钟过期）+ PKCE verifier，302 到认证中心 authorize</td></tr>
+    <tr><td>2</td><td>GET</td><td>/api/v1/exam/auth/oauth/callback?code=&amp;state=</td><td>白名单（state 防伪）</td><td>BFF 服务端换码（超时 3 秒、禁止重试）→ 拉 userinfo → 建会话 → HttpOnly Cookie → 302 回业务页</td></tr>
+    <tr><td>3</td><td>GET</td><td>/api/v1/exam/auth/userinfo</td><td>L1</td><td>返回 userId / roles / permissions（六字段口径），本地会话或网关可信头均可调用</td></tr>
+    <tr><td>4</td><td>POST</td><td>/api/v1/exam/auth/logout</td><td>L1</td><td>清本地会话 → 返回论坛 /protocol/logout 地址（post_logout_redirect_uri 指向 logged-out）</td></tr>
+    <tr><td>5</td><td>GET</td><td>/api/v1/exam/auth/logged-out</td><td>白名单</td><td>登出回跳提示页</td></tr>
+    </tbody>
+  </table>
+  <p class="no-indent"><strong>GET /auth/login</strong>：请求参数 redirect（可选，登录后回跳的站内相对路径，默认 /yj/hall；站外路径一律拒绝）。返回 HTTP 302，Location 为授权地址：</p>
+<pre class="code-block">/oauth/authorize?response_type=code&amp;client_id=jy-exam-web
+  &amp;redirect_uri=https://exam.jingyuan.edu.cn/api/v1/exam/auth/oauth/callback
+  &amp;scope=openid%20profile&amp;state=...&amp;code_challenge=...&amp;code_challenge_method=S256</pre>
+  <p>客户端注册参数：client_id=jy-exam-web（机密客户端）、redirect_uri 精确匹配、scope=openid profile、禁用 Implicit 与 Password。</p>
+  <p class="no-indent"><strong>GET /auth/oauth/callback</strong>：请求参数 code（一次性授权码，300 秒有效）、state（登录时颁发，校验失败即中止并记安全事件）、error（认证中心回传错误时透传）。成功返回 HTTP 302 → 业务页，Set-Cookie 下发 HttpOnly 刷新 Cookie（过渡期，会话层落地后替换为 __Host-jyexam_sid）。失败返回 HTTP 302 → /yj/login?err=state|exchange|exchange_timeout|userinfo|sso_error。换码请求由 BFF 服务端直发 /oauth/token（带 client_secret 与 code_verifier，超时 3 秒不重试）；userinfo 返回 userId 为空时<strong>不得降级放行</strong>。</p>
+  <p class="no-indent"><strong>GET /auth/userinfo</strong> 返回结构：</p>
+<pre class="code-block">{ "code": "OK", "data": {
+    "userId": "usr_01J8ZQ7M2K", "studentNo": "2023011", "realName": "张予安",
+    "roles": ["student"], "permissions": ["exam:read", "exam:submit"],
+    "organizationId": "org_dp", "classId": "cls_2023_dp",
+    "authMode": "user|local", "localBound": true }, "requestId": "..." }</pre>
+  <p class="no-indent"><strong>POST /auth/logout</strong> 返回结构：<code class="inline">{ "endSessionUrl": "https://auth…/protocol/logout?post_logout_redirect_uri=...", "loggedOut": true }</code>。</p>
+
+  <h3 id="sec-3-2">3.2　出站调用认证中心的端点</h3>
+  <table class="contract">
+    <thead><tr><th>端点</th><th>用途</th><th>超时与重试</th></tr></thead>
+    <tbody>
+    <tr><td>GET /oauth/authorize</td><td>发起授权（浏览器 302 链路）</td><td>—</td></tr>
+    <tr><td>POST /oauth/token</td><td>换令牌（服务端）</td><td>3 秒，禁止重试（code 一次性）</td></tr>
+    <tr><td>GET /oauth/userinfo</td><td>拉用户六字段</td><td>3 秒</td></tr>
+    <tr><td>GET /oauth/introspect</td><td>令牌自省（吊销判断，800ms 缓存 60s）</td><td>800 毫秒</td></tr>
+    <tr><td>GET /protocol/logout</td><td>统一登出</td><td>3 秒</td></tr>
+    </tbody>
+  </table>
+  <p>身份校验口径：userId 非空且等于 sub 原值；roles 至少含 student / teacher / admin 之一，未知角色按最小权限并记 unknown_role；只落 userId、realName、studentNo、roles、organizationId、classId 六字段，不落手机号等敏感副本。</p>
+
+  <h2 id="sec-4">4　与自学平台的对接</h2>
+  <h3 id="sec-4-1">4.1　依赖关系（只有四个方向，不得长出第五条）</h3>
+  <table class="contract">
+    <thead><tr><th>方向</th><th>内容</th><th>载体</th><th>发起方</th><th>失败影响</th></tr></thead>
+    <tbody>
+    <tr><td>自学 → 考试</td><td>课程完成状态</td><td>GET /api/v1/learning/completion/{userId}/{courseId}</td><td>考试平台（回源）</td><td>无法判定准入，返回"待定"</td></tr>
+    <tr><td>自学 → 考试</td><td>course.completed 事件</td><td>事件通道</td><td>自学平台</td><td>准入预判延迟，不影响正确性</td></tr>
+    <tr><td>考试 → 自学</td><td>exam.passed / exam.failed 事件</td><td>事件通道</td><td>考试平台</td><td>结业判定延迟（二期能力）</td></tr>
+    <tr><td>考试 → 实训</td><td>准入资格</td><td>GET /api/v1/exam/admissions/*</td><td>实训平台</td><td>工坊无法开项目</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="sec-4-2">4.2　出站回源接口与准入判定五步</h3>
+  <p class="no-indent"><strong>GET /api/v1/learning/completion/{userId}/{courseId}</strong>（自学平台实现，本平台为调用方）：路径参数 userId=论坛 sub 原值、courseId=自学平台课程形态原值（如 course_9，本平台只存不改）；请求头 X-App-Code: exam + L2 签名五头 + X-Request-Id。返回结构：</p>
+<pre class="code-block">{ "code": "OK", "data": {
+    "userId": "usr_01J8ZQ7M2K", "courseId": "course_9",
+    "completed": true, "progress": 100,
+    "completedAt": "2026-11-04T20:15:00+08:00",
+    "recordId": "rec_01J9AB...", "ruleVersion": "v1" }, "requestId": "..." }</pre>
+  <p>本平台调用策略：连接 1s / 总超时 2s、不重试；本地缓存 <span class="data-emphasis">60 秒</span>（key=userId:courseId）；未配置网关入口（YJ_GATEWAY_PUBLIC_BASE）时不发请求、按 pending 降级。</p>
+  <p class="no-indent"><strong>准入判定五步</strong>（回源优先、事件兜底，顺序不得颠倒）：</p>
+  <ol>
+    <li>本地事件投影（course.completed 落库）命中 → 放行（快路径）；</li>
+    <li>投影未命中 → 回源 /completion，超时 2 秒；</li>
+    <li>completed=true → 放行并刷新投影；</li>
+    <li>completed=false → 拒绝，reason=prerequisite_missing；</li>
+    <li>超时或 5xx → <strong>返回 pending，不是 prerequisite_missing</strong>，提示"资格校验中，请稍后重试"。</li>
+  </ol>
+  <p>该五步已实现为 interop.completion() 统一客户端（返回 status: completed / missing / pending / unconfigured），并附带管理端排障接口 GET /api/v1/admin/interop/completion/{userId}/{courseId}（权限点 outbox:manage）供验收 E14 使用；业务接线点为准入卷开考（/exams/{id}/start），随阶段四（G12）完成。</p>
+
+  <h3 id="sec-4-3">4.3　入站事件：course.completed（本平台消费）</h3>
+  <ul>
+    <li>事件入口：POST /api/v1/events（X-Platform-Key 校验，eventId 幂等去重）；</li>
+    <li>封套字段：eventId（evt_ + ULID，全局唯一）、eventType、eventVersion=1.0、occurredAt（RFC 3339 UTC）、sourcePlatform=<strong>learning</strong>（兼容期同时接受 selfstudy，下一版本只认 learning，其余来源按 unknown 隔离）、data:{ userId, courseId, completedAt, ruleVersion }；</li>
+    <li>处理效果：写入准入投影表 prerequisites（userId、courseId、completedAt、ruleVersion、eventId），同一 userId+courseId 以 completedAt 较晚者为准；投影只做快路径加速，<strong>绝不作为拒绝依据</strong>；</li>
+    <li>本平台返回：<code class="inline">{ "duplicate": false, "eventId": "...", "status": "processed | processed_stale_out_of_order | ignored_unknown_source | ignored_invalid_payload | ignored_unknown_type" }</code>。</li>
+  </ul>
+
+  <h2 id="sec-5">5　与实训平台（实训工坊）的对接</h2>
+  <h3 id="sec-5-1">5.1　依赖关系</h3>
+  <p>实训平台是本平台<strong>准入资格（admission）</strong>的主要消费方：学员通过项目准入卷（或工坊显式下单）获得资格后，工坊据此放行项目任务。同时本平台把已发布成绩推送至实训平台（既有 training.js 链路，本设计保留不动）。</p>
+
+  <h3 id="sec-5-2">5.2　准入资格查询接口</h3>
+  <p class="no-indent"><strong>GET /api/v1/exam/admissions/{userId}</strong>：鉴权 L1 / L2，用户态只能查本人（数据归属四重校验第 3 重），admin 角色或服务态（X-Auth-Mode=service）/ 平台密钥可查任意。返回结构：</p>
+<pre class="code-block">{ "code": "OK", "data": {
+    "userId": "u_stu1", "studentNo": "2023011", "realName": "张予安",
+    "total": 2, "activeCount": 1,
+    "items": [ { "admissionId": "adm_...", "courseId": "c_py", "examId": "e_py_skill",
+      "recordId": "att_...", "score": 88.5, "level": "excellent",
+      "grantSource": "exam_pass|workshop", "status": "active", "expired": false,
+      "grantedAt": "2026-10-08T14:05:00+08:00", "expireAt": "2027-10-08T06:05:00Z",
+      "ruleVersion": "v1" } ] }, "requestId": "..." }</pre>
+  <p>错误码：401 AUTH_REQUIRED（无凭证）；403 FORBIDDEN（查他人）；404 NOT_FOUND（用户不存在）。</p>
+  <p class="no-indent"><strong>GET /api/v1/exam/admissions/{userId}/{courseId}</strong> 返回结构（与《接入说明》6.4 示例逐字段对齐，prerequisite 为兼容新增字段）：</p>
+<pre class="code-block">{ "code": "OK", "data": {
+    "userId": "u_stu3", "courseId": "c_ns",
+    "eligible": true, "reason": "passed|workshop_grant|expired_or_revoked|no_admission_record",
+    "admissionId": "adm_...", "examId": "e_...", "recordId": "att_...", "score": 88,
+    "grantedAt": "...", "expireAt": "...", "ruleVersion": "v1",
+    "prerequisite": { "status": "completed|missing|pending|unverified",
+                      "via": "projection|remote|cache|none" } }, "requestId": "..." }</pre>
+  <p class="note-p">&nbsp;&nbsp;<strong>注意：</strong>/admissions 只读、无副作用；资格发放是考试通过后的内部动作或工坊显式下单，不得由下游查询触发。</p>
+
+  <h3 id="sec-5-3">5.3　服务间发放准入资格</h3>
+  <p class="no-indent"><strong>POST /api/v1/exam/internal/admissions</strong>：鉴权 L2——网关服务态（X-Auth-Mode=service）或平台密钥直连，<strong>用户态调用一律 403</strong>；X-Client-Id 需在服务间白名单（YJ_INTERNAL_ALLOWED_CLIENTS）内。请求头 Idempotency-Key 必填（缺失 400 VALIDATION_ERROR）。请求体：</p>
+<pre class="code-block">{ "userId": "u_stu3", "courseId": "c_ns",
+  "examId": "（可选）", "grantReason": "workshop enrollment", "validDays": 180 }</pre>
+  <ul>
+    <li>幂等：key 绑 userId+method+path，<span class="data-emphasis">24 小时</span>去重；命中已完成 → 原样返回 + idempotentReplay=true；处理中 → 409 CONFLICT；唯一约束（同 userId+courseId 仅一条有效工坊准入）与幂等键双保险，重复发放 409 CONFLICT；</li>
+    <li>返回结构：admission 对象（admissionId、grantSource=workshop、grantedAt、expireAt、ruleVersion=v1、idempotencyKey）；</li>
+    <li>错误码：400 VALIDATION_ERROR（缺幂等键 / 缺字段）；403 FORBIDDEN（用户态 / 白名单外）；404 NOT_FOUND（用户不存在）；409 CONFLICT（重复发放 / 处理中）。</li>
+  </ul>
+
+  <h3 id="sec-5-4">5.4　既有对接保留（legacy）</h3>
+  <p>/api/v1/integration/training/scores、/scores/{attemptId}、/admissions、/receipts、/practicum-scores 及管理端推送接口全部保留，供既有联调链路继续使用；正式网关链路上线后按《接入说明》6.1 迁移策略（新前缀上线 → 调用方切换 → 下版本删除旧前缀）逐步收敛。</p>
+
+  <h2 id="sec-6">6　与成果展示平台（成长档案）的对接</h2>
+  <h3 id="sec-6-1">6.1　依赖关系</h3>
+  <p>成果展示平台消费两类数据：<strong>同步拉取</strong>某考试的通过名单（成绩汇总），<strong>异步消费</strong> exam.passed / exam.failed 事件（实时更新档案）。</p>
+  <h3 id="sec-6-2">6.2　通过名单接口</h3>
+  <p class="no-indent"><strong>GET /api/v1/exam/internal/exams/{examId}/passed?page=1&amp;pageSize=20</strong>：鉴权同 5.3 节（L2；用户态 403）。查询参数 page（从 1 起）、pageSize（默认 20，上限 100，超限 400 VALIDATION_ERROR）。返回结构：</p>
+<pre class="code-block">{ "code": "OK", "data": {
+    "examId": "e_py_skill", "examTitle": "Python 数据分析专项技能卷",
+    "items": [ { "userId": "u_stu2", "userName": "李明轩", "recordId": "att_...",
+      "score": 91, "level": "excellent", "passedAt": "2026-10-09T15:30:00+08:00",
+      "ruleVersion": "v1" } ],
+    "page": 1, "pageSize": 20, "total": 1 }, "requestId": "..." }</pre>
+  <p>判定口径：status=graded 且双达标（totalPassed=true）的答卷；分数整数、百分比 0–100。错误码：403 FORBIDDEN（用户态）；404 NOT_FOUND（考试不存在或已下架）。</p>
+
+  <h3 id="sec-6-3">6.3　出站事件：exam.passed / exam.failed（本平台生产）</h3>
+  <p>事件由阅卷确认 / 成绩发布时在本地事务内写发件箱后投递（at-least-once，下游按 eventId 幂等）。封套（全字段）：</p>
+<pre class="code-block">{
+  "eventId": "evt_01J9AC7K3M8Q2V6R4T0X9B5N1D",
+  "eventType": "exam.passed",
+  "eventVersion": "1.0",
+  "occurredAt": "2026-11-05T01:12:33Z",
+  "sourcePlatform": "exam",
+  "sourceEntityId": "att_seed_02",
+  "actorId": "usr_01J8ZQ7M2K",
+  "correlationId": "flow_01J9AC00QF",
+  "requestId": "8c20d1e4-5a7b-4c63-9f21-0a5b6c7d8e9f",
+  "data": { "attemptId": "att_...", "examId": "e_...", "examType": "admission_exam",
+            "userId": "...", "totalScore": 88, "dualPass": true, "admissionId": "adm_..." }
+}</pre>
+  <ul>
+    <li>触发条件：exam.passed = 阅卷确认且双达标（分数达线且各维度达标、违规计数 ≤ 3）；exam.failed = 不达标；</li>
+    <li>投递纪律：失败进入重试序列（1s / 5s / 30s / 2min / 10min / 1h，6 次后死信并告警）；4xx 契约错误不重试；投递必须带 X-App-Code: exam 与原始 requestId；</li>
+    <li>事件目录管控：只生产 exam.passed / exam.failed，不新增 exam.started 等高频事件进跨平台通道。</li>
+  </ul>
+
+  <h2 id="sec-7">7　事件契约总表</h2>
+  <table class="contract">
+    <thead><tr><th>事件</th><th>生产方</th><th>消费方</th><th>封套版本</th><th>幂等键</th></tr></thead>
+    <tbody>
+    <tr><td>course.completed</td><td>自学平台</td><td>考试平台（写准入投影）</td><td>1.0</td><td>eventId</td></tr>
+    <tr><td>exam.passed</td><td>考试平台</td><td>自学平台（二期）、实训平台（准入）、成果展示平台（汇总）</td><td>1.0</td><td>eventId</td></tr>
+    <tr><td>exam.failed</td><td>考试平台</td><td>成果展示平台（汇总）、自学平台（补学，可选）</td><td>1.0</td><td>eventId</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="sec-8">8　扩展性设计与新平台接入 SOP</h2>
+  <h3 id="sec-8-1">8.1　扩展机制：平台注册表 + 统一客户端</h3>
+  <p>全部对接能力收敛在一个模块（oss-run/yj-bff/interop.js），三层结构：</p>
+  <ol>
+    <li><strong>PLATFORMS 注册表</strong>：每个平台一个条目（编码、名称、依赖方向、鉴权方式、超时、客户端白名单）。新增平台 = 注册表加一行，其余代码零改动；</li>
+    <li><strong>统一出站客户端 callPlatform(platformCode, method, path, opts)</strong>：所有跨平台出站调用走同一入口——自动补 X-App-Code / X-Request-Id、自动 L2 签名（未配置 L2 凭证时回退平台密钥仅供联调）、强制走网关公网入口（未配置即拒绝发出）、固定超时不重试、调用流水入环供排障；</li>
+    <li><strong>统一入站路由 handleInterop</strong>：/api/v1/exam/* 契约路由共享同一套 L1 / L2 鉴权助手（resolveIdentity / requireService）与响应封装，新接口只需声明路径、权限与数据归属，鉴权与错误码自动对齐规范。</li>
+  </ol>
+  <h3 id="sec-8-2">8.2　新平台接入 SOP（三步）</h3>
+  <ol>
+    <li><strong>登记</strong>：在 PLATFORMS 注册表加条目，配置环境变量（网关公网入口、AppKey / AppSecret、白名单客户端），密钥全部走环境变量不进代码；</li>
+    <li><strong>出站</strong>：调用统一走 callPlatform('新编码', method, path, …)，超时 / 签名 / 日志由客户端层承担；入站接口在 handleInterop 加路由分支，鉴权复用 requireService；</li>
+    <li><strong>契约交付</strong>：接口、事件、权限点口径变更与本文件同一次提交更新并递增版本号（OpenAPI 覆盖表 6-2 全部接口，跨平台实体 $ref 引用共享契约，禁止复制分叉）。</li>
+  </ol>
+  <h3 id="sec-8-3">8.3　兼容策略</h3>
+  <ul>
+    <li>路径前缀 /yjapi/api/v1/* 保留一个版本，删除前通知受影响平台并在网关侧同步下线旧路由；</li>
+    <li>事件来源枚举兼容期双取值（learning / selfstudy）一个版本后收敛；</li>
+    <li>新增可选响应字段（如 prerequisite）属兼容变更；删字段、改类型、改枚举必须新增 /v2。</li>
+  </ul>
+
+  <h2 id="sec-9">9　实现落位与联调</h2>
+  <h3 id="sec-9-1">9.1　代码落位对照表</h3>
+  <table class="contract">
+    <thead><tr><th>内容</th><th>位置</th><th>状态</th></tr></thead>
+    <tbody>
+    <tr><td>平台注册表 / L2 签名 / 统一出站客户端 / 契约路由</td><td>oss-run/yj-bff/interop.js（新增）</td><td>已预留，Mock 环境自测通过</td></tr>
+    <tr><td>服务端换码回调 / 登录 / userinfo / logout / health 路由挂载</td><td>server.js（interop 分发块）</td><td>已预留</td></tr>
+    <tr><td>回调白名单双路径（规范回调 + 历史 SPA 回调并行）</td><td>server.js isAllowedRedirect</td><td>已预留</td></tr>
+    <tr><td>事件封套升级（eventVersion / sourceEntityId / actorId / correlationId / requestId）</td><td>server.js emitBusiness → interop.buildEventEnvelope</td><td>已预留</td></tr>
+    <tr><td>course.completed 课程级投影 prerequisites</td><td>server.js POST /api/v1/events</td><td>已实现（含幂等与来源隔离）</td></tr>
+    <tr><td>前端无令牌时凭 HttpOnly Cookie 自动恢复会话</td><td>exam-front-react/src/api/request.ts</td><td>已实现（AUTH_REQUIRED → refreshSession 重试一次）</td></tr>
+    <tr><td>管理端对接状态 / 回源排障</td><td>GET /api/v1/admin/interop/status、/completion/{userId}/{courseId}</td><td>已实现（权限点 outbox:manage）</td></tr>
+    </tbody>
+  </table>
+  <h3 id="sec-9-2">9.2　新增配置项（附录 A 口径，全部走环境变量）</h3>
+  <table class="contract">
+    <thead><tr><th>变量</th><th>用途</th><th>默认</th></tr></thead>
+    <tbody>
+    <tr><td>YJ_GATEWAY_PUBLIC_BASE</td><td>网关公网入口（出站必经）</td><td>空 = 不发出站请求</td></tr>
+    <tr><td>YJ_LEARNING_APP_KEY / YJ_LEARNING_APP_SECRET</td><td>回源自学平台的 L2 凭证</td><td>svc-exam / 空</td></tr>
+    <tr><td>YJ_LEARNING_TIMEOUT_MS / YJ_LEARNING_CACHE_TTL_MS</td><td>回源超时 / 缓存 TTL</td><td>2000 / 60000</td></tr>
+    <tr><td>YJ_INTERNAL_ALLOWED_CLIENTS</td><td>/internal/* 服务间调用方白名单</td><td>空 = 不限</td></tr>
+    <tr><td>YJ_SSO_PKCE / YJ_SSO_SCOPE</td><td>PKCE 开关 / 授权范围</td><td>开 / openid profile</td></tr>
+    </tbody>
+  </table>
+  <h3 id="sec-9-3">9.3　联调命令集（节选，全部经网关域名执行）</h3>
+<pre class="code-block"># 未登录访问业务接口（应 401 AUTH_REQUIRED）
+curl -s -i https://api.jingyuan.edu.cn/api/v1/exam/auth/userinfo
+# 服务态查询准入（应 200，eligible=true）
+curl -s -H 'X-Auth-Mode: service' -H 'X-App-Code: workshop' \
+  https://api.jingyuan.edu.cn/api/v1/exam/admissions/usr_.../course_9
+# 工坊发放准入（同 key 重放应返回 idempotentReplay=true，资格仅一条）
+KEY=$(uuidgen)
+for i in 1 2; do curl -s -X POST https://api.jingyuan.edu.cn/api/v1/exam/internal/admissions \
+  -H "Idempotency-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"userId":"usr_...","courseId":"course_9"}'; done
+# 发送课程完成事件（应 processed；重发同 eventId 应 duplicate=true）
+curl -s -X POST https://api.jingyuan.edu.cn/api/v1/events -H "X-Platform-Key: ..." \
+  -d '{"eventId":"evt_...","eventType":"course.completed","eventVersion":"1.0",
+       "sourcePlatform":"learning","data":{"userId":"usr_...","courseId":"course_9"}}'</pre>
+  <h3 id="sec-9-4">9.4　验收对照（对应《接入说明》第 12 章用例）</h3>
+  <table class="contract">
+    <thead><tr><th>用例</th><th>本设计落点</th></tr></thead>
+    <tbody>
+    <tr><td>E2 三类角色登录</td><td>3.1 规范登录链路（Mock 已通过）</td></tr>
+    <tr><td>E7 / E8 越权</td><td>2.4 统一 403；admissions 数据归属校验（自测通过）</td></tr>
+    <tr><td>E9 / E10 契约一致 / pageSize 上限</td><td>1.2 统一响应体；分页上限 100</td></tr>
+    <tr><td>E13 幂等</td><td>5.3 Idempotency-Key + 唯一约束（自测通过）</td></tr>
+    <tr><td>E14 / E15 准入回源 / 降级</td><td>4.2 五步判定；投影快路径已验证，回源随阶段四接入真实自学平台</td></tr>
+    <tr><td>E16 / E17 事件不丢 / 死信</td><td>既有发件箱 + 封套升级</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="sec-10">10　风险与待确认事项</h2>
+  <table class="contract">
+    <thead><tr><th>编号</th><th>事项</th><th>处置</th></tr></thead>
+    <tbody>
+    <tr><td>R1</td><td>服务端会话层（__Host-jyexam_sid、CSRF、绑定表）属阶段一 G01，当前为过渡态（HttpOnly 刷新 Cookie）</td><td>按实施计划阶段一完成替换，本文件接口路径与返回结构不变</td></tr>
+    <tr><td>R2</td><td>userId 形态：演示数据 u1001 型，真实环境必须以身份中心 sub 原值为准</td><td>联调首日三方比对 userinfo 逐字符一致</td></tr>
+    <tr><td>R3</td><td>自学平台 /completion 未上线</td><td>先用契约桩联调；本平台客户端超时返回 pending 不误拒</td></tr>
+    <tr><td>R4</td><td>training / archive 平台编码以共享契约登记为准</td><td>阶段零书面确认</td></tr>
+    <tr><td>R5</td><td>事件 recordId 形态待从 att_* 迁移到 record_ 前缀口径</td><td>与数据字典升级同步，兼容期内原样透传</td></tr>
+    </tbody>
+  </table>
+
+  </section>
+</body>
+</html>

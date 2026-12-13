@@ -1,0 +1,213 @@
+{
+  "_readme": [
+    "三平台（learning / exam / training）统一网关路由单一配置源。",
+    "dev-gateway.js 直接读本文件运行；gen-apisix.js 据此生成 APISIX standalone 配置；apply-apisix.js 按本文件幂等下发 Admin API。",
+    "修改路由/限流只改这里，禁止在任何平台代码里另写一套前缀判断。",
+    "auth：none 匿名（仅健康检查与登录）/ l1 用户态 Bearer / l2 服务态 AppKey+HMAC 七行签名。",
+    "allowConsumers：仅对 l2 生效，限定哪些 AppKey 可以调用本路由；缺省表示不限制。越权返回 403 / 40302。",
+    "rateLimit：count 为 windowSec 窗口内的令牌数，burst 为额外突发容量（令牌桶容量 = count + burst）。"
+  ],
+  "version": "1.0",
+  "profile": "jingyuan-three-platform",
+  "gateway": {
+    "name": "jingyuan-api-gateway",
+    "listen": 18088,
+    "publicBase": "http://127.0.0.1:18088",
+    "adminBase": "http://127.0.0.1:9180",
+    "signSkewSec": 300,
+    "nonceTtlSec": 600,
+    "breaker": {
+      "failureThreshold": 5,
+      "openMs": 15000,
+      "halfOpenProbes": 1
+    },
+    "defaultTimeoutMs": 10000,
+    "defaultMaxBodyBytes": 2097152
+  },
+  "consumers": [
+    {
+      "appKey": "jy-exam-svc",
+      "platform": "exam",
+      "secretEnv": "GW_APP_SECRET_EXAM",
+      "devSecret": "dev-exam-app-secret"
+    },
+    {
+      "appKey": "jy-learning-svc",
+      "platform": "learning",
+      "secretEnv": "GW_APP_SECRET_LEARNING",
+      "devSecret": "dev-learning-app-secret"
+    },
+    {
+      "appKey": "jy-training-svc",
+      "platform": "training",
+      "secretEnv": "GW_APP_SECRET_TRAINING",
+      "devSecret": "dev-training-app-secret"
+    }
+  ],
+  "platforms": {
+    "learning": {
+      "upstream": "http://127.0.0.1:18101",
+      "upstreamEnv": "GW_UPSTREAM_LEARNING",
+      "internalSecretEnv": "GW_SIGN_SECRET_LEARNING",
+      "devInternalSecret": "dev-learning-internal-secret"
+    },
+    "exam": {
+      "upstream": "http://127.0.0.1:18080",
+      "upstreamEnv": "GW_UPSTREAM_EXAM",
+      "internalSecretEnv": "GW_SIGN_SECRET_EXAM",
+      "devInternalSecret": "dev-exam-internal-secret"
+    },
+    "training": {
+      "upstream": "http://127.0.0.1:18102",
+      "upstreamEnv": "GW_UPSTREAM_TRAINING",
+      "internalSecretEnv": "GW_SIGN_SECRET_TRAINING",
+      "devInternalSecret": "dev-training-internal-secret"
+    }
+  },
+  "routes": [
+    {
+      "id": "gateway-health",
+      "desc": "网关自身健康检查（不下发上游）",
+      "priority": 1000,
+      "match": { "exact": ["/__gw/health"] },
+      "upstream": null,
+      "auth": "none",
+      "builtin": "health"
+    },
+    {
+      "id": "exam-public",
+      "desc": "考试平台健康检查与登录入口：匿名可访问，按来源 IP 限流防撞库",
+      "priority": 300,
+      "match": {
+        "exact": [
+          "/api/v1/exam/health",
+          "/api/v1/exam/ping",
+          "/api/v1/exam/auth/login",
+          "/api/v1/exam/auth/password/login",
+          "/api/v1/exam/auth/oauth/callback",
+          "/api/v1/exam/auth/logout",
+          "/api/v1/exam/gateway/echo",
+          "/api/v1/exam/gateway/status"
+        ]
+      },
+      "upstream": "exam",
+      "auth": "none",
+      "rateLimit": { "by": "ip", "count": 60, "windowSec": 60, "burst": 20 },
+      "timeoutMs": 5000,
+      "maxBodyBytes": 1048576
+    },
+    {
+      "id": "learning-public",
+      "desc": "自学平台能力发现与握手自检：对端联调期免签，生产仍受网关 L2 保护（按路由配置）",
+      "priority": 300,
+      "match": { "exact": ["/api/v1/learning/internal/peers", "/api/v1/learning/internal/peers/exam/handshake"] },
+      "upstream": "learning",
+      "auth": "l2",
+      "allowConsumers": ["jy-exam-svc"],
+      "rateLimit": { "by": "appKey", "count": 60, "windowSec": 60, "burst": 20 },
+      "timeoutMs": 3000,
+      "maxBodyBytes": 65536
+    },
+    {
+      "id": "exam-integration-training",
+      "desc": "实训平台 → 考试平台：成绩单查询 / 准入资格 / 回执 / 实训成绩上报（服务态）",
+      "priority": 220,
+      "match": { "prefix": ["/api/v1/integration/training"] },
+      "upstream": "exam",
+      "auth": "l2",
+      "allowConsumers": ["jy-training-svc"],
+      "rateLimit": { "by": "appKey", "count": 100, "windowSec": 1, "burst": 100 },
+      "timeoutMs": 10000,
+      "maxBodyBytes": 2097152
+    },
+    {
+      "id": "exam-internal",
+      "desc": "考试平台服务态内部接口：事件接收、准入资格发放、通过名单（L2 强鉴权）",
+      "priority": 210,
+      "match": { "prefix": ["/api/v1/exam/internal"] },
+      "upstream": "exam",
+      "auth": "l2",
+      "allowConsumers": ["jy-learning-svc", "jy-training-svc"],
+      "rateLimit": { "by": "appKey", "count": 200, "windowSec": 1, "burst": 200 },
+      "timeoutMs": 10000,
+      "maxBodyBytes": 2097152
+    },
+    {
+      "id": "exam-reports",
+      "desc": "考试平台报表导出：耗时较长，独立超时与更低限流",
+      "priority": 205,
+      "match": { "prefix": ["/api/v1/exam/reports"] },
+      "upstream": "exam",
+      "auth": "l1",
+      "rateLimit": { "by": "user", "count": 2, "windowSec": 1, "burst": 2 },
+      "timeoutMs": 120000,
+      "maxBodyBytes": 8388608
+    },
+    {
+      "id": "exam-api",
+      "desc": "考试平台用户态接口：按用户限流，超时 10s",
+      "priority": 200,
+      "match": { "prefix": ["/api/v1/exam"] },
+      "upstream": "exam",
+      "auth": "l1",
+      "rateLimit": { "by": "user", "count": 20, "windowSec": 1, "burst": 20 },
+      "timeoutMs": 10000,
+      "maxBodyBytes": 2097152
+    },
+    {
+      "id": "learning-internal",
+      "desc": "自学平台对端通道：准入回源、进度快照、补拉、回执（服务态）",
+      "priority": 180,
+      "match": { "prefix": ["/api/v1/learning/internal"] },
+      "upstream": "learning",
+      "auth": "l2",
+      "allowConsumers": ["jy-exam-svc"],
+      "rateLimit": { "by": "appKey", "count": 150, "windowSec": 1, "burst": 150 },
+      "timeoutMs": 3000,
+      "maxBodyBytes": 262144
+    },
+    {
+      "id": "learning-api",
+      "desc": "自学平台用户态接口",
+      "priority": 170,
+      "match": { "prefix": ["/api/v1/learning"] },
+      "upstream": "learning",
+      "auth": "l1",
+      "rateLimit": { "by": "user", "count": 20, "windowSec": 1, "burst": 20 },
+      "timeoutMs": 8000,
+      "maxBodyBytes": 2097152
+    },
+    {
+      "id": "training-internal",
+      "desc": "实训平台服务态接口：接收考试成绩推送、实训成绩回传（服务态）",
+      "priority": 160,
+      "match": { "prefix": ["/api/v1/training/internal"] },
+      "upstream": "training",
+      "auth": "l2",
+      "allowConsumers": ["jy-exam-svc"],
+      "rateLimit": { "by": "appKey", "count": 100, "windowSec": 1, "burst": 100 },
+      "timeoutMs": 8000,
+      "maxBodyBytes": 4194304
+    },
+    {
+      "id": "training-api",
+      "desc": "实训平台用户态接口",
+      "priority": 150,
+      "match": { "prefix": ["/api/v1/training"] },
+      "upstream": "training",
+      "auth": "l1",
+      "rateLimit": { "by": "user", "count": 20, "windowSec": 1, "burst": 20 },
+      "timeoutMs": 8000,
+      "maxBodyBytes": 2097152
+    },
+    {
+      "id": "deny-unregistered",
+      "desc": "默认拒绝：未登记前缀一律 403 / 40300，不落到任何上游",
+      "priority": 1,
+      "match": { "prefix": ["/api"] },
+      "upstream": null,
+      "auth": "none",
+      "builtin": "deny"
+    }
+  ]
+}

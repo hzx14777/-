@@ -1,0 +1,177 @@
+{
+  "at": "2026-12-12T17:19:49.489Z",
+  "pass": 34,
+  "total": 34,
+  "results": [
+    {
+      "name": "学员/123456 登录",
+      "ok": true,
+      "detail": "roles=student perms=7"
+    },
+    {
+      "name": "  学员 权限点数量 7",
+      "ok": true,
+      "detail": "实际 7"
+    },
+    {
+      "name": "  学员 角色 = student",
+      "ok": true,
+      "detail": "student"
+    },
+    {
+      "name": "教师/123456 登录",
+      "ok": true,
+      "detail": "roles=teacher perms=16"
+    },
+    {
+      "name": "  教师 权限点数量 16",
+      "ok": true,
+      "detail": "实际 16"
+    },
+    {
+      "name": "  教师 角色 = teacher",
+      "ok": true,
+      "detail": "teacher"
+    },
+    {
+      "name": "管理员/123456 登录",
+      "ok": true,
+      "detail": "roles=admin perms=21"
+    },
+    {
+      "name": "  管理员 权限点数量 21",
+      "ok": true,
+      "detail": "实际 21"
+    },
+    {
+      "name": "  管理员 角色 = admin",
+      "ok": true,
+      "detail": "admin"
+    },
+    {
+      "name": "学员 可用邮箱 xueyuan@jy.edu.cn 登录",
+      "ok": true,
+      "detail": "success"
+    },
+    {
+      "name": "student 访问审计日志（audit:read） → 403",
+      "ok": true,
+      "detail": "实际 403"
+    },
+    {
+      "name": "teacher 访问审计日志（audit:read） → 403",
+      "ok": true,
+      "detail": "实际 403"
+    },
+    {
+      "name": "admin 访问审计日志（audit:read） → 200",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "student 访问准入名单（stats:read） → 403",
+      "ok": true,
+      "detail": "实际 403"
+    },
+    {
+      "name": "teacher 访问准入名单（stats:read） → 200",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "admin 访问准入名单（stats:read） → 200",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "student /me 正常",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "teacher /me 正常",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "admin /me 正常",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "学员 登录后 URL",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/hall"
+    },
+    {
+      "name": "学员 菜单项（3 项应全部命中）",
+      "ok": true,
+      "detail": "实际: 考试大厅 / 错题本 / 准入资格"
+    },
+    {
+      "name": "学员 无越权菜单",
+      "ok": true,
+      "detail": "不应出现: 审计与事件,考试管理,AI 命题工作台"
+    },
+    {
+      "name": "学员 直接访问 /yj/audit 被拦截",
+      "ok": true,
+      "detail": "403 访问该页面需要权限点「audit:read」 返回考试大厅"
+    },
+    {
+      "name": "学员 无 JS 报错",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "教师 登录后 URL",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/hall"
+    },
+    {
+      "name": "教师 菜单项（9 项应全部命中）",
+      "ok": true,
+      "detail": "实际: 考试大厅 / 错题本 / 准入资格 / AI 命题工作台 / AI 题库 / 文档库 / 考试发布 / 阅卷中心 / 考试管理"
+    },
+    {
+      "name": "教师 无越权菜单",
+      "ok": true,
+      "detail": "不应出现: 审计与事件"
+    },
+    {
+      "name": "教师 直接访问 /yj/audit 被拦截",
+      "ok": true,
+      "detail": "403 访问该页面需要权限点「audit:read」 返回考试大厅"
+    },
+    {
+      "name": "教师 无 JS 报错",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "管理员 登录后 URL",
+      "ok": true,
+      "detail": "http://127.0.0.1/yj/hall"
+    },
+    {
+      "name": "管理员 菜单项（4 项应全部命中）",
+      "ok": true,
+      "detail": "实际: 考试大厅 / 错题本 / 准入资格 / AI 命题工作台 / AI 题库 / 文档库 / 考试发布 / 阅卷中心 / 考试管理 / 审计与事件"
+    },
+    {
+      "name": "管理员 无越权菜单",
+      "ok": true,
+      "detail": "（管理员全量）"
+    },
+    {
+      "name": "管理员访问 /yj/audit 正常",
+      "ok": true,
+      "detail": "警院智慧考试 EXAM PLATFORM 学习与考试 考试大厅 错题本 准入资格 命题工具 AI 命题工作台 AI 题库"
+    },
+    {
+      "name": "管理员 无 JS 报错",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

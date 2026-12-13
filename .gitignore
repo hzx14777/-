@@ -34,18 +34,9 @@ oss-run/exam-platform-gitee.zip
 
 # ===== 工具内部数据 =====
 .workbuddy/
-.wbapp_*.genie
 output/*.png
 # UI 改造效果图（由 output/ui-redesign/src/render.js 可再生，仅保留源文件与方案说明）
 output/ui-redesign/**/*.png
-# 巡检/验收截图（体积大，由 oss-run/pw 脚本可再生；仅保留搜索文本与说明文档）
-output/e2e-shots/
-output/mobile-exam/*.png
-output/mobile-plan/*.png
-output/mobile-impl/*.png
-output/verify-*/*.png
-# 前端自检构建目录（vite build --outDir dist-check 用）
-oss-run/exam-front-react/dist-check/
 
 # ===== 敏感凭据（双保险，仓库中不应出现）=====
 .env
@@ -59,8 +50,33 @@ oss-run/exam-front-react/dist-check/
 id_rsa*
 # 会话签名密钥（运行时生成，§14 不得入库）
 oss-run/yj-bff/data/.session-secret
+# 预置凭据绑定（记录某个账号口令哈希的指纹，属敏感运行配置，不入库、不随发布包下发）
+oss-run/yj-bff/config/quick-login.json
+# 谷歌登录客户端密钥（本地联调用，生产走环境变量）
+oss-run/yj-bff/config.json
+# 网关真实密钥（四平台 AppSecret + 内部签名密钥 + 出站 L2 密钥，严禁入库；示例文件除外）
+oss-run/gw-integration/configs/secrets.json
+oss-run/gw-integration/configs/bff-secrets.json
+oss-run/gw-integration/yj.env
+# 数据文件备份
+oss-run/yj-bff/data/db.json.bak-*
 
 # ===== 系统文件 =====
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 三平台联调运行时数据（run-three-platform.js 生成）
+oss-run/runtime-three/
+oss-run/peer-sim/data/
+
+# ===== App / APK 打包（2026-12-12）=====
+oss-run/exam-front-react/dist-app/
+oss-run/exam-front-react/android/build/
+oss-run/exam-front-react/android/app/build/
+oss-run/exam-front-react/android/.gradle/
+oss-run/exam-front-react/android/local.properties
+# 签名口令与私钥：绝不入库（测试证书由 android/keystore.properties 指向）
+oss-run/exam-front-react/android/keystore.properties
+oss-run/exam-front-react/android/app/*.jks
+

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>警院智慧考试平台 · 路演PPT（精简版）</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #1e293b; }
+  .page {
+    width: 210mm; height: 297mm; padding: 18mm 20mm;
+    page-break-after: always; position: relative; background: #ffffff;
+    display: flex; flex-direction: column; justify-content: flex-start;
+  }
+  .page:last-child { page-break-after: auto; }
+  .page-head { border-bottom: 3px solid #1e5eff; padding-bottom: 10px; margin-bottom: 24px; }
+  h2 { font-size: 30px; color: #0f2b6b; }
+  .sub { font-size: 14px; color: #64748b; margin-top: 6px; }
+  ul.main { padding-left: 0; list-style: none; margin-top: 6px; }
+  ul.main li {
+    font-size: 17px; line-height: 1.65; margin-bottom: 16px; color: #1e293b;
+    padding-left: 26px; position: relative;
+  }
+  ul.main li::before { content: ""; position: absolute; left: 4px; top: 11px; width: 9px; height: 9px; border-radius: 50%; background: #1e5eff; }
+  ul.main li b { color: #0f2b6b; }
+  .shot { background: #fff7ed; border: 1px solid #f3d0a4; border-radius: 6px; padding: 8px; margin-top: 10px; }
+  .shot img { width: 100%; object-fit: contain; background: #fff; border-radius: 4px; display: block; }
+  .shot .cap { font-size: 13px; color: #7c4a12; line-height: 1.6; margin-top: 6px; padding: 0 4px 2px; }
+  .shot .cap b { color: #c2661b; font-size: 14px; }
+  .cover { justify-content: center; background: linear-gradient(160deg, #0f2b6b 0%, #1e5eff 78%, #3b82f6 100%); color: #fff; }
+  .cover .kv { font-size: 20px; line-height: 2.2; margin-top: 36px; }
+  .cover .kv span { display: inline-block; width: 100px; color: #bcd0f7; font-size: 17px; }
+  .cover h1 { color: #fff; font-size: 48px; letter-spacing: 3px; }
+  .cover .sub2 { color: #cdddf8; font-size: 18px; margin-top: 14px; }
+  .cover .url { margin-top: 40px; font-size: 16px; color: #cfe0ff; }
+  .banner { background: #0f2b6b; color: #fff; border-radius: 8px; padding: 24px 28px; margin: 16px 0; }
+  .banner p { font-size: 21px; line-height: 1.9; font-weight: 600; }
+  .metrics { display: flex; gap: 14px; margin: 14px 0 20px; }
+  .metric { flex: 1; background: #f1f5fb; border-radius: 8px; padding: 18px 10px; text-align: center; }
+  .metric .big { font-size: 26px; font-weight: 700; color: #1e5eff; }
+  .metric p { font-size: 13.5px; color: #64748b; margin-top: 8px; line-height: 1.6; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  th { background: #1e5eff; color: #fff; font-size: 15px; padding: 9px 12px; text-align: left; }
+  td { font-size: 14px; border-bottom: 1px solid #dbe3f0; padding: 9px 12px; line-height: 1.7; vertical-align: top; }
+  .warn { background: #fef2f2; border-left: 4px solid #dc2626; padding: 12px 16px; border-radius: 6px; margin-top: 12px; }
+  .warn p { font-size: 14px; color: #991b1b; line-height: 1.7; }
+  .foot { position: absolute; bottom: 8mm; left: 20mm; right: 20mm; font-size: 10px; color: #94a3b8; display: flex; justify-content: flex-end; }
+  h3.sec { font-size: 19px; color: #1e5eff; margin: 18px 0 12px; }
+  .shot img { cursor: zoom-in; transition: box-shadow .15s; }
+  .shot img:hover { box-shadow: 0 0 0 2px #1e5eff; }
+  /* 图片放大查看器 */
+  #viewer { position: fixed; inset: 0; background: rgba(15,23,42,.92); display: none; z-index: 9999; }
+  #viewer.open { display: flex; align-items: center; justify-content: center; }
+  #viewer .vp { position: relative; width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  #viewer img { max-width: 92%; max-height: 88%; transform-origin: center center; user-select: none; -webkit-user-drag: none; cursor: grab; box-shadow: 0 12px 48px rgba(0,0,0,.5); border-radius: 4px; background: #fff; }
+  #viewer img.dragging { cursor: grabbing; }
+  #viewer .bar { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+  #viewer .bar button { font-size: 14px; padding: 7px 16px; border: none; border-radius: 6px; background: #1e5eff; color: #fff; cursor: pointer; }
+  #viewer .bar button:hover { background: #3b6dff; }
+  #viewer .bar button.ghost { background: rgba(255,255,255,.18); }
+  #viewer .hint { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); color: #cbd5e1; font-size: 13px; font-family: "Microsoft YaHei", sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- ============ P1 封面 ============ -->
+<div class="page cover">
+  <div style="font-size:14px; letter-spacing:5px; color:#9dbcfa;">2026 公安院校科技创新 · 项目路演</div>
+  <h1 style="margin-top:22px;">警院智慧考试平台</h1>
+  <div class="sub2">学、练、考、判全流程线上化 · 与警院五平台统一身份互通</div>
+  <div class="kv">
+    <div><span>姓&nbsp;&nbsp;&nbsp;名</span>黄振轩</div>
+    <div><span>区&nbsp;&nbsp;&nbsp;队</span>26网安二区</div>
+    <div><span>赛&nbsp;&nbsp;&nbsp;道</span>赛道二</div>
+  </div>
+  <div class="url">演示入口：http://8.134.60.240/yj/login</div>
+  <div class="foot" style="color:#8fb0e8;"><span>1 / 11</span></div>
+</div>
+
+<!-- ============ P2 痛点 ============ -->
+<div class="page">
+  <div class="page-head"><h2>痛点：三个真实麻烦</h2><div class="sub">考前核对慢 · 阅卷负担重 · 平台数据不通</div></div>
+  <ul class="main">
+    <li><b>想考试，先跑腿</b> —— 老师逐个核对 40 名学员的前置课程完成情况，一次半小时起步</li>
+    <li><b>阅卷靠熬夜</b> —— 一次考核约 240 道简答题，每道批改 2~3 分钟，学生等成绩要等几天</li>
+    <li><b>五个平台，五套账号</b> —— 论坛、学习、实训、档案各自独立，成绩全靠人工搬运</li>
+  </ul>
+  <div class="foot"><span>2 / 11</span></div>
+</div>
+
+<!-- ============ P3 解决方案 ============ -->
+<div class="page">
+  <div class="page-head"><h2>一句话解决方案</h2><div class="sub">一个入口 · 一套引擎 · 全程互通</div></div>
+  <div class="banner">
+    <p>与警院五平台统一身份互通的在线考试平台：考前自动核验，考中 AI 初评 + 教师终审，考后成绩自动回流。</p>
+  </div>
+  <div class="metrics">
+    <div class="metric"><div class="big">秒级</div><p>准入核验<br>取代 30 分钟人工核对</p></div>
+    <div class="metric"><div class="big">AI 初评</div><p>简答题逐点匹配<br>教师只做终审</p></div>
+    <div class="metric"><div class="big">1 套账号</div><p>OAuth 单点登录<br>成绩签名回流</p></div>
+  </div>
+  <ul class="main">
+    <li>对接《统一身份与网关接入说明 V1.0》，不另造账号体系</li>
+    <li>AI 只建议、教师拍板 —— 人机共判，责任在人</li>
+  </ul>
+  <div class="foot"><span>3 / 11</span></div>
+</div>
+
+<!-- ============ P4 功能① ============ -->
+<div class="page">
+  <div class="page-head"><h2>功能 ① 单点登录 + 准入自动核验</h2><div class="sub">解决「想考试，先跑腿」</div></div>
+  <ul class="main">
+    <li>OAuth 2.0 授权码 + PKCE 单点登录，学员 / 教师 / 教务三角色</li>
+    <li>报考自动核验前置章节完成度，不达标当场拦截并提示差哪一章</li>
+    <li>人工核对 30 分钟 → 登录瞬间完成</li>
+  </ul>
+  <div class="shot">
+    <img src="ppt-shots/shot1-login.png" style="height:74mm;" alt="统一身份登录页（线上实拍）">
+    <div class="cap"><b>📷 截图 1 · 统一身份登录页（线上实拍）</b> —— 学号 / 工号 + 密码登录，账号由教务统一发放，认证后走 OAuth 授权码 + PKCE 对接警院五平台统一认证中心</div>
+  </div>
+  <div class="shot">
+    <img src="ppt-shots/shot2-admission.png" style="height:72mm;" alt="项目准入资格页">
+    <div class="cap"><b>📷 截图 2 · 项目准入资格页</b> —— 前置课程完成度自动核验，未达标当场拦截并提示差哪一章</div>
+  </div>
+  <div class="foot"><span>4 / 11</span></div>
+</div>
+
+<!-- ============ P5 功能② ============ -->
+<div class="page">
+  <div class="page-head"><h2>功能 ② 考试引擎：秒判 + AI 初评</h2><div class="sub">解决「阅卷靠熬夜」</div></div>
+  <ul class="main">
+    <li>客观题交卷即出分；简答题 AI 按要点逐点匹配给建议分</li>
+    <li>教师阅卷台一键确认或改分，人机共判</li>
+    <li>单道简答题：2~3 分钟 → 约 10 秒</li>
+    <li>提交带幂等键不重复交卷，考试事件全程留痕可追溯</li>
+  </ul>
+  <div class="shot">
+    <img src="ppt-shots/shot3-answer.png" style="height:64mm;" alt="学员答题页">
+    <div class="cap"><b>📷 截图 3 · 学员答题页</b> —— 倒计时 39:59、答案自动保存至服务器、答题卡进度可视</div>
+  </div>
+  <div class="shot">
+    <img src="ppt-shots/shot4-grading.png" style="height:64mm;" alt="教师阅卷台">
+    <div class="cap"><b>📷 截图 4 · 教师阅卷台</b> —— AI 初评 8/10（置信度 72%）逐点对比，教师确认后成绩生效</div>
+  </div>
+  <div class="foot"><span>5 / 11</span></div>
+</div>
+
+<!-- ============ P6 功能③ ============ -->
+<div class="page">
+  <div class="page-head"><h2>功能 ③ AI 智能命题 + 教师审核</h2><div class="sub">解决「出题慢」，生成快但入库严</div></div>
+  <ul class="main">
+    <li>教师选定章节，AI 按知识点批量生成候选题</li>
+    <li>生成 ≠ 入库：逐题教师审核，淘汰原因可追溯</li>
+    <li>演示流水：生成 12 题 · 通过 9 题 · 淘汰 3 题</li>
+  </ul>
+  <div class="shot">
+    <img src="ppt-shots/shot5-aibank.png" style="height:88mm;" alt="AI 题库页">
+    <div class="cap"><b>📷 截图 5 · AI 题库（命题 → 审核 → 入库）</b> —— 题库总量 48 题、已上架 43 题，AI 命题任务来源 5 个，淘汰题留档可追溯</div>
+  </div>
+  <div class="foot"><span>6 / 11</span></div>
+</div>
+
+<!-- ============ P7 技术与AI ============ -->
+<div class="page">
+  <div class="page-head"><h2>技术与 AI 使用</h2><div class="sub">功能中的 AI · 开发中的 AI</div></div>
+  <h3 class="sec">功能中的 AI（平台自带）</h3>
+  <ul class="main">
+    <li><b>AI 智能命题</b> —— 按知识点生成候选题，教师审核入库</li>
+    <li><b>简答题 AI 初评</b> —— 逐点匹配 + 教师终审，人机共判</li>
+  </ul>
+  <h3 class="sec">开发中的 AI（做项目时）</h3>
+  <ul class="main">
+    <li>AI 辅助编码与排障，架构设计与判定规则本人完成</li>
+    <li>AI 辅助生成测试用例与文档初稿，人工核对后采用</li>
+  </ul>
+  <h3 class="sec">技术栈</h3>
+  <ul class="main">
+    <li>Node.js 单端口 BFF + React 前端，同源部署</li>
+    <li>OAuth + PKCE 单点登录，HMAC 签名成绩回流，网关注册表可扩展</li>
+    <li>阿里云 ECS：nginx + systemd 自启，每日自动备份</li>
+  </ul>
+  <div class="foot"><span>7 / 11</span></div>
+</div>
+
+<!-- ============ P8 部署与访问 ============ -->
+<div class="page">
+  <div class="page-head"><h2>部署与访问 · 现在就能打开</h2><div class="sub">公网真实环境，非本地 Demo</div></div>
+  <table>
+    <tr><th style="width:28%;">项目</th><th>内容</th></tr>
+    <tr><td><b>主链接</b></td><td>http://8.134.60.240/yj/login</td></tr>
+    <tr><td><b>备用链接</b></td><td>http://127.0.0.1/yj/login</td></tr>
+    <tr><td><b>学员账号</b></td><td>2023011 / 2023012 / 2023013</td></tr>
+    <tr><td><b>教师账号</b></td><td>T1001（陈立群）</td></tr>
+    <tr><td><b>教务账号</b></td><td>admin</td></tr>
+    <tr><td><b>统一口令</b></td><td><b>Yj@2026</b></td></tr>
+  </table>
+  <div class="foot"><span>8 / 11</span></div>
+</div>
+
+<!-- ============ P9 价值与未来 ============ -->
+<div class="page">
+  <div class="page-head"><h2>价值与未来</h2><div class="sub">算得清的减负 · 看得见的路线</div></div>
+  <div class="metrics">
+    <div class="metric"><div class="big">30 分钟 → 秒级</div><p>考前资格核对<br>自动判定</p></div>
+    <div class="metric"><div class="big">2~3 分钟 → 约 10 秒</div><p>单道简答题<br>AI 初评打底</p></div>
+    <div class="metric"><div class="big">5 → 1</div><p>多平台成绩搬运<br>接口自动回流</p></div>
+  </div>
+  <h3 class="sec">规划方向</h3>
+  <ul class="main">
+    <li><b>AI 批改报告</b> —— 判分数据生成学情报告，反哺教学</li>
+    <li><b>更多平台接入</b> —— 按同一网关标准接入档案、论坛，打通「训、考、档」全链路</li>
+  </ul>
+  <div class="foot"><span>9 / 11</span></div>
+</div>
+
+<!-- ============ P10 结尾 ============ -->
+<div class="page">
+  <div class="page-head"><h2>谢谢评委 · 欢迎现场体验</h2><div class="sub">接下来现场演示真实考试全流程</div></div>
+  <div class="banner">
+    <p>现场走一遍：学员登录 → 准入核验 → 答题交卷 → AI 初评确认 → 成绩回流</p>
+  </div>
+  <table>
+    <tr><th style="width:20%;">步骤</th><th>操作</th><th style="width:26%;">对应页</th></tr>
+    <tr><td>1 · 登录</td><td>学员 2023011 登录</td><td>功能 ①</td></tr>
+    <tr><td>2 · 准入</td><td>2023013 演示拦截</td><td>功能 ①</td></tr>
+    <tr><td>3 · 作答</td><td>答题交卷、断网不重复提交</td><td>功能 ②</td></tr>
+    <tr><td>4 · 阅卷</td><td>教师确认 AI 初评</td><td>功能 ②</td></tr>
+    <tr><td>5 · 命题</td><td>AI 命题 + 审核 1 题</td><td>功能 ③</td></tr>
+  </table>
+  <div class="foot"><span>10 / 11</span></div>
+</div>
+
+<!-- ============ P11 附录 ============ -->
+<div class="page">
+  <div class="page-head"><h2>附录 · 交付说明</h2><div class="sub">导出步骤 · 备用演示方案</div></div>
+  <h3 class="sec">导出 PDF 步骤</h3>
+  <ul class="main">
+    <li>本 PDF 即脚本交付物，可直接打印（A4 竖版，11 页）</li>
+    <li>逐页内容填入 PPT 模板并插入截图后，「文件 → 导出 → 创建 PDF」输出成品</li>
+    <li>成品存 U 盘 + 邮箱草稿箱各一份，命名：警院智慧考试平台_黄振轩_26网安二区.pdf</li>
+  </ul>
+  <h3 class="sec">备用演示方案（三重兜底）</h3>
+  <ul class="main">
+    <li><b>断网兜底</b> —— 主链接全流程录成 30 秒小视频内嵌 PPT，断网即播放</li>
+    <li><b>链路兜底</b> —— 备用链接与主链接双开浏览器标签，失效秒切</li>
+    <li><b>数据兜底</b> —— 演示前跑重置脚本，确保账号、考卷、AI 初评流水为可演示状态</li>
+  </ul>
+  <div class="foot"><span>11 / 11</span></div>
+</div>
+
+
+<!-- 图片放大查看器 -->
+<div id="viewer">
+  <div class="hint">滚轮缩放 · 拖拽移动 · Esc 或点空白处关闭</div>
+  <div class="vp"><img id="viewer-img" src="" alt=""></div>
+  <div class="bar">
+    <button id="v-out">− 缩小</button>
+    <button id="v-reset">重置</button>
+    <button id="v-in">＋ 放大</button>
+    <button id="v-close" class="ghost">✕ 关闭</button>
+  </div>
+</div>
+<script>
+(function () {
+  var viewer = document.getElementById('viewer');
+  var img = document.getElementById('viewer-img');
+  var scale = 1, tx = 0, ty = 0, dragging = false, lx = 0, ly = 0;
+  var MIN = 1, MAX = 6;
+
+  function apply() {
+    img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+  }
+  function reset() { scale = 1; tx = 0; ty = 0; apply(); }
+
+  function open(src, alt) {
+    img.src = src; img.alt = alt || '';
+    reset();
+    viewer.classList.add('open');
+  }
+  function close() { viewer.classList.remove('open'); img.src = ''; }
+
+  document.querySelectorAll('.shot img').forEach(function (el) {
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      open(el.getAttribute('src'), el.getAttribute('alt'));
+    });
+  });
+
+  document.getElementById('v-in').addEventListener('click', function () { scale = Math.min(MAX, scale * 1.25); apply(); });
+  document.getElementById('v-out').addEventListener('click', function () { scale = Math.max(MIN, scale / 1.25); if (scale === 1) reset(); else apply(); });
+  document.getElementById('v-reset').addEventListener('click', reset);
+  document.getElementById('v-close').addEventListener('click', close);
+  viewer.addEventListener('click', function (e) { if (e.target === viewer || e.target.classList.contains('vp')) close(); });
+
+  document.addEventListener('keydown', function (e) {
+    if (!viewer.classList.contains('open')) return;
+    if (e.key === 'Escape') close();
+    if (e.key === '+' || e.key === '=') { scale = Math.min(MAX, scale * 1.25); apply(); }
+    if (e.key === '-') { scale = Math.max(MIN, scale / 1.25); apply(); }
+    if (e.key === '0') reset();
+  });
+
+  viewer.addEventListener('wheel', function (e) {
+    if (!viewer.classList.contains('open')) return;
+    e.preventDefault();
+    var factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    var next = Math.min(MAX, Math.max(MIN, scale * factor));
+    if (next !== scale) { scale = next; if (scale === 1) { tx = 0; ty = 0; } apply(); }
+  }, { passive: false });
+
+  img.addEventListener('mousedown', function (e) {
+    if (scale <= 1) return;
+    dragging = true; lx = e.clientX; ly = e.clientY;
+    img.classList.add('dragging');
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!dragging) return;
+    tx += e.clientX - lx; ty += e.clientY - ly;
+    lx = e.clientX; ly = e.clientY; apply();
+  });
+  document.addEventListener('mouseup', function () { dragging = false; img.classList.remove('dragging'); });
+
+  img.addEventListener('dblclick', function () {
+    if (scale > 1) reset(); else { scale = 2.5; apply(); }
+  });
+})();
+</script>
+</body>
+</html>

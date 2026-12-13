@@ -1,0 +1,117 @@
+{
+  "_readme": [
+    "yj-bff 可选配置文件：不存在时全部走环境变量默认值（见 docs/environments.md）。",
+    "注意：本文件存在时，其字段会覆盖同名环境变量（server.js 中 CONFIG 先读 env、再用本文件 Object.assign）。",
+    "生产环境建议只用环境变量 + systemd EnvironmentFile（deploy/server-install.sh 生成的 yj.env），本文件仅用于本机联调。",
+    "所有空字符串 / false 都是有意的占位：填上真实值即启用，不需要改代码。"
+  ],
+  "appCode": "exam",
+  "platformKey": "请替换为与网关约定的应用密钥",
+  "sso": {
+    "mode": "mock",
+    "baseUrl": "",
+    "clientId": "exam-platform-client",
+    "clientSecret": "请替换",
+    "redirectPath": "/yj/sso/callback",
+    "redirectHosts": []
+  },
+  "event": {
+    "baseUrl": "",
+    "ingestPath": "/api/v1/events"
+  },
+  "google": {
+    "_readme": [
+      "谷歌账号登录：在 Google Cloud Console → API 和服务 → 凭据 → 创建「OAuth 2.0 客户端 ID（Web 应用）」后填写。",
+      "已获授权的重定向 URI 必须与 redirectUri 逐字符一致，默认值为 {scheme}://{host}/sso/google/callback。",
+      "clientSecret 只放服务端（config.json 或环境变量），不要写进前端构建产物。"
+    ],
+    "enabled": true,
+    "clientId": "",
+    "clientSecret": "",
+    "redirectUri": "",
+    "scopes": "openid email profile",
+    "hostedDomain": "",
+    "allowDomains": [],
+    "autoProvision": false,
+    "defaultRole": "student",
+    "emailMap": {
+      "someone@your-domain.edu.cn": "auditor"
+    }
+  },
+  "file": {
+    "baseUrl": ""
+  },
+  "gateway": {
+    "_readme": [
+      "统一 API 网关（APISIX 3.13.0，http://8.138.246.181）。",
+      "signSecret 是 exam 平台独立的『内部签名密钥』，用于校验网关注入的 X-Internal-Sign，",
+      "appSecret 是 L2 出站签名用的 AppSecret，两者不得复用（部署报告 §2.2）。",
+      "两把密钥都从网关侧 /etc/jingyuan-gateway/secrets.json（600）由网关管理员下发，",
+      "可用 oss-run/gw-integration/import-gateway-secrets.js 自动导入，禁止提交到代码库。",
+      "verifySign 只有本机直连联调才能为 false；测试/生产必须 true（接入说明 §5.5）。"
+    ],
+    "platformCode": "exam",
+    "publicBase": "http://8.138.246.181",
+    "verifySign": true,
+    "signSecret": "",
+    "signSkewSec": 300,
+    "signFields": [],
+    "trustedProxies": [],
+    "appKey": "jy-exam-svc",
+    "appSecret": "",
+    "connectTimeoutMs": 1000,
+    "totalTimeoutMs": 2000
+  },
+  "learning": {
+    "sourcePlatform": "selfstudy"
+  },
+  "learningPeer": {
+    "_readme": [
+      "自学平台对端通道（契约 learning-progress/1.0）：开考准入回源、course.completed 事件接收与回执。",
+      "enabled=0（默认）时开考判定只用本地章节解锁逻辑，接入对端后置 1。",
+      "mode：off 关闭 / advisory 回源失败放行（灰度） / enforce 回源失败即拒绝（推荐生产）。",
+      "signMode：auto 强制四行签名；none 仅联调用，对端切 auto 后无签调用一律 401。",
+      "signSecret 为对端对等密钥，与 gateway.signSecret、gateway.appSecret 三把互不复用。"
+    ],
+    "enabled": false,
+    "mode": "advisory",
+    "appCode": "exam",
+    "prefix": "/api/v1/learning/internal",
+    "eventPath": "/api/v1/exam/internal/events/learning",
+    "signMode": "auto",
+    "signSecret": "",
+    "signSkewSec": 300,
+    "connectTimeoutMs": 1000,
+    "totalTimeoutMs": 2000,
+    "defaultThreshold": 80,
+    "useGateway": true,
+    "directBase": "",
+    "autoReceipt": true,
+    "reconcileEnabled": true,
+    "reconcileAt": "03:47"
+  },
+  "training": {
+    "enabled": false,
+    "platformCode": "training",
+    "baseUrl": "",
+    "scorePushPath": "/api/v1/integration/exam/scores/push",
+    "signScheme": "hmac-sha256-v1",
+    "signSecret": "",
+    "appKey": "",
+    "appSecret": "",
+    "_readme_gateway": [
+      "useGateway=true 时成绩推送走统一网关：目标 = gateway.publicBase + gatewayPath，",
+      "鉴权升级为 L2 七行签名 + 对端四行签名（X-Peer-Sign），此时 baseUrl 仅作直连兜底。",
+      "gatewayPath 必须在网关 routes.json 中登记（training-internal 路由，前缀 /api/v1/training/internal）。"
+    ],
+    "useGateway": false,
+    "gatewayPath": "/api/v1/training/internal/exam/scores/push",
+    "timeoutMs": 8000,
+    "allowedClients": [],
+    "autoPush": false,
+    "retryEnabled": true,
+    "retryDelaysMs": [5000, 30000, 120000, 600000, 3600000],
+    "maxAttempts": 6,
+    "reconcileEnabled": true
+  }
+}

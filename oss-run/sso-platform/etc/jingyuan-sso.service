@@ -1,0 +1,31 @@
+[Unit]
+Description=Jingyuan Unified Sign-On (jingyuan-sso)
+Documentation=file:/opt/jingyuan-sso/README.md
+After=network-online.target jingyuan-identity.service
+Wants=network-online.target
+Requires=jingyuan-identity.service
+
+[Service]
+Type=simple
+User=jysso
+Group=jysso
+WorkingDirectory=/opt/jingyuan-sso
+Environment=JY_SSO_CONFIG=/etc/jingyuan-sso/config.json
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/jingyuan-sso/sso_service.py
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/jingyuan-sso
+LimitNOFILE=8192
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=jingyuan-sso
+
+[Install]
+WantedBy=multi-user.target

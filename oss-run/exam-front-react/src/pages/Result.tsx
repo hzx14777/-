@@ -11,35 +11,19 @@ import {
   CloseCircleFilled,
   DownOutlined,
   InfoCircleOutlined,
-  LockOutlined,
   ReloadOutlined
 } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../api';
+import { useSession } from '../contexts/session';
 import { panelIn } from '../utils/motion';
 import { formatDateTime, formatPercent, formatScore, formatAnswer } from '../utils/format';
 import { dict } from '../constants/dictionary';
 import { PageContainer, PageLoading, Section } from '../components';
 
-/** 秒 → `HH:mm:ss`（跨天带天数）；仅做数字拼接，不参与服务端时间推断 */
-function countdownText(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const d = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const ss = s % 60;
-  const clock = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-  return d > 0 ? `${d} 天 ${clock}` : clock;
-}
-
-/** 题号：从 qid 里取末两位数字，取不到时回退序号 */
-function qNo(qid: unknown, no?: number): string {
-  const digits = String(qid ?? '').replace(/\D/g, '').slice(-2);
-  if (digits) return `Q${digits}`;
-  return no ? `Q${String(no).padStart(2, '0')}` : 'Q—';
-}
-
 export default function Result() {
+  const { user } = useSession();
+  const isTeacher = (user?.roles || []).includes('teacher');
   const { attemptId } = useParams();
   const [d, setD] = useState<any>(null);
   const [onlyWrong, setOnlyWrong] = useState(false);
@@ -72,99 +56,7 @@ export default function Result() {
     [d]
   );
 
-  /* ---- 成绩待发布：本地倒计时只递减服务端给的秒数，归零后重新拉取一次 ---- */
-  const [left, setLeft] = useState<number | null>(null);
-  /* 只有拿到正的待发布秒数才允许「归零后刷新」，避免字段缺失时反复刷新 */
-  const countdownStarted = useRef(false);
-  useEffect(() => {
-    if (!d || d.scoreVisible !== false) {
-      countdownStarted.current = false;
-      setLeft(null);
-      return;
-    }
-    const sec = Number(d.secondsToPublish || 0);
-    countdownStarted.current = sec > 0;
-    setLeft(sec);
-  }, [d?.secondsToPublish, d?.scoreVisible]);
-
-  useEffect(() => {
-    if (left === null) return;
-    if (left <= 0) {
-      if (!countdownStarted.current) return;
-      countdownStarted.current = false;
-      /* 归零后重新加载：服务端懒触发发布，重新请求即返回已发布结果 */
-      const t = setTimeout(() => window.location.reload(), 1500);
-      return () => clearTimeout(t);
-    }
-    const t = setTimeout(() => setLeft(left - 1), 1000);
-    return () => clearTimeout(t);
-  }, [left]);
-
-  /* ---- 标准答案：仅成绩可见时拉取，失败静默降级（不显示该区块） ---- */
-  const [sa, setSa] = useState<any>(null);
-  useEffect(() => {
-    if (!d || d.scoreVisible === false || !d.examId) return;
-    endpoints.standardAnswers(d.examId).then(setSa).catch(() => setSa(null));
-  }, [d?.examId, d?.scoreVisible]);
-
   if (!d) return <PageLoading tip="正在加载成绩单…" minHeight={320} />;
-
-  /* ---------- 成绩未发布：锁定卡（不出现任何分数、百分比、达标徽标） ---------- */
-  if (d.scoreVisible === false) {
-    const publishAt = d.publishAt || d.scoresPublishedAt;
-    return (
-      <PageContainer
-        title={`成绩单 · ${d.examTitle}`}
-        extra={
-          <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
-            提交于 {formatDateTime(d.submittedAt)}
-          </Typography.Text>
-        }
-      >
-        <div className="yj-section" style={{ textAlign: 'center', padding: '26px 20px 22px' }}>
-          <LockOutlined style={{ fontSize: 24, color: '#C89B3C' }} />
-          <div style={{ fontSize: 17, fontWeight: 600, margin: '10px 0 6px', color: '#16202E' }}>
-            成绩与标准答案待发布
-          </div>
-          <div style={{ fontSize: 12.5, color: '#6B7A90', lineHeight: 1.7 }}>
-            本场考试于 {formatDateTime(publishAt)} 统一结束，届时自动发布成绩与标准答案
-          </div>
-          <div
-            className="num"
-            style={{ fontSize: 38, fontWeight: 700, letterSpacing: 1.5, color: '#1657D6', lineHeight: 1.15, marginTop: 12 }}
-          >
-            {left === null ? '--:--:--' : countdownText(left)}
-          </div>
-          <div style={{ fontSize: 11, color: '#8A97A8', marginTop: 4 }}>距成绩发布</div>
-        </div>
-
-        <Section title="先回顾我的作答" extra={<span className="yj-soft-note">成绩发布前仅可回看自己的作答</span>}>
-          {(d.details || []).length === 0 ? (
-            <Typography.Text type="secondary">本次没有作答记录。</Typography.Text>
-          ) : (
-            (d.details || []).map((x: any) => (
-              <div className="yj-rv-item" key={x.qid}>
-                <div className="yj-rv-top">
-                  <span className="yj-rv-no num">{qNo(x.qid)}</span>
-                  <Tag color="blue" style={{ margin: 0 }}>{dict('questionType', x.type).label}</Tag>
-                  <span className="yj-rv-stem" title={x.stem}>{x.stem}</span>
-                </div>
-                <div className="yj-rv-ans">
-                  <span className="a">
-                    <CheckCircleFilled style={{ color: '#1657D6' }} />我的答案{' '}
-                    <b>{formatAnswer(x.myAnswer, x.type) || '未作答'}</b>
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-          <div style={{ borderTop: '1px solid #F2F5FA', marginTop: 10, paddingTop: 9, fontSize: 11, color: '#8A97A8' }}>
-            成绩与标准答案将在统一结束时间后自动发布，发布后本页自动刷新
-          </div>
-        </Section>
-      </PageContainer>
-    );
-  }
 
   const graded = d.status === 'graded';
   const pass = graded && d.dualPass;
@@ -179,11 +71,9 @@ export default function Result() {
   const verdictTip = !graded
     ? '简答题已完成 AI 初评，教师确认后成绩生效，页面会自动刷新。'
     : pass
-      ? d.admission?.status === 'active'
-        ? '已获得项目准入资格，可在实训工坊兑换对应项目。'
-        : '总分与知识点组均达标，准入资格已记录。'
+      ? '总分与知识点组均达标，双达标通过。'
       : notPassed > 0
-        ? `距准入还差 ${notPassed} 个知识点组，系统按双达标规则判定本次未通过，可再次作答。`
+        ? `还有 ${notPassed} 个知识点组未达标，系统按双达标规则判定本次未通过，可再次作答。`
         : d.failReason || '总分未达及格线，可再次作答。';
 
   return (
@@ -230,7 +120,6 @@ export default function Result() {
               <span className={`yj-badge ${!graded ? '' : notPassed === 0 ? 'ok' : 'bad'}`}>
                 知识点组达标 {groups.filter((g: any) => g.passed).length} / {groups.length}
               </span>
-              {d.admission?.status === 'active' && <span className="yj-badge gold">准入资格有效</span>}
             </div>
           </div>
         </div>
@@ -255,11 +144,16 @@ export default function Result() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-            <Button icon={<BookOutlined />} onClick={() => nav('/wrong')}>错题本</Button>
-            <Button icon={<ArrowRightOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>返回考试</Button>
-            <Button type="primary" icon={<ReloadOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
-              再考一次
+            {/* 教师端只查看成绩：错题本/再考一次是学员作答链路，对其隐藏；返回考试改为查看考试情况 */}
+            {!isTeacher && <Button icon={<BookOutlined />} onClick={() => nav('/wrong')}>错题本</Button>}
+            <Button icon={<ArrowRightOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
+              {isTeacher ? '查看考试情况' : '返回考试'}
             </Button>
+            {!isTeacher && (
+              <Button type="primary" icon={<ReloadOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
+                再考一次
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -369,57 +263,9 @@ export default function Result() {
           </div>
         )}
         <div style={{ borderTop: '1px solid #F2F5FA', marginTop: 10, paddingTop: 9, fontSize: 11, color: '#8A97A8', display: 'flex', alignItems: 'center', gap: 5 }}>
-          <DownOutlined style={{ fontSize: 10 }} /> 成绩与标准答案在统一结束时间后自动发布；答案由 AI 依据试卷内容生成、教师复核后生效，若有异议请联系任课教师
+          <DownOutlined style={{ fontSize: 10 }} /> 正确答案与解析由教师确认后开放，若答案有异议请联系任课教师
         </div>
       </Section>
-
-      {/* ---------- 标准答案与解析（成绩发布后开放；加载失败静默不展示） ---------- */}
-      {sa && (sa.items || []).length > 0 && (
-        <Section
-          title="标准答案与解析"
-          extra={
-            <span className="yj-soft-note">
-              {sa.source === 'bank' ? '来源：题库' : sa.source === 'ai' ? '来源：AI 生成' : '来源：题库 + AI'}
-              {sa.generatedAt ? ` · 生成于 ${formatDateTime(sa.generatedAt)}` : ''}
-            </span>
-          }
-        >
-          {(sa.items || []).map((it: any) => (
-            <div className="yj-rv-item" key={it.qid || it.no}>
-              <div className="yj-rv-top">
-                <span className="yj-rv-no num">{String(it.no ?? '').padStart(2, '0')}</span>
-                <Tag color="blue" style={{ margin: 0 }}>{dict('questionType', it.type).label}</Tag>
-                {it.groupName && <span className="yj-badge gold">{it.groupName}</span>}
-                <span className="yj-rv-stem" title={it.stem}>{it.stem}</span>
-                {it.answerSource === 'ai' ? (
-                  <span className="yj-badge" style={{ flex: 'none' }}>AI 生成</span>
-                ) : it.answerSource === 'bank' ? (
-                  <span className="yj-badge pri" style={{ flex: 'none' }}>题库标准答案</span>
-                ) : null}
-                {it.needsReview && <span className="yj-badge gold" style={{ flex: 'none' }}>待教师复核</span>}
-              </div>
-              <div className="yj-rv-ans">
-                <span className="a">
-                  <CheckCircleFilled style={{ color: '#0F9D76' }} />标准答案{' '}
-                  <b>{formatAnswer(it.standardAnswer, it.type) || '见解析'}</b>
-                </span>
-                {it.score !== undefined && it.score !== null && (
-                  <span className="a" style={{ marginLeft: 'auto' }}>{formatScore(it.score)} 分</span>
-                )}
-              </div>
-              {it.analysis && (
-                <div className="yj-rv-exp">
-                  <b style={{ color: '#415066' }}>解析：</b>
-                  {it.analysis}
-                </div>
-              )}
-            </div>
-          ))}
-          <div style={{ borderTop: '1px solid #F2F5FA', marginTop: 10, paddingTop: 9, fontSize: 11, color: '#8A97A8' }}>
-            标准答案由 AI 依据试卷内容生成，教师复核后生效
-          </div>
-        </Section>
-      )}
     </PageContainer>
   );
 }
