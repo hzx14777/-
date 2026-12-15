@@ -92,5 +92,48 @@ export const endpoints = {
    * 返回 { dryRun, mode, summary:{total,created,updated,skipped,failed,ok,reasons[]}, items[] }
    */
   accountsImport: (body: any) => api('/api/v1/accounts/import', { method: 'POST', body }),
-  accountsImportTemplate: () => api('/api/v1/accounts/import')
+  accountsImportTemplate: () => api('/api/v1/accounts/import'),
+
+  /* ==================== V2.5 三端移动端核心业务接口 ==================== */
+  v2MiddlewareStatus: () => api('/api/v1/v2/middleware/status'),
+  v2GetProfile: () => api('/api/v1/v2/profile'),
+  v2UpdateProfile: (body: { avatarUrl?: string; bio?: string }) => api('/api/v1/v2/profile', { method: 'POST', body }),
+  v2ChangePassword: (body: { oldPassword: string; newPassword: string }) =>
+    api('/api/v1/v2/profile/password', { method: 'POST', body }),
+  v2StudentBanks: () => api('/api/v1/v2/student/banks'),
+  v2BankQuestions: (bankId: string, limit = 50) => api(`/api/v1/v2/student/banks/${bankId}/questions?limit=${limit}`),
+  v2PracticeSubmit: (bankId: string, body: { questionId: string; answer: any }) =>
+    api(`/api/v1/v2/student/banks/${bankId}/practice`, { method: 'POST', body }),
+  v2WrongRewrites: () => api('/api/v1/v2/student/wrong-rewrites'),
+  v2SubmitWrongRewrite: (qid: string, answer: any) =>
+    api(`/api/v1/v2/student/wrong-rewrites/${qid}/submit`, { method: 'POST', body: { answer } }),
+  v2CheckWrongOverdue: () => api('/api/v1/v2/student/wrong-rewrites/check-overdue', { method: 'POST', body: {} }),
+  v2Leaderboard: (query = '') => api(`/api/v1/v2/leaderboard${query ? `?${query}` : ''}`),
+  v2StudentReports: () => api('/api/v1/v2/student/reports'),
+  v2StudentReportDetail: (attemptId: string) => api(`/api/v1/v2/student/reports/${attemptId}`),
+
+  v2ResetMockData: () => api('/api/v1/v2/admin/reset-mock-data', { method: 'POST', body: {} }),
+  v2UploadPlanPackage: (body: any) => api('/api/v1/v2/admin/plans/upload', { method: 'POST', body }),
+  v2AiGenerateBank: (body: any) => api('/api/v1/v2/admin/ai-generate-bank', { method: 'POST', body }),
+  v2AiComposeExam: (body: any) => api('/api/v1/v2/admin/ai-compose-exam', { method: 'POST', body }),
+  v2AdminPublishHub: () => api('/api/v1/v2/admin/publish-hub'),
+  v2PublishBank: (bankId: string, published = true) =>
+    api(`/api/v1/v2/admin/banks/${bankId}/publish`, { method: 'POST', body: { published } }),
+  v2PreviewBank: (bankId: string, query = '') =>
+    api(`/api/v1/v2/admin/banks/${bankId}/preview${query ? `?${query}` : ''}`),
+  v2PreviewExam: (examId: string) => api(`/api/v1/v2/admin/exams/${examId}/preview`),
+  v2AdminAnomalies: (examId = 'ALL') => api(`/api/v1/v2/admin/anomalies?examId=${encodeURIComponent(examId)}`),
+  v2ConfirmAnomaly: (id: string, body: { action: 'send_teacher' | 'dismiss'; note?: string }) =>
+    api(`/api/v1/v2/admin/anomalies/${id}/confirm`, { method: 'POST', body }),
+  v2TrackEvent: (body: any) => api('/api/v1/v2/telemetry/event', { method: 'POST', body }),
+
+  v2TeacherOverview: () => api('/api/v1/v2/teacher/overview'),
+  v2TeacherAnomalies: (examId = 'ALL') => api(`/api/v1/v2/teacher/anomalies?examId=${encodeURIComponent(examId)}`),
+  v2TeacherMembers: () => api('/api/v1/v2/teacher/members'),
+  v2ToggleFollowMember: (userId: string) => api(`/api/v1/v2/teacher/members/${userId}/follow`, { method: 'POST', body: {} }),
+  v2TeacherMemberProfile: (userId: string) => api(`/api/v1/v2/teacher/members/${userId}/profile`),
+  v2TeacherAiAsk: (body: { question: string; studentId?: string }) =>
+    api('/api/v1/v2/teacher/ai-assistant', { method: 'POST', body }),
+  v2TeacherNotices: () => api('/api/v1/v2/teacher/notices'),
+  v2ReadTeacherNotice: (id: string) => api(`/api/v1/v2/teacher/notices/${id}/read`, { method: 'POST', body: {} })
 };

@@ -22,6 +22,8 @@ interface EnvConfig {
   fileBaseUrl: string;
   /** 事件总线地址（预留，§11） */
   eventBaseUrl: string;
+  /** 是否离线演示模式（APK 无后端演示专用） */
+  offlineDemo: boolean;
   /**
    * 路由 basename（Web 部署 `/yj`，App 打包 `/` → 归一化为 ''）。
    * 2026-12-12 新增：APK/H5 独立包不存在 `/yj` 子路径，需按构建产物切换，
@@ -47,6 +49,7 @@ export const config: EnvConfig = {
   ssoBaseUrl: import.meta.env.VITE_SSO_BASE_URL || '',
   fileBaseUrl: import.meta.env.VITE_FILE_BASE_URL || '',
   eventBaseUrl: import.meta.env.VITE_EVENT_BASE_URL || '',
+  offlineDemo: import.meta.env.VITE_OFFLINE_DEMO === 'true',
   routerBase: normalizeBase(import.meta.env.VITE_ROUTER_BASE ?? '/yj')
 };
 

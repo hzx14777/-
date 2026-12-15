@@ -25,19 +25,17 @@ export default function MobileResult() {
 
   useEffect(() => {
     if (!attemptId) return;
-    const load = () => endpoints.attemptResult(attemptId).then(setD).catch(() => {});
-    load();
-    /* 待阅卷时 5s 轮询，成绩生效后停止（与 PC 版同策略） */
-    const t = setInterval(async () => {
+    const load = async () => {
       try {
-        const r = await endpoints.attemptResult(attemptId);
+        const r = await endpoints.v2StudentReportDetail(attemptId);
         setD(r);
-        if (r.status === 'graded') clearInterval(t);
+        return;
       } catch {
-        /* 静默，避免打断阅读 */
+        /* 非 V2 历史记录回退到主库答卷接口 */
       }
-    }, 5000);
-    return () => clearInterval(t);
+      endpoints.attemptResult(attemptId).then(setD).catch(() => {});
+    };
+    load();
   }, [attemptId]);
 
   const fullScore = useMemo(
@@ -110,6 +108,35 @@ export default function MobileResult() {
           {d.examTitle}
           {graded && d.submittedAt ? ` · 提交于 ${formatDateTime(d.submittedAt)}` : ''}
         </p>
+
+        {d.rank != null && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: '#f5f8ff',
+              border: '1px solid #e1ecff',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap'
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 11.5, color: '#64748b' }}>我的排名</div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#1677ff', marginTop: 2 }}>
+                第 {d.rank} 名 · {formatScore(d.totalScore)} 分
+              </div>
+            </div>
+            <div style={{ fontSize: 12, color: '#475569', textAlign: 'right' }}>
+              {d.durationSec ? `用时 ${Math.floor(d.durationSec / 60)}分${d.durationSec % 60}秒` : ''}
+              {d.durationSec && d.beatPercent != null ? ' · ' : ''}
+              {d.beatPercent != null ? `超过全班 ${d.beatPercent}% 同学` : ''}
+            </div>
+          </div>
+        )}
       </div>
 
       {groups.length > 0 && (
@@ -237,8 +264,8 @@ export default function MobileResult() {
 
       <div style={{ height: 8 }} />
 
-      <Button block size="large" icon={<LeftOutlined />} onClick={() => nav(isTeacher ? '/manage' : '/hall')}>
-        {isTeacher ? '返回考试管理' : '返回考试大厅'}
+      <Button block size="large" icon={<LeftOutlined />} onClick={() => nav(isTeacher ? '/manage' : '/reports')}>
+        {isTeacher ? '返回考试管理' : '返回历史解析报告'}
       </Button>
     </>
   );

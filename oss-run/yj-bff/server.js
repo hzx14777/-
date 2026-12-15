@@ -36,6 +36,7 @@ const { createJitProvisioner } = require('./jit-provision');
 /* 内部密钥集中加载（密钥管理方案 v1）：YJ_SECRETS_FILE(600) 优先，环境变量兜底；
    轮换期间 current + previous 双密钥重叠。任何日志只输出 sha256 指纹，绝不回显明文。 */
 const secretsMgr = require('./secrets');
+const { createV2Domain } = require('./v2-mobile-domain');
 const SEC = secretsMgr.load({ file: process.env.YJ_SECRETS_FILE, env: process.env });
 
 const PORT = Number(process.env.YJ_PORT || 80);
@@ -43,6 +44,7 @@ const HOST = process.env.YJ_HOST || '0.0.0.0';
 const STARTED_AT = new Date().toISOString();
 /* 支持独立数据目录：联调 / 验收可起隔离实例，不碰演示库（不设置时沿用 data/） */
 const DATA_DIR = process.env.YJ_DATA_DIR ? path.resolve(process.env.YJ_DATA_DIR) : path.join(__dirname, 'data');
+const v2Domain = createV2Domain({ dataDir: DATA_DIR });
 /* 前端生产产物（vite build 输出），由本服务同源托管，避免依赖 vite dev server */
 const DIST = process.env.YJ_DIST || path.join(__dirname, '..', 'exam-front-react', 'dist');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
@@ -3483,6 +3485,12 @@ const server = http.createServer(async (req, res) => {
       if (r.error === 'not_found') return fail(res, 'NOT_FOUND', '成绩记录不存在');
       if (r.error === 'not_graded') return fail(res, 'BUSINESS_ERROR', `该答卷当前状态为 ${r.status}，成绩尚未生效`);
       return ok(res, { schemaVersion: training.SCHEMA_VERSION, ...r });
+    }
+
+    /* ---- V2 三端移动端领域接口（题库刷题 / 错题重写 / 排行榜 / 学习方案 / AI出题与融合错题组卷 / 异常检测与埋点 / 教师学情与通知） ---- */
+    if (p.startsWith('/api/v1/v2/')) {
+      const handled = await v2Domain.handle({ p, method, req, res, url, me, expired, body, ok, fail, DB, save });
+      if (handled) return;
     }
 
     /* ---- 错题本 ----

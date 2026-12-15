@@ -7,8 +7,9 @@
 # 若后续换域名/上 HTTPS，只改这一处并重新打包，业务代码不动（§14）。
 VITE_APP_CODE=exam
 VITE_ENV=production
+VITE_OFFLINE_DEMO=true
 VITE_ROUTER_BASE=/
-VITE_API_BASE_URL=http://8.134.60.240/yjapi
-VITE_SSO_BASE_URL=http://8.134.60.240/sso
-VITE_FILE_BASE_URL=http://8.134.60.240/files
-VITE_EVENT_BASE_URL=http://8.134.60.240/events
+VITE_API_BASE_URL=http://localhost/yjapi
+VITE_SSO_BASE_URL=http://localhost/sso
+VITE_FILE_BASE_URL=http://localhost/files
+VITE_EVENT_BASE_URL=http://localhost/events

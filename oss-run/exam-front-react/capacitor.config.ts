@@ -14,7 +14,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'cn.edu.jy.exam',
-  appName: '警院考试',
+  appName: '桂警智慧考试',
   webDir: 'dist-app',
   android: {
     /* 测试包允许 https 页面内发起 http 请求（生产接口当前是 80 端口明文） */

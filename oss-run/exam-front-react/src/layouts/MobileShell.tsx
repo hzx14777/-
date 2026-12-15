@@ -1,73 +1,64 @@
 /**
- * 移动端外壳（方案 D：同一 URL、同一套路由，仅替换外壳与页面变体）
+ * 移动端外壳（极简清爽：无抽屉、无全部功能按钮、无电脑版切换、无蓝紫渐变）
  *
- * 与 AppShell 职责对齐：
- * - 未登录 → 统一登录（不自建账号密码）
- * - 权限点不足 → 统一 403 页
- * - 答题页沿用全屏外壳，不展示站点导航
- *
- * 导航形态（方案 A · 四宫格）：
- * - 首页不再有「☰ + 面包屑」：顶栏换成「问候 + 身份」，跳转由页面里的 2×2 宫格与底部 Tab 承担；
- * - 非首页保留一行标题，右侧只放一个九点图标（全部功能），不再有汉堡；
- * - 「全部功能」抽屉仍在，内容依旧由 routes.tsx 的 menuItems 生成，权限过滤规则与 PC 完全一致。
- * PC 的 AppShell 一行未改，两端互不影响。
+ * - 学员端：题库(/hall) | 错题(/wrong) | 开考 | 榜单(/leaderboard) | 我的(/me)
+ * - 管理员端（无考试大厅）：发布(/publish) | 方案题库(/ai-bank) | AI命题(/workbench) | 异常分析(/anomalies) | 我的(/me)
+ * - 教师端（零阅卷、全部平级普通按钮）：学情(/teacher-overview) | 通知(/teacher-notices) | 成绩(/scores) | 我的(/me)
  */
 import { useEffect, useState } from 'react';
-import { Avatar, Button, Drawer } from 'antd';
 import {
-  AppstoreOutlined,
+  AlertOutlined,
+  BarChartOutlined,
   BookOutlined,
-  CloseOutlined,
-  DashboardOutlined,
-  DesktopOutlined,
-  LogoutOutlined,
-  ReloadOutlined,
-  SafetyCertificateFilled,
+  DatabaseOutlined,
+  FileDoneOutlined,
+  HomeOutlined,
+  LeftOutlined,
+  PlusOutlined,
+  RobotOutlined,
+  TeamOutlined,
   TrophyOutlined,
   UserOutlined
 } from '@ant-design/icons';
-import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../contexts/session';
-import { MENU_GROUPS, activeMenuKey, matchRoute, menuItems, routeAllowedFor } from '../routes';
-import { dict } from '../constants/dictionary';
-import { useDeviceSwitch } from '../components/DeviceSwitch';
+import { activeMenuKey, matchRoute, menuItems, routeAllowedFor } from '../routes';
 import PageLoading from '../components/PageLoading';
 import ErrorResult from '../components/ErrorResult';
-import { MobileNavContext } from './mobileNav';
-
-/** 底部 Tab：只放最高频的入口，其余走顶部抽屉。
- *  教师端收敛为「查看学生考试情况 + 成绩」，大厅/错题对其隐藏；
- *  成绩中心已有移动端变体，教师可直接在手机上查看考生成绩。 */
-const TABS = [
-  { key: '/hall', label: '大厅', icon: <DashboardOutlined />, perm: 'exam:read', roles: ['student', 'admin'] as string[] },
-  { key: '/wrong', label: '错题', icon: <BookOutlined />, perm: 'wrongbook:manage', roles: ['student', 'admin'] as string[] },
-  { key: '/scores', label: '成绩', icon: <TrophyOutlined />, perm: 'stats:read', roles: ['teacher'] as string[] },
-  { key: '/me', label: '我的', icon: <UserOutlined /> }
-];
+import { endpoints } from '../api';
 
 export default function MobileShell() {
-  const { user, loading, signOut, hasPerm } = useSession();
-  const { pref, isPhone, toDesktop, toAuto } = useDeviceSwitch();
+  const { user, loading, hasPerm } = useSession();
   const loc = useLocation();
-  const [navOpen, setNavOpen] = useState(false);
+  const nav = useNavigate();
+  const [unreadNotices, setUnreadNotices] = useState(0);
 
-  /* 路由切换后收起抽屉，避免残留在页面上 */
+  const isAdmin = (user?.roles || []).includes('admin');
+  const isTeacher = (user?.roles || []).includes('teacher') && !isAdmin;
+
+  /* 教师底栏未读通知小红点 */
   useEffect(() => {
-    setNavOpen(false);
-  }, [loc.pathname]);
+    if (!user || !isTeacher) return;
+    endpoints
+      .v2TeacherNotices()
+      .then((r: any) => {
+        const cnt = (r?.items || []).filter((x: any) => !x.read).length;
+        setUnreadNotices(cnt);
+      })
+      .catch(() => {});
+  }, [user, isTeacher, loc.pathname]);
 
   if (loading && !user) return <PageLoading tip="正在校验登录状态…" minHeight={320} />;
   if (!user) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
 
   const current = matchRoute(loc.pathname);
   if (!routeAllowedFor(current, hasPerm, user.roles || [])) {
-    /* 教师端已收敛：访问被移除的页面统一回到考试管理，避免死链；其他角色仍走 403 */
-    if ((user.roles || []).includes('teacher')) return <Navigate to="/manage" replace />;
+    if (isAdmin) return <Navigate to="/publish" replace />;
+    if (isTeacher) return <Navigate to="/teacher-overview" replace />;
     return <ErrorResult status={403} subTitle="当前角色无权访问该页面" />;
   }
 
-  /* 答题页：外壳完全让位，由页面自身承担考试条与底部切题条。
-     这里不加页面内边距、也不渲染底部 Tab，整页锁定视口高度，避免手机地址栏收缩时底栏被顶出屏幕。 */
+  /* 答题页全屏让位 */
   if (/^\/answer\//.test(loc.pathname)) {
     return (
       <div className="m-shell m-shell-exam">
@@ -81,186 +72,125 @@ export default function MobileShell() {
   const crumb =
     loc.pathname === '/me'
       ? '我的'
-      : current?.menu?.label || items.find((i) => i.key === current?.parent)?.label || '考试大厅';
-  const roleLabel = dict('role', user.roles?.[0]).label || '学员';
-  const tabs = TABS.filter((t) =>
-    (!t.perm || hasPerm(t.perm)) && (!('roles' in t) || (t.roles as string[]).some((r) => user.roles?.includes(r as any)))
-  );
+      : loc.pathname === '/reports'
+        ? '历史解析报告'
+        : loc.pathname.startsWith('/practice/')
+          ? '题库日常刷题'
+          : loc.pathname.startsWith('/wrong/practice')
+            ? '错题重写练习'
+            : loc.pathname.startsWith('/teacher-members/')
+              ? '学员个人主页'
+              : loc.pathname === '/teacher-notices'
+                ? '消息通知'
+                : current?.menu?.label || items.find((i) => i.key === current?.parent)?.label || '桂警考试平台';
+  const isHome = loc.pathname === '/hall' || loc.pathname === '/publish' || loc.pathname === '/ai-bank';
+  const TOP_LEVEL_PATHS = new Set([
+    '/hall',
+    '/wrong',
+    '/leaderboard',
+    '/me',
+    '/publish',
+    '/ai-bank',
+    '/workbench',
+    '/anomalies',
+    '/teacher-overview',
+    '/teacher-members',
+    '/teacher-ai'
+  ]);
+  const isTopLevel = TOP_LEVEL_PATHS.has(loc.pathname);
 
-  /* 首页（考试大厅）用问候语代替标题：面包屑在手机上只是把标题重复一遍，占掉一整条顶栏 */
-  const isHome = loc.pathname === '/hall';
-  const hour = new Date().getHours();
-  const greet = hour < 6 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
-  const greetSub = [roleLabel, user.dept || user.studentNo || ''].filter(Boolean).join(' · ');
+  const handleBack = () => {
+    if (window.history.length > 1) nav(-1);
+    else nav(isAdmin ? '/publish' : isTeacher ? '/teacher-overview' : '/hall');
+  };
 
   return (
     <div className="m-shell">
-      <header className={`m-topbar${isHome ? ' m-topbar-home' : ''}`}>
-        {isHome ? (
+      {!isHome && (
+        <header className="m-topbar kb-topbar">
+          {!isTopLevel ? (
+            <button type="button" className="kb-top-btn" aria-label="返回" onClick={handleBack}>
+              <LeftOutlined />
+            </button>
+          ) : (
+            <span style={{ width: 36, flex: '0 0 auto' }} />
+          )}
+          <div className="m-title">{crumb}</div>
+          <span style={{ width: 36, flex: '0 0 auto' }} />
+        </header>
+      )}
+
+      <main className={`m-content${isHome ? ' m-content-home' : ''}`}>
+        <Outlet />
+      </main>
+
+      {/* 三端分流底部导航（无紫蓝渐变，教师端全部为正常平级按钮） */}
+      <nav className="m-tabbar kb-tabbar" aria-label="主导航">
+        {isAdmin ? (
           <>
-            <Avatar
-              size={36}
-              className="m-greet-ava"
-              style={{ background: user.avatarColor || '#1657D6', flex: '0 0 auto' }}
-              icon={<UserOutlined />}
-            />
-            <div className="m-greet">
-              <b>
-                {greet}，{user.realName}
-              </b>
-              <span>{greetSub}</span>
-            </div>
+            <NavLink to="/publish" className={() => `kb-tab${selected === '/publish' ? ' on' : ''}`}>
+              <FileDoneOutlined />
+              <span>发布</span>
+            </NavLink>
+            <NavLink to="/ai-bank" className={() => `kb-tab${selected === '/ai-bank' ? ' on' : ''}`}>
+              <DatabaseOutlined />
+              <span>方案题库</span>
+            </NavLink>
+            <NavLink to="/workbench" className={() => `kb-tab${selected === '/workbench' ? ' on' : ''}`}>
+              <PlusOutlined />
+              <span>发布组卷</span>
+            </NavLink>
+            <NavLink to="/anomalies" className={() => `kb-tab${selected === '/anomalies' ? ' on' : ''}`}>
+              <AlertOutlined />
+              <span>异常分析</span>
+            </NavLink>
+            <NavLink to="/me" className={() => `kb-tab${loc.pathname === '/me' ? ' on' : ''}`}>
+              <UserOutlined />
+              <span>我的</span>
+            </NavLink>
+          </>
+        ) : isTeacher ? (
+          <>
+            <NavLink to="/teacher-overview" className={() => `kb-tab${selected === '/teacher-overview' ? ' on' : ''}`}>
+              <BarChartOutlined />
+              <span>学情</span>
+            </NavLink>
+            <NavLink to="/teacher-members" className={() => `kb-tab${selected === '/teacher-members' ? ' on' : ''}`}>
+              <TeamOutlined />
+              <span>学员</span>
+            </NavLink>
+            <NavLink to="/teacher-ai" className={() => `kb-tab${selected === '/teacher-ai' ? ' on' : ''}`}>
+              <RobotOutlined />
+              <span>AI 助手</span>
+            </NavLink>
+            <NavLink to="/me" className={() => `kb-tab${loc.pathname === '/me' ? ' on' : ''}`}>
+              <span style={{ position: 'relative', display: 'inline-flex' }}>
+                <UserOutlined />
+                {unreadNotices > 0 && <span className="kb-tab-dot">{unreadNotices}</span>}
+              </span>
+              <span>我的</span>
+            </NavLink>
           </>
         ) : (
           <>
-            <div className="m-title">{crumb}</div>
-            <button
-              type="button"
-              className="m-icon-btn m-icon-btn-end"
-              aria-label="全部功能"
-              onClick={() => setNavOpen(true)}
-            >
-              <AppstoreOutlined />
-            </button>
+            <NavLink to="/hall" className={() => `kb-tab${selected === '/hall' ? ' on' : ''}`}>
+              <HomeOutlined />
+              <span>题库</span>
+            </NavLink>
+            <NavLink to="/wrong" className={() => `kb-tab${selected === '/wrong' ? ' on' : ''}`}>
+              <BookOutlined />
+              <span>错题</span>
+            </NavLink>
+            <NavLink to="/leaderboard" className={() => `kb-tab${selected === '/leaderboard' ? ' on' : ''}`}>
+              <TrophyOutlined />
+              <span>榜单</span>
+            </NavLink>
+            <NavLink to="/me" className={() => `kb-tab${loc.pathname === '/me' ? ' on' : ''}`}>
+              <UserOutlined />
+              <span>我的</span>
+            </NavLink>
           </>
         )}
-        {/* 电脑上预览手机版时：标出当前视图，并给一个直接的返回入口（真机上不显示） */}
-        <span className="m-view-tag">手机版视图</span>
-        {!isPhone && (
-          <button
-            type="button"
-            className="m-icon-btn m-view-back"
-            aria-label="切换到电脑版"
-            title="切换到电脑版"
-            onClick={toDesktop}
-          >
-            <DesktopOutlined />
-          </button>
-        )}
-        {!isHome && (
-          <button type="button" className="m-me" onClick={() => setNavOpen(true)} aria-label="账号与设置">
-            <Avatar size={28} style={{ background: user.avatarColor || '#1657D6' }} icon={<UserOutlined />} />
-          </button>
-        )}
-      </header>
-
-      {/* 全部功能：与 PC 侧栏同一份菜单数据（routes.tsx），权限过滤规则一致 */}
-      <Drawer
-        open={navOpen}
-        onClose={() => setNavOpen(false)}
-        placement="left"
-        width={272}
-        closable={false}
-        rootClassName="m-drawer"
-        styles={{ body: { padding: 0 } }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px 10px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 34,
-              height: 34,
-              borderRadius: 9,
-              color: '#fff',
-              background: '#1657D6',
-              fontSize: 17
-            }}
-          >
-            <SafetyCertificateFilled />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#16202E' }}>警院智慧考试</div>
-            <div style={{ fontSize: 10.5, color: '#8A97A8', letterSpacing: 0.4 }}>EXAM PLATFORM</div>
-          </div>
-          <Button type="text" icon={<CloseOutlined />} aria-label="关闭" onClick={() => setNavOpen(false)} />
-        </div>
-        <div style={{ padding: '0 16px 10px', fontSize: 12, color: '#6B7A90' }}>
-          {user.realName} · {roleLabel}
-        </div>
-
-        <nav className="m-nav" aria-label="全部功能">
-          {MENU_GROUPS.map((g) => {
-            const groupItems = items.filter((i) => i.group === g.key);
-            if (!groupItems.length) return null;
-            return (
-              <div key={g.key}>
-                <div className="m-nav-group-title">{g.title}</div>
-                {groupItems.map((it) => (
-                  <NavLink
-                    key={it.key}
-                    to={it.key}
-                    className={() => `m-nav-item${selected === it.key ? ' on' : ''}`}
-                    onClick={() => setNavOpen(false)}
-                  >
-                    {it.icon}
-                    <span>{it.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            );
-          })}
-
-          <div className="m-nav-group-title">账号</div>
-          <div className="m-nav-status">
-            当前视图<b>手机版</b>
-            <span>{pref === 'auto' ? '自动判定' : '手动指定'}</span>
-          </div>
-          <button
-            type="button"
-            className="m-nav-item"
-            style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer' }}
-            onClick={() => {
-              setNavOpen(false);
-              toDesktop();
-            }}
-          >
-            <DesktopOutlined />
-            <span>切换到电脑版</span>
-          </button>
-          {pref !== 'auto' && (
-            <button
-              type="button"
-              className="m-nav-item"
-              style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer' }}
-              onClick={() => {
-                setNavOpen(false);
-                toAuto();
-              }}
-            >
-              <ReloadOutlined />
-              <span>恢复自动判定</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="m-nav-item"
-            style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer' }}
-            onClick={() => {
-              setNavOpen(false);
-              signOut();
-            }}
-          >
-            <LogoutOutlined />
-            <span>退出登录</span>
-          </button>
-        </nav>
-      </Drawer>
-      <main className="m-content">
-        {/* 页面里的宫格要唤起外壳的抽屉：只把 Context 铺在内容区，外壳其余部分不参与 */}
-        <MobileNavContext.Provider value={{ open: () => setNavOpen(true) }}>
-          <Outlet />
-        </MobileNavContext.Provider>
-      </main>
-
-      <nav className="m-tabbar" aria-label="主导航">
-        {tabs.map((t) => (
-          <NavLink key={t.key} to={t.key} className={() => `m-tab${selected === t.key ? ' on' : ''}`}>
-            {t.icon}
-            <span>{t.label}</span>
-          </NavLink>
-        ))}
       </nav>
     </div>
   );
