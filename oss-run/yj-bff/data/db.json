@@ -3796,683 +3796,3545 @@
       "updatedAt": "2026-11-04T13:11:12+08:00",
       "createdBy": "u_tch",
       "updatedBy": "u_tch"
+    },
+    {
+      "id": "bank_sqli_s1",
+      "type": "single",
+      "stem": "在「SQL 注入攻防」实战场景中，下列哪项是预防 SQL 注入攻击最根本的代码级措施？",
+      "options": [
+        {
+          "id": "A",
+          "content": "使用参数化查询（预编译语句 PreparedStatement）"
+        },
+        {
+          "id": "B",
+          "content": "仅在前端输入框限制特殊字符长度"
+        },
+        {
+          "id": "C",
+          "content": "把数据库错误信息直接打印到页面便于排查"
+        },
+        {
+          "id": "D",
+          "content": "将所有 SQL 关键字改为小写拼接"
+        }
+      ],
+      "answer": "A",
+      "analysis": "参数化查询将用户输入严格作为数据绑定而非可执行 SQL 语法，能从根源阻断 SQL 注入。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_s2",
+      "type": "single",
+      "stem": "在「SQL 注入攻防」排查日志时，查看文件末尾 50 行并实时追踪新增内容的 Linux 命令是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "head -n 50 access.log"
+        },
+        {
+          "id": "B",
+          "content": "tail -n 50 -f access.log"
+        },
+        {
+          "id": "C",
+          "content": "cat -r 50 access.log"
+        },
+        {
+          "id": "D",
+          "content": "ls -la access.log"
+        }
+      ],
+      "answer": "B",
+      "analysis": "tail -n 50 -f 可先输出最后 50 行并持续监听文件追加内容，是应急排查高频命令。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_s3",
+      "type": "single",
+      "stem": "关于「SQL 注入攻防」电子数据固定与校验，下列哪项哈希算法组合最符合取证规范？",
+      "options": [
+        {
+          "id": "A",
+          "content": "仅记录文件修改时间即可，无需计算哈希"
+        },
+        {
+          "id": "B",
+          "content": "使用 SHA-256 计算镜像与检材完整校验值并同步封存记录"
+        },
+        {
+          "id": "C",
+          "content": "直接把原始磁盘读写挂载后拷贝文件"
+        },
+        {
+          "id": "D",
+          "content": "压缩后再修改文件名保存"
+        }
+      ],
+      "answer": "B",
+      "analysis": "电子取证必须配合写保护设备提取镜像，并使用 SHA-256 等强哈希算法确保数据完整性。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_s4",
+      "type": "single",
+      "stem": "在「SQL 注入攻防」中，使用最小权限原则配置服务账号的主要目的是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "提高数据库磁盘读写速度"
+        },
+        {
+          "id": "B",
+          "content": "即便应用被攻破也能限制攻击面与横向提权"
+        },
+        {
+          "id": "C",
+          "content": "减少服务器内存占用"
+        },
+        {
+          "id": "D",
+          "content": "避免配置防火墙策略"
+        }
+      ],
+      "answer": "B",
+      "analysis": "最小权限原则可显著降低漏洞被利用后的危害范围。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_s5",
+      "type": "single",
+      "stem": "在「SQL 注入攻防」分析 HTTP 流量时，状态码 403 与 401 的核心区别是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "401 表示未认证，403 表示已认证但无权限访问"
+        },
+        {
+          "id": "B",
+          "content": "401 表示服务器崩溃，403 表示页面不存在"
+        },
+        {
+          "id": "C",
+          "content": "两者含义完全相同"
+        },
+        {
+          "id": "D",
+          "content": "403 仅用于 POST 请求"
+        }
+      ],
+      "answer": "A",
+      "analysis": "401 Unauthorized 对应缺少或无效身份凭证，403 Forbidden 表示权限校验未通过。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_m1",
+      "type": "multiple",
+      "stem": "在「SQL 注入攻防」安全加固中，以下哪些措施能有效降低注入与越权风险？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "统一使用预编译参数化 SQL"
+        },
+        {
+          "id": "B",
+          "content": "服务端对每个敏感接口做权限点校验"
+        },
+        {
+          "id": "C",
+          "content": "关闭生产环境的详细堆栈报错回显"
+        },
+        {
+          "id": "D",
+          "content": "仅依赖前端隐藏按钮控制权限"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "前端隐藏按钮无法防止直接调接口，必须服务端鉴权并结合参数化查询与脱敏报错。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_m2",
+      "type": "multiple",
+      "stem": "在「SQL 注入攻防」应急响应中，常用的 Linux 进程与网络连接排查命令包括哪些？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "ps aux"
+        },
+        {
+          "id": "B",
+          "content": "ss -tulnp"
+        },
+        {
+          "id": "C",
+          "content": "lsof -i"
+        },
+        {
+          "id": "D",
+          "content": "mkdir -p"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "ps、ss、lsof 是排查可疑进程和端口监听的三件套，mkdir 用于创建目录。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_m3",
+      "type": "multiple",
+      "stem": "关于「SQL 注入攻防」电子证据链合法性要求，下列哪些描述正确？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "提取过程需双人见证并全程录像或留痕"
+        },
+        {
+          "id": "B",
+          "content": "原始检材应使用硬件写保护只读镜像"
+        },
+        {
+          "id": "C",
+          "content": "移交与封存需记录完整哈希值"
+        },
+        {
+          "id": "D",
+          "content": "为节省时间可在原盘直接删除无关日志"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "严禁修改原始检材，任何改动都会导致证据链路失效。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_m4",
+      "type": "multiple",
+      "stem": "在「SQL 注入攻防」Web 接口鉴权设计中，以下哪些做法符合安全规范？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "短期 Access Token 配合 HttpOnly Refresh Cookie"
+        },
+        {
+          "id": "B",
+          "content": "密码采用加盐慢哈希（如 scrypt / bcrypt）存储"
+        },
+        {
+          "id": "C",
+          "content": "对登录接口实施频率限制与异常告警"
+        },
+        {
+          "id": "D",
+          "content": "在 URL 查询参数中明文传递管理员密码"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "明文在 URL 传密码会被代理与访问日志泄露，其余三项均为标准安全实践。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_m5",
+      "type": "multiple",
+      "stem": "在「SQL 注入攻防」日志审计中，以下哪些特征通常提示存在自动化扫描或异常行为？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "短时间内单一 IP 触发大量 404 / 403 响应"
+        },
+        {
+          "id": "B",
+          "content": "请求参数中频繁出现 UNION SELECT 或 ../ 片段"
+        },
+        {
+          "id": "C",
+          "content": "非工作时段出现高频爆破登录失败日志"
+        },
+        {
+          "id": "D",
+          "content": "静态图片资源的正常缓存命中"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "高频探测、攻击特征载荷和异常登录失败均为典型异常行为信号。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j1",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，只要前端做了表单校验，后端就可以不再校验输入参数。",
+      "options": [],
+      "answer": "F",
+      "analysis": "攻击者可直接绕过前端构造 HTTP 请求，后端必须独立完成参数校验。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j2",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，chmod 600 可将私钥文件权限设置为仅所有者可读写。",
+      "options": [],
+      "answer": "T",
+      "analysis": "600 表示所有者 rw-，同组与其他用户无任何权限，符合密钥文件安全要求。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j3",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，电子数据镜像制作完成后应立即比对源盘与镜像的哈希值是否一致。",
+      "options": [],
+      "answer": "T",
+      "analysis": "哈希一致性校验是证明镜像未被篡改的关键步骤。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j4",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，使用报错回显可以帮助攻击者更快识别数据库版本与表结构。",
+      "options": [],
+      "answer": "T",
+      "analysis": "报错注入正利用数据库详细错误信息窃取敏感结构。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j5",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，为了方便排错，生产环境数据库账号应默认赋予 root 全部权限。",
+      "options": [],
+      "answer": "F",
+      "analysis": "违背最小权限原则，极易在发生注入时引发提权与删库风险。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j6",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，grep -rn \"ERROR\" /var/log/ 可以递归检索日志目录中的错误行。",
+      "options": [],
+      "answer": "T",
+      "analysis": "-r 递归目录，-n 输出行号，是日志排查常用组合。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j7",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，MD5 碰撞风险已被证实，核心电子证据固定建议优先补充 SHA-256。",
+      "options": [],
+      "answer": "T",
+      "analysis": "SHA-256 具备更强抗碰撞性，已成为电子取证主流校验标准。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j8",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，盲注漏洞由于页面不直接回显数据库结果，因此不具备实际危害。",
+      "options": [],
+      "answer": "F",
+      "analysis": "攻击者可通过布尔差异或时间延迟逐字符还原全库数据，危害同样严重。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j9",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，HTTP 响应头设置 HttpOnly 可降低 Cookie 被 XSS 脚本直接窃取的风险。",
+      "options": [],
+      "answer": "T",
+      "analysis": "HttpOnly 禁止前端 document.cookie 读取该凭证。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_j10",
+      "type": "judge",
+      "stem": "在「SQL 注入攻防」中，对异常登录与高频切屏行为进行留痕审计，有助于事后溯源取证。",
+      "options": [],
+      "answer": "T",
+      "analysis": "完整行为审计日志是风控与复盘取证的基础。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_e1",
+      "type": "essay",
+      "stem": "结合「网络安全 · SQL 注入攻防」课程内容，简述发现疑似安全入侵或异常操作后的标准应急处置步骤。",
+      "options": [],
+      "answer": "标准答案要点：1）隔离与止损（断开受感染主机网络或封禁异常账号/IP，避免扩散）；2）现场证据保全（优先抓取内存、进程、网络连接与关键日志，使用写保护与 SHA-256 校验留存）；3）根因排查（分析入侵入口、提权路径与持久化后门）；4）系统加固与恢复（修补漏洞、轮换密钥、在干净环境恢复业务）；5）复盘报告与监测告警完善。",
+      "analysis": "评分要点（15分）：隔离止损 3 分、证据保全与哈希校验 4 分、根因溯源 3 分、漏洞修补与恢复 3 分、复盘归档 2 分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_sqli_e2",
+      "type": "essay",
+      "stem": "请结合「SQL 注入攻防」实际业务场景，分析“纵深防御”理念在代码开发、权限控制与运行监测三层面的落地做法。",
+      "options": [],
+      "answer": "标准答案要点：1）代码开发层：参数化查询防注入、输入白名单校验、输出编码防 XSS、密码加盐慢哈希；2）权限控制层：最小权限原则、服务端全链路鉴权、关键操作二次确认与双人复核；3）运行监测层：全量审计日志、异常行为自动监测（如高频异常请求/异常作答）与及时告警闭环。",
+      "analysis": "评分要点（15分）：三个层面各占 5 分，能结合警务考试/业务系统实例阐述可获满分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_sqli"
+      ],
+      "chapterId": "ch_sqli",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_s1",
+      "type": "single",
+      "stem": "在「Linux 基础命令」实战场景中，下列哪项是预防 SQL 注入攻击最根本的代码级措施？",
+      "options": [
+        {
+          "id": "A",
+          "content": "使用参数化查询（预编译语句 PreparedStatement）"
+        },
+        {
+          "id": "B",
+          "content": "仅在前端输入框限制特殊字符长度"
+        },
+        {
+          "id": "C",
+          "content": "把数据库错误信息直接打印到页面便于排查"
+        },
+        {
+          "id": "D",
+          "content": "将所有 SQL 关键字改为小写拼接"
+        }
+      ],
+      "answer": "A",
+      "analysis": "参数化查询将用户输入严格作为数据绑定而非可执行 SQL 语法，能从根源阻断 SQL 注入。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_s2",
+      "type": "single",
+      "stem": "在「Linux 基础命令」排查日志时，查看文件末尾 50 行并实时追踪新增内容的 Linux 命令是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "head -n 50 access.log"
+        },
+        {
+          "id": "B",
+          "content": "tail -n 50 -f access.log"
+        },
+        {
+          "id": "C",
+          "content": "cat -r 50 access.log"
+        },
+        {
+          "id": "D",
+          "content": "ls -la access.log"
+        }
+      ],
+      "answer": "B",
+      "analysis": "tail -n 50 -f 可先输出最后 50 行并持续监听文件追加内容，是应急排查高频命令。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_s3",
+      "type": "single",
+      "stem": "关于「Linux 基础命令」电子数据固定与校验，下列哪项哈希算法组合最符合取证规范？",
+      "options": [
+        {
+          "id": "A",
+          "content": "仅记录文件修改时间即可，无需计算哈希"
+        },
+        {
+          "id": "B",
+          "content": "使用 SHA-256 计算镜像与检材完整校验值并同步封存记录"
+        },
+        {
+          "id": "C",
+          "content": "直接把原始磁盘读写挂载后拷贝文件"
+        },
+        {
+          "id": "D",
+          "content": "压缩后再修改文件名保存"
+        }
+      ],
+      "answer": "B",
+      "analysis": "电子取证必须配合写保护设备提取镜像，并使用 SHA-256 等强哈希算法确保数据完整性。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_s4",
+      "type": "single",
+      "stem": "在「Linux 基础命令」中，使用最小权限原则配置服务账号的主要目的是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "提高数据库磁盘读写速度"
+        },
+        {
+          "id": "B",
+          "content": "即便应用被攻破也能限制攻击面与横向提权"
+        },
+        {
+          "id": "C",
+          "content": "减少服务器内存占用"
+        },
+        {
+          "id": "D",
+          "content": "避免配置防火墙策略"
+        }
+      ],
+      "answer": "B",
+      "analysis": "最小权限原则可显著降低漏洞被利用后的危害范围。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_s5",
+      "type": "single",
+      "stem": "在「Linux 基础命令」分析 HTTP 流量时，状态码 403 与 401 的核心区别是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "401 表示未认证，403 表示已认证但无权限访问"
+        },
+        {
+          "id": "B",
+          "content": "401 表示服务器崩溃，403 表示页面不存在"
+        },
+        {
+          "id": "C",
+          "content": "两者含义完全相同"
+        },
+        {
+          "id": "D",
+          "content": "403 仅用于 POST 请求"
+        }
+      ],
+      "answer": "A",
+      "analysis": "401 Unauthorized 对应缺少或无效身份凭证，403 Forbidden 表示权限校验未通过。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_m1",
+      "type": "multiple",
+      "stem": "在「Linux 基础命令」安全加固中，以下哪些措施能有效降低注入与越权风险？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "统一使用预编译参数化 SQL"
+        },
+        {
+          "id": "B",
+          "content": "服务端对每个敏感接口做权限点校验"
+        },
+        {
+          "id": "C",
+          "content": "关闭生产环境的详细堆栈报错回显"
+        },
+        {
+          "id": "D",
+          "content": "仅依赖前端隐藏按钮控制权限"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "前端隐藏按钮无法防止直接调接口，必须服务端鉴权并结合参数化查询与脱敏报错。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_m2",
+      "type": "multiple",
+      "stem": "在「Linux 基础命令」应急响应中，常用的 Linux 进程与网络连接排查命令包括哪些？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "ps aux"
+        },
+        {
+          "id": "B",
+          "content": "ss -tulnp"
+        },
+        {
+          "id": "C",
+          "content": "lsof -i"
+        },
+        {
+          "id": "D",
+          "content": "mkdir -p"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "ps、ss、lsof 是排查可疑进程和端口监听的三件套，mkdir 用于创建目录。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_m3",
+      "type": "multiple",
+      "stem": "关于「Linux 基础命令」电子证据链合法性要求，下列哪些描述正确？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "提取过程需双人见证并全程录像或留痕"
+        },
+        {
+          "id": "B",
+          "content": "原始检材应使用硬件写保护只读镜像"
+        },
+        {
+          "id": "C",
+          "content": "移交与封存需记录完整哈希值"
+        },
+        {
+          "id": "D",
+          "content": "为节省时间可在原盘直接删除无关日志"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "严禁修改原始检材，任何改动都会导致证据链路失效。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_m4",
+      "type": "multiple",
+      "stem": "在「Linux 基础命令」Web 接口鉴权设计中，以下哪些做法符合安全规范？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "短期 Access Token 配合 HttpOnly Refresh Cookie"
+        },
+        {
+          "id": "B",
+          "content": "密码采用加盐慢哈希（如 scrypt / bcrypt）存储"
+        },
+        {
+          "id": "C",
+          "content": "对登录接口实施频率限制与异常告警"
+        },
+        {
+          "id": "D",
+          "content": "在 URL 查询参数中明文传递管理员密码"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "明文在 URL 传密码会被代理与访问日志泄露，其余三项均为标准安全实践。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_m5",
+      "type": "multiple",
+      "stem": "在「Linux 基础命令」日志审计中，以下哪些特征通常提示存在自动化扫描或异常行为？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "短时间内单一 IP 触发大量 404 / 403 响应"
+        },
+        {
+          "id": "B",
+          "content": "请求参数中频繁出现 UNION SELECT 或 ../ 片段"
+        },
+        {
+          "id": "C",
+          "content": "非工作时段出现高频爆破登录失败日志"
+        },
+        {
+          "id": "D",
+          "content": "静态图片资源的正常缓存命中"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "高频探测、攻击特征载荷和异常登录失败均为典型异常行为信号。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j1",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，只要前端做了表单校验，后端就可以不再校验输入参数。",
+      "options": [],
+      "answer": "F",
+      "analysis": "攻击者可直接绕过前端构造 HTTP 请求，后端必须独立完成参数校验。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j2",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，chmod 600 可将私钥文件权限设置为仅所有者可读写。",
+      "options": [],
+      "answer": "T",
+      "analysis": "600 表示所有者 rw-，同组与其他用户无任何权限，符合密钥文件安全要求。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j3",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，电子数据镜像制作完成后应立即比对源盘与镜像的哈希值是否一致。",
+      "options": [],
+      "answer": "T",
+      "analysis": "哈希一致性校验是证明镜像未被篡改的关键步骤。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j4",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，使用报错回显可以帮助攻击者更快识别数据库版本与表结构。",
+      "options": [],
+      "answer": "T",
+      "analysis": "报错注入正利用数据库详细错误信息窃取敏感结构。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j5",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，为了方便排错，生产环境数据库账号应默认赋予 root 全部权限。",
+      "options": [],
+      "answer": "F",
+      "analysis": "违背最小权限原则，极易在发生注入时引发提权与删库风险。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j6",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，grep -rn \"ERROR\" /var/log/ 可以递归检索日志目录中的错误行。",
+      "options": [],
+      "answer": "T",
+      "analysis": "-r 递归目录，-n 输出行号，是日志排查常用组合。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j7",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，MD5 碰撞风险已被证实，核心电子证据固定建议优先补充 SHA-256。",
+      "options": [],
+      "answer": "T",
+      "analysis": "SHA-256 具备更强抗碰撞性，已成为电子取证主流校验标准。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j8",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，盲注漏洞由于页面不直接回显数据库结果，因此不具备实际危害。",
+      "options": [],
+      "answer": "F",
+      "analysis": "攻击者可通过布尔差异或时间延迟逐字符还原全库数据，危害同样严重。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j9",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，HTTP 响应头设置 HttpOnly 可降低 Cookie 被 XSS 脚本直接窃取的风险。",
+      "options": [],
+      "answer": "T",
+      "analysis": "HttpOnly 禁止前端 document.cookie 读取该凭证。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_j10",
+      "type": "judge",
+      "stem": "在「Linux 基础命令」中，对异常登录与高频切屏行为进行留痕审计，有助于事后溯源取证。",
+      "options": [],
+      "answer": "T",
+      "analysis": "完整行为审计日志是风控与复盘取证的基础。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_e1",
+      "type": "essay",
+      "stem": "结合「网络安全 · Linux 基础命令」课程内容，简述发现疑似安全入侵或异常操作后的标准应急处置步骤。",
+      "options": [],
+      "answer": "标准答案要点：1）隔离与止损（断开受感染主机网络或封禁异常账号/IP，避免扩散）；2）现场证据保全（优先抓取内存、进程、网络连接与关键日志，使用写保护与 SHA-256 校验留存）；3）根因排查（分析入侵入口、提权路径与持久化后门）；4）系统加固与恢复（修补漏洞、轮换密钥、在干净环境恢复业务）；5）复盘报告与监测告警完善。",
+      "analysis": "评分要点（15分）：隔离止损 3 分、证据保全与哈希校验 4 分、根因溯源 3 分、漏洞修补与恢复 3 分、复盘归档 2 分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_linux_e2",
+      "type": "essay",
+      "stem": "请结合「Linux 基础命令」实际业务场景，分析“纵深防御”理念在代码开发、权限控制与运行监测三层面的落地做法。",
+      "options": [],
+      "answer": "标准答案要点：1）代码开发层：参数化查询防注入、输入白名单校验、输出编码防 XSS、密码加盐慢哈希；2）权限控制层：最小权限原则、服务端全链路鉴权、关键操作二次确认与双人复核；3）运行监测层：全量审计日志、异常行为自动监测（如高频异常请求/异常作答）与及时告警闭环。",
+      "analysis": "评分要点（15分）：三个层面各占 5 分，能结合警务考试/业务系统实例阐述可获满分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_linux"
+      ],
+      "chapterId": "ch_linux",
+      "courseId": "course_sec",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_s1",
+      "type": "single",
+      "stem": "在「电子数据取证流程」实战场景中，下列哪项是预防 SQL 注入攻击最根本的代码级措施？",
+      "options": [
+        {
+          "id": "A",
+          "content": "使用参数化查询（预编译语句 PreparedStatement）"
+        },
+        {
+          "id": "B",
+          "content": "仅在前端输入框限制特殊字符长度"
+        },
+        {
+          "id": "C",
+          "content": "把数据库错误信息直接打印到页面便于排查"
+        },
+        {
+          "id": "D",
+          "content": "将所有 SQL 关键字改为小写拼接"
+        }
+      ],
+      "answer": "A",
+      "analysis": "参数化查询将用户输入严格作为数据绑定而非可执行 SQL 语法，能从根源阻断 SQL 注入。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_s2",
+      "type": "single",
+      "stem": "在「电子数据取证流程」排查日志时，查看文件末尾 50 行并实时追踪新增内容的 Linux 命令是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "head -n 50 access.log"
+        },
+        {
+          "id": "B",
+          "content": "tail -n 50 -f access.log"
+        },
+        {
+          "id": "C",
+          "content": "cat -r 50 access.log"
+        },
+        {
+          "id": "D",
+          "content": "ls -la access.log"
+        }
+      ],
+      "answer": "B",
+      "analysis": "tail -n 50 -f 可先输出最后 50 行并持续监听文件追加内容，是应急排查高频命令。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_s3",
+      "type": "single",
+      "stem": "关于「电子数据取证流程」电子数据固定与校验，下列哪项哈希算法组合最符合取证规范？",
+      "options": [
+        {
+          "id": "A",
+          "content": "仅记录文件修改时间即可，无需计算哈希"
+        },
+        {
+          "id": "B",
+          "content": "使用 SHA-256 计算镜像与检材完整校验值并同步封存记录"
+        },
+        {
+          "id": "C",
+          "content": "直接把原始磁盘读写挂载后拷贝文件"
+        },
+        {
+          "id": "D",
+          "content": "压缩后再修改文件名保存"
+        }
+      ],
+      "answer": "B",
+      "analysis": "电子取证必须配合写保护设备提取镜像，并使用 SHA-256 等强哈希算法确保数据完整性。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_s4",
+      "type": "single",
+      "stem": "在「电子数据取证流程」中，使用最小权限原则配置服务账号的主要目的是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "提高数据库磁盘读写速度"
+        },
+        {
+          "id": "B",
+          "content": "即便应用被攻破也能限制攻击面与横向提权"
+        },
+        {
+          "id": "C",
+          "content": "减少服务器内存占用"
+        },
+        {
+          "id": "D",
+          "content": "避免配置防火墙策略"
+        }
+      ],
+      "answer": "B",
+      "analysis": "最小权限原则可显著降低漏洞被利用后的危害范围。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_s5",
+      "type": "single",
+      "stem": "在「电子数据取证流程」分析 HTTP 流量时，状态码 403 与 401 的核心区别是？",
+      "options": [
+        {
+          "id": "A",
+          "content": "401 表示未认证，403 表示已认证但无权限访问"
+        },
+        {
+          "id": "B",
+          "content": "401 表示服务器崩溃，403 表示页面不存在"
+        },
+        {
+          "id": "C",
+          "content": "两者含义完全相同"
+        },
+        {
+          "id": "D",
+          "content": "403 仅用于 POST 请求"
+        }
+      ],
+      "answer": "A",
+      "analysis": "401 Unauthorized 对应缺少或无效身份凭证，403 Forbidden 表示权限校验未通过。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_m1",
+      "type": "multiple",
+      "stem": "在「电子数据取证流程」安全加固中，以下哪些措施能有效降低注入与越权风险？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "统一使用预编译参数化 SQL"
+        },
+        {
+          "id": "B",
+          "content": "服务端对每个敏感接口做权限点校验"
+        },
+        {
+          "id": "C",
+          "content": "关闭生产环境的详细堆栈报错回显"
+        },
+        {
+          "id": "D",
+          "content": "仅依赖前端隐藏按钮控制权限"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "前端隐藏按钮无法防止直接调接口，必须服务端鉴权并结合参数化查询与脱敏报错。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_m2",
+      "type": "multiple",
+      "stem": "在「电子数据取证流程」应急响应中，常用的 Linux 进程与网络连接排查命令包括哪些？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "ps aux"
+        },
+        {
+          "id": "B",
+          "content": "ss -tulnp"
+        },
+        {
+          "id": "C",
+          "content": "lsof -i"
+        },
+        {
+          "id": "D",
+          "content": "mkdir -p"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "ps、ss、lsof 是排查可疑进程和端口监听的三件套，mkdir 用于创建目录。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_m3",
+      "type": "multiple",
+      "stem": "关于「电子数据取证流程」电子证据链合法性要求，下列哪些描述正确？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "提取过程需双人见证并全程录像或留痕"
+        },
+        {
+          "id": "B",
+          "content": "原始检材应使用硬件写保护只读镜像"
+        },
+        {
+          "id": "C",
+          "content": "移交与封存需记录完整哈希值"
+        },
+        {
+          "id": "D",
+          "content": "为节省时间可在原盘直接删除无关日志"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "严禁修改原始检材，任何改动都会导致证据链路失效。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_m4",
+      "type": "multiple",
+      "stem": "在「电子数据取证流程」Web 接口鉴权设计中，以下哪些做法符合安全规范？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "短期 Access Token 配合 HttpOnly Refresh Cookie"
+        },
+        {
+          "id": "B",
+          "content": "密码采用加盐慢哈希（如 scrypt / bcrypt）存储"
+        },
+        {
+          "id": "C",
+          "content": "对登录接口实施频率限制与异常告警"
+        },
+        {
+          "id": "D",
+          "content": "在 URL 查询参数中明文传递管理员密码"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "明文在 URL 传密码会被代理与访问日志泄露，其余三项均为标准安全实践。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_m5",
+      "type": "multiple",
+      "stem": "在「电子数据取证流程」日志审计中，以下哪些特征通常提示存在自动化扫描或异常行为？（多选）",
+      "options": [
+        {
+          "id": "A",
+          "content": "短时间内单一 IP 触发大量 404 / 403 响应"
+        },
+        {
+          "id": "B",
+          "content": "请求参数中频繁出现 UNION SELECT 或 ../ 片段"
+        },
+        {
+          "id": "C",
+          "content": "非工作时段出现高频爆破登录失败日志"
+        },
+        {
+          "id": "D",
+          "content": "静态图片资源的正常缓存命中"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "高频探测、攻击特征载荷和异常登录失败均为典型异常行为信号。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j1",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，只要前端做了表单校验，后端就可以不再校验输入参数。",
+      "options": [],
+      "answer": "F",
+      "analysis": "攻击者可直接绕过前端构造 HTTP 请求，后端必须独立完成参数校验。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j2",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，chmod 600 可将私钥文件权限设置为仅所有者可读写。",
+      "options": [],
+      "answer": "T",
+      "analysis": "600 表示所有者 rw-，同组与其他用户无任何权限，符合密钥文件安全要求。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j3",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，电子数据镜像制作完成后应立即比对源盘与镜像的哈希值是否一致。",
+      "options": [],
+      "answer": "T",
+      "analysis": "哈希一致性校验是证明镜像未被篡改的关键步骤。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j4",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，使用报错回显可以帮助攻击者更快识别数据库版本与表结构。",
+      "options": [],
+      "answer": "T",
+      "analysis": "报错注入正利用数据库详细错误信息窃取敏感结构。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j5",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，为了方便排错，生产环境数据库账号应默认赋予 root 全部权限。",
+      "options": [],
+      "answer": "F",
+      "analysis": "违背最小权限原则，极易在发生注入时引发提权与删库风险。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j6",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，grep -rn \"ERROR\" /var/log/ 可以递归检索日志目录中的错误行。",
+      "options": [],
+      "answer": "T",
+      "analysis": "-r 递归目录，-n 输出行号，是日志排查常用组合。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j7",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，MD5 碰撞风险已被证实，核心电子证据固定建议优先补充 SHA-256。",
+      "options": [],
+      "answer": "T",
+      "analysis": "SHA-256 具备更强抗碰撞性，已成为电子取证主流校验标准。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j8",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，盲注漏洞由于页面不直接回显数据库结果，因此不具备实际危害。",
+      "options": [],
+      "answer": "F",
+      "analysis": "攻击者可通过布尔差异或时间延迟逐字符还原全库数据，危害同样严重。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j9",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，HTTP 响应头设置 HttpOnly 可降低 Cookie 被 XSS 脚本直接窃取的风险。",
+      "options": [],
+      "answer": "T",
+      "analysis": "HttpOnly 禁止前端 document.cookie 读取该凭证。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_j10",
+      "type": "judge",
+      "stem": "在「电子数据取证流程」中，对异常登录与高频切屏行为进行留痕审计，有助于事后溯源取证。",
+      "options": [],
+      "answer": "T",
+      "analysis": "完整行为审计日志是风控与复盘取证的基础。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_e1",
+      "type": "essay",
+      "stem": "结合「电子取证 · 电子数据取证流程」课程内容，简述发现疑似安全入侵或异常操作后的标准应急处置步骤。",
+      "options": [],
+      "answer": "标准答案要点：1）隔离与止损（断开受感染主机网络或封禁异常账号/IP，避免扩散）；2）现场证据保全（优先抓取内存、进程、网络连接与关键日志，使用写保护与 SHA-256 校验留存）；3）根因排查（分析入侵入口、提权路径与持久化后门）；4）系统加固与恢复（修补漏洞、轮换密钥、在干净环境恢复业务）；5）复盘报告与监测告警完善。",
+      "analysis": "评分要点（15分）：隔离止损 3 分、证据保全与哈希校验 4 分、根因溯源 3 分、漏洞修补与恢复 3 分、复盘归档 2 分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "bank_ed_flow_e2",
+      "type": "essay",
+      "stem": "请结合「电子数据取证流程」实际业务场景，分析“纵深防御”理念在代码开发、权限控制与运行监测三层面的落地做法。",
+      "options": [],
+      "answer": "标准答案要点：1）代码开发层：参数化查询防注入、输入白名单校验、输出编码防 XSS、密码加盐慢哈希；2）权限控制层：最小权限原则、服务端全链路鉴权、关键操作二次确认与双人复核；3）运行监测层：全量审计日志、异常行为自动监测（如高频异常请求/异常作答）与及时告警闭环。",
+      "analysis": "评分要点（15分）：三个层面各占 5 分，能结合警务考试/业务系统实例阐述可获满分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_ed_flow"
+      ],
+      "chapterId": "ch_ed_flow",
+      "courseId": "course_forensics",
+      "status": "published",
+      "createdAt": "2026-12-13T23:19:11+08:00",
+      "updatedAt": "2026-12-13T23:19:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-S001",
+      "type": "single",
+      "stem": "学习“网络安全·服务”后，下面哪项例子或判断正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "网站打不开时一定与安全无关"
+        },
+        {
+          "id": "B",
+          "content": "网站安全只看页面是否好看"
+        },
+        {
+          "id": "C",
+          "content": "保护服务正常运行也是安全工作的一部分"
+        },
+        {
+          "id": "D",
+          "content": "学生没有钱所以不会遇到网络风险"
+        }
+      ],
+      "answer": "C",
+      "analysis": "先记住：网站不能正常提供服务也可能涉及安全问题。例子或提醒：保护服务正常运行也是安全工作的一部分。\n\n- A项：错误。应注意：保护服务正常运行也是安全工作的一部分。\n- B项：错误。应理解为：网站不能正常提供服务也可能涉及安全问题。\n- C项：正确。要记住：网站不能正常提供服务也可能涉及安全问题。\n- D项：错误。应理解为：普通同学也可能遇到账号和隐私风险。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-S002",
+      "type": "single",
+      "stem": "学习“网络安全·目标”后，下面哪项例子或判断正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "网络安全只指给电脑换壁纸"
+        },
+        {
+          "id": "B",
+          "content": "学会技术就可以随意干扰他人系统"
+        },
+        {
+          "id": "C",
+          "content": "技术学习应与守法意识一起进行"
+        },
+        {
+          "id": "D",
+          "content": "技术越熟练就越不需要遵守规则"
+        }
+      ],
+      "answer": "C",
+      "analysis": "先记住：学习安全知识是为了保护自己和他人。例子或提醒：技术学习应与守法意识一起进行。\n\n- A项：错误。应理解为：网络安全包含保护账号数据和网络服务。\n- B项：错误。应理解为：学习安全知识是为了保护自己和他人。\n- C项：正确。要记住：学习安全知识是为了保护自己和他人。\n- D项：错误。应注意：技术学习应与守法意识一起进行。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-S003",
+      "type": "single",
+      "stem": "关于“网络安全·含义”，哪项说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "网络安全只指给电脑换壁纸"
+        },
+        {
+          "id": "B",
+          "content": "只有专业人员才需要关注账号安全"
+        },
+        {
+          "id": "C",
+          "content": "只要数据没有丢失就一定安全"
+        },
+        {
+          "id": "D",
+          "content": "网络安全包含保护账号数据和网络服务"
+        }
+      ],
+      "answer": "D",
+      "analysis": "先记住：网络安全包含保护账号数据和网络服务。例子或提醒：保护自己的账号也是网络安全的一部分。\n\n- A项：错误。应理解为：网络安全包含保护账号数据和网络服务。\n- B项：错误。应注意：保护自己的账号也是网络安全的一部分。\n- C项：错误。应理解为：数据被他人擅自修改可能带来安全问题。\n- D项：正确。保护自己的账号也是网络安全的一部分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-S004",
+      "type": "single",
+      "stem": "关于“网络安全·目标”，哪项说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "学会技术就可以随意干扰他人系统"
+        },
+        {
+          "id": "B",
+          "content": "技术越熟练就越不需要遵守规则"
+        },
+        {
+          "id": "C",
+          "content": "网络安全只指给电脑换壁纸"
+        },
+        {
+          "id": "D",
+          "content": "学习安全知识是为了保护自己和他人"
+        }
+      ],
+      "answer": "D",
+      "analysis": "先记住：学习安全知识是为了保护自己和他人。例子或提醒：技术学习应与守法意识一起进行。\n\n- A项：错误。应理解为：学习安全知识是为了保护自己和他人。\n- B项：错误。应注意：技术学习应与守法意识一起进行。\n- C项：错误。应理解为：网络安全包含保护账号数据和网络服务。\n- D项：正确。技术学习应与守法意识一起进行。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-S005",
+      "type": "single",
+      "stem": "学习“网络安全·含义”后，下面哪项例子或判断正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "只有专业人员才需要关注账号安全"
+        },
+        {
+          "id": "B",
+          "content": "网络安全只指给电脑换壁纸"
+        },
+        {
+          "id": "C",
+          "content": "保护自己的账号也是网络安全的一部分"
+        },
+        {
+          "id": "D",
+          "content": "只要数据没有丢失就一定安全"
+        }
+      ],
+      "answer": "C",
+      "analysis": "先记住：网络安全包含保护账号数据和网络服务。例子或提醒：保护自己的账号也是网络安全的一部分。\n\n- A项：错误。应注意：保护自己的账号也是网络安全的一部分。\n- B项：错误。应理解为：网络安全包含保护账号数据和网络服务。\n- C项：正确。要记住：网络安全包含保护账号数据和网络服务。\n- D项：错误。应理解为：数据被他人擅自修改可能带来安全问题。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-M001",
+      "type": "multiple",
+      "stem": "下面哪些是“网络安全·目标”与“网络安全·含义”的正确认识？",
+      "options": [
+        {
+          "id": "A",
+          "content": "保护自己的账号也是网络安全的一部分"
+        },
+        {
+          "id": "B",
+          "content": "技术学习应与守法意识一起进行"
+        },
+        {
+          "id": "C",
+          "content": "学会技术就可以随意干扰他人系统"
+        },
+        {
+          "id": "D",
+          "content": "网络安全包含保护账号数据和网络服务"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "D"
+      ],
+      "analysis": "- A项：正确。要记住：网络安全包含保护账号数据和网络服务。\n- B项：正确。要记住：学习安全知识是为了保护自己和他人。\n- C项：错误。应理解为：学习安全知识是为了保护自己和他人。\n- D项：正确。保护自己的账号也是网络安全的一部分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-M002",
+      "type": "multiple",
+      "stem": "下面哪些是“网络安全·个人”与“网络安全·目标”的正确认识？",
+      "options": [
+        {
+          "id": "A",
+          "content": "学生没有钱所以不会遇到网络风险"
+        },
+        {
+          "id": "B",
+          "content": "技术学习应与守法意识一起进行"
+        },
+        {
+          "id": "C",
+          "content": "技术越熟练就越不需要遵守规则"
+        },
+        {
+          "id": "D",
+          "content": "普通同学也可能遇到账号和隐私风险"
+        }
+      ],
+      "answer": [
+        "B",
+        "D"
+      ],
+      "analysis": "- A项：错误。应理解为：普通同学也可能遇到账号和隐私风险。\n- B项：正确。要记住：学习安全知识是为了保护自己和他人。\n- C项：错误。应注意：技术学习应与守法意识一起进行。\n- D项：正确。使用网络时要保护自己的信息。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-M003",
+      "type": "multiple",
+      "stem": "关于“网络安全·服务”，哪些说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "保护服务正常运行也是安全工作的一部分"
+        },
+        {
+          "id": "B",
+          "content": "网站不能正常提供服务也可能涉及安全问题"
+        },
+        {
+          "id": "C",
+          "content": "网站安全只看页面是否好看"
+        },
+        {
+          "id": "D",
+          "content": "网站打不开时一定与安全无关"
+        }
+      ],
+      "answer": [
+        "A",
+        "B"
+      ],
+      "analysis": "- A项：正确。要记住：网站不能正常提供服务也可能涉及安全问题。\n- B项：正确。保护服务正常运行也是安全工作的一部分。\n- C项：错误。应理解为：网站不能正常提供服务也可能涉及安全问题。\n- D项：错误。应注意：保护服务正常运行也是安全工作的一部分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-M004",
+      "type": "multiple",
+      "stem": "关于“网络安全·个人”，哪些说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "学生没有钱所以不会遇到网络风险"
+        },
+        {
+          "id": "B",
+          "content": "普通同学也可能遇到账号和隐私风险"
+        },
+        {
+          "id": "C",
+          "content": "使用网络时要保护自己的信息"
+        },
+        {
+          "id": "D",
+          "content": "校园内使用网络就不存在任何风险"
+        }
+      ],
+      "answer": [
+        "B",
+        "C"
+      ],
+      "analysis": "- A项：错误。应理解为：普通同学也可能遇到账号和隐私风险。\n- B项：正确。使用网络时要保护自己的信息。\n- C项：正确。要记住：普通同学也可能遇到账号和隐私风险。\n- D项：错误。应注意：使用网络时要保护自己的信息。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-M005",
+      "type": "multiple",
+      "stem": "下面哪些是“网络安全·含义”与“网络安全·数据”的正确认识？",
+      "options": [
+        {
+          "id": "A",
+          "content": "网络安全只指给电脑换壁纸"
+        },
+        {
+          "id": "B",
+          "content": "成绩被未经允许改动也属于应关注的问题"
+        },
+        {
+          "id": "C",
+          "content": "数据被他人擅自修改可能带来安全问题"
+        },
+        {
+          "id": "D",
+          "content": "保护自己的账号也是网络安全的一部分"
+        }
+      ],
+      "answer": [
+        "B",
+        "C",
+        "D"
+      ],
+      "analysis": "- A项：错误。应理解为：网络安全包含保护账号数据和网络服务。\n- B项：正确。要记住：数据被他人擅自修改可能带来安全问题。\n- C项：正确。成绩被未经允许改动也属于应关注的问题。\n- D项：正确。要记住：网络安全包含保护账号数据和网络服务。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J001",
+      "type": "judge",
+      "stem": "学会技术就可以随意干扰他人系统。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：学习安全知识是为了保护自己和他人。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J002",
+      "type": "judge",
+      "stem": "网络安全包含保护账号数据和网络服务。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：保护自己的账号也是网络安全的一部分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J003",
+      "type": "judge",
+      "stem": "保护自己的账号也是网络安全的一部分。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：网络安全包含保护账号数据和网络服务。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J004",
+      "type": "judge",
+      "stem": "校园内使用网络就不存在任何风险。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：使用网络时要保护自己的信息。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J005",
+      "type": "judge",
+      "stem": "只有专业人员才需要关注账号安全。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：保护自己的账号也是网络安全的一部分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J006",
+      "type": "judge",
+      "stem": "技术越熟练就越不需要遵守规则。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：技术学习应与守法意识一起进行。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J007",
+      "type": "judge",
+      "stem": "成绩被未经允许改动也属于应关注的问题。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：数据被他人擅自修改可能带来安全问题。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J008",
+      "type": "judge",
+      "stem": "网站不能正常提供服务也可能涉及安全问题。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：保护服务正常运行也是安全工作的一部分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J009",
+      "type": "judge",
+      "stem": "学生没有钱所以不会遇到网络风险。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：普通同学也可能遇到账号和隐私风险。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J010",
+      "type": "judge",
+      "stem": "使用网络时要保护自己的信息。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：普通同学也可能遇到账号和隐私风险。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-E001",
+      "type": "essay",
+      "stem": "网络安全需要保护哪些内容？请结合自己的账号或成绩记录作简短说明。",
+      "options": [],
+      "answer": "网络安全包含保护账号数据和网络服务；保护自己的账号也是网络安全的一部分。还可以补充：数据被他人擅自修改可能带来安全问题；成绩被未经允许改动也属于应关注的问题。",
+      "analysis": "**评分要点（10分）：**\n\n- 基本含义：网络安全包含保护账号数据和网络服务：3分。\n- 例子或用途：保护自己的账号也是网络安全的一部分：2分。\n- 相关基础点：数据被他人擅自修改可能带来安全问题：3分。\n- 应用提醒：成绩被未经允许改动也属于应关注的问题：2分。\n\n不要求逐字背诵；同一条回答可以同时说明两个相关要点，按实际覆盖的含义给分。其他正确且紧扣题目的例子、理由或提醒，也可按相应评分点给分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-E002",
+      "type": "essay",
+      "stem": "关于“网络安全是什么”，同学说：“网站安全只看页面是否好看。”这句话对吗？请说明理由，再补充一个注意事项。",
+      "options": [],
+      "answer": "这句话错误。网站不能正常提供服务也可能涉及安全问题；保护服务正常运行也是安全工作的一部分。还应注意：使用网络时要保护自己的信息。",
+      "analysis": "**评分要点（10分）：**\n\n- 判断为错误：2分。\n- 说明理由：网站不能正常提供服务也可能涉及安全问题：3分。\n- 给出相关说明：保护服务正常运行也是安全工作的一部分：3分。\n- 补充提醒：使用网络时要保护自己的信息：2分。\n\n不要求逐字背诵；同一条回答可以同时说明两个相关要点，按实际覆盖的含义给分。其他正确且紧扣题目的例子、理由或提醒，也可按相应评分点给分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w01"
+      ],
+      "chapterId": "ch_plan_617b44d0_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-S001",
+      "type": "single",
+      "stem": "关于“网络·保护”，哪项说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "能通信就表示已获全部数据权限"
+        },
+        {
+          "id": "B",
+          "content": "连上同一个网络就可以任意读取他人资料"
+        },
+        {
+          "id": "C",
+          "content": "联网设备仍需要账号和访问控制"
+        },
+        {
+          "id": "D",
+          "content": "网络只能用来播放视频"
+        }
+      ],
+      "answer": "C",
+      "analysis": "先记住：联网设备仍需要账号和访问控制。例子或提醒：网络连通与业务权限是不同问题。\n\n- A项：错误。应注意：网络连通与业务权限是不同问题。\n- B项：错误。应理解为：联网设备仍需要账号和访问控制。\n- C项：正确。网络连通与业务权限是不同问题。\n- D项：错误。应理解为：计算机网络让设备之间交换信息。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-S002",
+      "type": "single",
+      "stem": "学习“网络·设备”后，下面哪项例子或判断正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "只有台式电脑才能接入网络"
+        },
+        {
+          "id": "B",
+          "content": "只要打开浏览器就一定已经联网"
+        },
+        {
+          "id": "C",
+          "content": "手机联网不属于网络通信"
+        },
+        {
+          "id": "D",
+          "content": "多种设备可以通过网络通信"
+        }
+      ],
+      "answer": "D",
+      "analysis": "先记住：手机和电脑都可以成为网络中的设备。例子或提醒：多种设备可以通过网络通信。\n\n- A项：错误。应理解为：手机和电脑都可以成为网络中的设备。\n- B项：错误。应理解为：设备访问远处网站通常需要网络连接。\n- C项：错误。应注意：多种设备可以通过网络通信。\n- D项：正确。要记住：手机和电脑都可以成为网络中的设备。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-S003",
+      "type": "single",
+      "stem": "关于“网络·连接”，哪项说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "只要打开浏览器就一定已经联网"
+        },
+        {
+          "id": "B",
+          "content": "安装浏览器会自动提供互联网连接"
+        },
+        {
+          "id": "C",
+          "content": "设备访问远处网站通常需要网络连接"
+        },
+        {
+          "id": "D",
+          "content": "网络只能传输声音不能传文字"
+        }
+      ],
+      "answer": "C",
+      "analysis": "先记住：设备访问远处网站通常需要网络连接。例子或提醒：浏览器存在不等于外部网络可用。\n\n- A项：错误。应理解为：设备访问远处网站通常需要网络连接。\n- B项：错误。应注意：浏览器存在不等于外部网络可用。\n- C项：正确。浏览器存在不等于外部网络可用。\n- D项：错误。应理解为：网页文字和图片可以通过网络传输。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-S004",
+      "type": "single",
+      "stem": "学习“网络·数据”后，下面哪项例子或判断正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "连上同一个网络就可以任意读取他人资料"
+        },
+        {
+          "id": "B",
+          "content": "网络传输的内容不只有网页"
+        },
+        {
+          "id": "C",
+          "content": "网络中的数据都必然公开可读"
+        },
+        {
+          "id": "D",
+          "content": "网络只能传输声音不能传文字"
+        }
+      ],
+      "answer": "B",
+      "analysis": "先记住：网页文字和图片可以通过网络传输。例子或提醒：网络传输的内容不只有网页。\n\n- A项：错误。应理解为：联网设备仍需要账号和访问控制。\n- B项：正确。要记住：网页文字和图片可以通过网络传输。\n- C项：错误。应注意：网络传输的内容不只有网页。\n- D项：错误。应理解为：网页文字和图片可以通过网络传输。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-S005",
+      "type": "single",
+      "stem": "学习“网络·连接”后，下面哪项例子或判断正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "只要打开浏览器就一定已经联网"
+        },
+        {
+          "id": "B",
+          "content": "浏览器存在不等于外部网络可用"
+        },
+        {
+          "id": "C",
+          "content": "网络只能传输声音不能传文字"
+        },
+        {
+          "id": "D",
+          "content": "安装浏览器会自动提供互联网连接"
+        }
+      ],
+      "answer": "B",
+      "analysis": "先记住：设备访问远处网站通常需要网络连接。例子或提醒：浏览器存在不等于外部网络可用。\n\n- A项：错误。应理解为：设备访问远处网站通常需要网络连接。\n- B项：正确。要记住：设备访问远处网站通常需要网络连接。\n- C项：错误。应理解为：网页文字和图片可以通过网络传输。\n- D项：错误。应注意：浏览器存在不等于外部网络可用。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-M001",
+      "type": "multiple",
+      "stem": "下面哪些是“网络·设备”与“网络·连接”的正确认识？",
+      "options": [
+        {
+          "id": "A",
+          "content": "手机和电脑都可以成为网络中的设备"
+        },
+        {
+          "id": "B",
+          "content": "浏览器存在不等于外部网络可用"
+        },
+        {
+          "id": "C",
+          "content": "只有台式电脑才能接入网络"
+        },
+        {
+          "id": "D",
+          "content": "安装浏览器会自动提供互联网连接"
+        }
+      ],
+      "answer": [
+        "A",
+        "B"
+      ],
+      "analysis": "- A项：正确。多种设备可以通过网络通信。\n- B项：正确。要记住：设备访问远处网站通常需要网络连接。\n- C项：错误。应理解为：手机和电脑都可以成为网络中的设备。\n- D项：错误。应注意：浏览器存在不等于外部网络可用。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-M002",
+      "type": "multiple",
+      "stem": "关于“网络·保护”，哪些说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "网络连通与业务权限是不同问题"
+        },
+        {
+          "id": "B",
+          "content": "能通信就表示已获全部数据权限"
+        },
+        {
+          "id": "C",
+          "content": "连上同一个网络就可以任意读取他人资料"
+        },
+        {
+          "id": "D",
+          "content": "联网设备仍需要账号和访问控制"
+        }
+      ],
+      "answer": [
+        "A",
+        "D"
+      ],
+      "analysis": "- A项：正确。要记住：联网设备仍需要账号和访问控制。\n- B项：错误。应注意：网络连通与业务权限是不同问题。\n- C项：错误。应理解为：联网设备仍需要账号和访问控制。\n- D项：正确。网络连通与业务权限是不同问题。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-M003",
+      "type": "multiple",
+      "stem": "下面哪些是“网络·数据”与“网络·保护”的正确认识？",
+      "options": [
+        {
+          "id": "A",
+          "content": "网络连通与业务权限是不同问题"
+        },
+        {
+          "id": "B",
+          "content": "网页文字和图片可以通过网络传输"
+        },
+        {
+          "id": "C",
+          "content": "网络只能传输声音不能传文字"
+        },
+        {
+          "id": "D",
+          "content": "能通信就表示已获全部数据权限"
+        }
+      ],
+      "answer": [
+        "A",
+        "B"
+      ],
+      "analysis": "- A项：正确。要记住：联网设备仍需要账号和访问控制。\n- B项：正确。网络传输的内容不只有网页。\n- C项：错误。应理解为：网页文字和图片可以通过网络传输。\n- D项：错误。应注意：网络连通与业务权限是不同问题。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-M004",
+      "type": "multiple",
+      "stem": "下面哪些是“网络·保护”与“网络·用途”的正确认识？",
+      "options": [
+        {
+          "id": "A",
+          "content": "浏览网页是一种常见网络活动"
+        },
+        {
+          "id": "B",
+          "content": "网络连通与业务权限是不同问题"
+        },
+        {
+          "id": "C",
+          "content": "计算机网络让设备之间交换信息"
+        },
+        {
+          "id": "D",
+          "content": "连上同一个网络就可以任意读取他人资料"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "analysis": "- A项：正确。要记住：计算机网络让设备之间交换信息。\n- B项：正确。要记住：联网设备仍需要账号和访问控制。\n- C项：正确。浏览网页是一种常见网络活动。\n- D项：错误。应理解为：联网设备仍需要账号和访问控制。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-M005",
+      "type": "multiple",
+      "stem": "关于“网络·设备”，哪些说法正确？",
+      "options": [
+        {
+          "id": "A",
+          "content": "手机联网不属于网络通信"
+        },
+        {
+          "id": "B",
+          "content": "手机和电脑都可以成为网络中的设备"
+        },
+        {
+          "id": "C",
+          "content": "只有台式电脑才能接入网络"
+        },
+        {
+          "id": "D",
+          "content": "多种设备可以通过网络通信"
+        }
+      ],
+      "answer": [
+        "B",
+        "D"
+      ],
+      "analysis": "- A项：错误。应注意：多种设备可以通过网络通信。\n- B项：正确。多种设备可以通过网络通信。\n- C项：错误。应理解为：手机和电脑都可以成为网络中的设备。\n- D项：正确。要记住：手机和电脑都可以成为网络中的设备。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J001",
+      "type": "judge",
+      "stem": "安装浏览器会自动提供互联网连接。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：浏览器存在不等于外部网络可用。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J002",
+      "type": "judge",
+      "stem": "网络中的数据都必然公开可读。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：网络传输的内容不只有网页。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J003",
+      "type": "judge",
+      "stem": "多种设备可以通过网络通信。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：手机和电脑都可以成为网络中的设备。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J004",
+      "type": "judge",
+      "stem": "网页文字和图片可以通过网络传输。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：网络传输的内容不只有网页。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J005",
+      "type": "judge",
+      "stem": "连上同一个网络就可以任意读取他人资料。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：联网设备仍需要账号和访问控制。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J006",
+      "type": "judge",
+      "stem": "手机和电脑都可以成为网络中的设备。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：多种设备可以通过网络通信。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J007",
+      "type": "judge",
+      "stem": "能通信就表示已获全部数据权限。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：网络连通与业务权限是不同问题。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J008",
+      "type": "judge",
+      "stem": "网络只能传输声音不能传文字。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：网页文字和图片可以通过网络传输。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J009",
+      "type": "judge",
+      "stem": "计算机连网后只能执行一个程序。",
+      "options": [],
+      "answer": "F",
+      "analysis": "应改为：浏览网页是一种常见网络活动。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-J010",
+      "type": "judge",
+      "stem": "浏览网页是一种常见网络活动。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：计算机网络让设备之间交换信息。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-E001",
+      "type": "essay",
+      "stem": "计算机网络有什么作用？手机和电脑是否都可以成为网络设备？",
+      "options": [],
+      "answer": "计算机网络让设备之间交换信息；浏览网页是一种常见网络活动。还可以补充：手机和电脑都可以成为网络中的设备；多种设备可以通过网络通信。",
+      "analysis": "**评分要点（10分）：**\n\n- 基本含义：计算机网络让设备之间交换信息：3分。\n- 例子或用途：浏览网页是一种常见网络活动：2分。\n- 相关基础点：手机和电脑都可以成为网络中的设备：3分。\n- 应用提醒：多种设备可以通过网络通信：2分。\n\n不要求逐字背诵；同一条回答可以同时说明两个相关要点，按实际覆盖的含义给分。其他正确且紧扣题目的例子、理由或提醒，也可按相应评分点给分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W02-E002",
+      "type": "essay",
+      "stem": "关于“网络与设备”，同学说：“只要打开浏览器就一定已经联网。”这句话对吗？请说明理由，再补充一个注意事项。",
+      "options": [],
+      "answer": "这句话错误。设备访问远处网站通常需要网络连接；浏览器存在不等于外部网络可用。还应注意：网络传输的内容不只有网页。",
+      "analysis": "**评分要点（10分）：**\n\n- 判断为错误：2分。\n- 说明理由：设备访问远处网站通常需要网络连接：3分。\n- 给出相关说明：浏览器存在不等于外部网络可用：3分。\n- 补充提醒：网络传输的内容不只有网页：2分。\n\n不要求逐字背诵；同一条回答可以同时说明两个相关要点，按实际覆盖的含义给分。其他正确且紧扣题目的例子、理由或提醒，也可按相应评分点给分。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_617b44d0_w02"
+      ],
+      "chapterId": "ch_plan_617b44d0_w02",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "W01-J013",
+      "type": "judge",
+      "stem": "技术学习应与守法意识一起进行。",
+      "options": [],
+      "answer": "T",
+      "analysis": "可以这样理解：学习安全知识是为了保护自己和他人。",
+      "difficulty": "medium",
+      "kp": [
+        "ch_plan_3ffedf5f_w01"
+      ],
+      "chapterId": "ch_plan_3ffedf5f_w01",
+      "courseId": "course_websec",
+      "status": "published",
+      "createdAt": "2026-12-14T13:31:34+08:00",
+      "updatedAt": "2026-12-14T13:31:34+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
     }
   ],
   "papers": [
     {
-      "id": "p_dp_admission",
-      "title": "数据警务项目准入卷（A 卷）",
-      "courseId": "c_dp",
-      "paperDesc": "面向「智慧警务数据研判工坊」的项目准入考核，四个知识点组全部达标方可获得准入资格。",
+      "id": "paper_ex_real_f13b90bf",
+      "title": "第01周 Web安全周考（法律与授权边界）",
+      "courseId": "course_websec",
       "totalScore": 100,
-      "passRate": 0.7,
-      "duration": 60,
-      "status": "published",
-      "groups": [
-        {
-          "id": "g1",
-          "name": "案件数据清洗",
-          "chapterId": "ch_dp_2",
-          "weight": 30,
-          "threshold": 0.6
-        },
-        {
-          "id": "g2",
-          "name": "时空分析",
-          "chapterId": "ch_dp_3",
-          "weight": 30,
-          "threshold": 0.6
-        },
-        {
-          "id": "g3",
-          "name": "热点研判",
-          "chapterId": "ch_dp_4",
-          "weight": 20,
-          "threshold": 0.6
-        },
-        {
-          "id": "g4",
-          "name": "数据规范",
-          "chapterId": "ch_dp_1",
-          "weight": 20,
-          "threshold": 0.6
-        }
-      ],
+      "passRate": 0.6,
+      "passLine": 60,
       "items": [
         {
-          "qid": "q_004",
-          "score": 8,
-          "group": "g1"
+          "qid": "W01-S001",
+          "score": 4,
+          "groupId": "g_ex_real_f13b90bf"
         },
         {
-          "qid": "q_005",
-          "score": 8,
-          "group": "g1"
+          "qid": "W01-S002",
+          "score": 4,
+          "groupId": "g_ex_real_f13b90bf"
         },
         {
-          "qid": "q_006",
-          "score": 7,
-          "group": "g1"
+          "qid": "W01-S003",
+          "score": 4,
+          "groupId": "g_ex_real_f13b90bf"
         },
         {
-          "qid": "q_007",
-          "score": 7,
-          "group": "g1"
+          "qid": "W01-S004",
+          "score": 4,
+          "groupId": "g_ex_real_f13b90bf"
         },
         {
-          "qid": "q_008",
-          "score": 8,
-          "group": "g2"
+          "qid": "W01-S005",
+          "score": 4,
+          "groupId": "g_ex_real_f13b90bf"
         },
         {
-          "qid": "q_009",
-          "score": 8,
-          "group": "g2"
-        },
-        {
-          "qid": "q_010",
-          "score": 7,
-          "group": "g2"
-        },
-        {
-          "qid": "q_011",
-          "score": 7,
-          "group": "g2"
-        },
-        {
-          "qid": "q_012",
-          "score": 7,
-          "group": "g3"
-        },
-        {
-          "qid": "q_013",
-          "score": 7,
-          "group": "g3"
-        },
-        {
-          "qid": "q_014",
+          "qid": "W01-M001",
           "score": 6,
-          "group": "g3"
+          "groupId": "g_ex_real_f13b90bf"
         },
         {
-          "qid": "q_001",
-          "score": 7,
-          "group": "g4"
-        },
-        {
-          "qid": "q_002",
-          "score": 7,
-          "group": "g4"
-        },
-        {
-          "qid": "q_003",
+          "qid": "W01-M002",
           "score": 6,
-          "group": "g4"
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-M003",
+          "score": 6,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-M004",
+          "score": 6,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-M005",
+          "score": 6,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J001",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J002",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J003",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J004",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J005",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J006",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J007",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J008",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J009",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-J010",
+          "score": 2,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-E001",
+          "score": 15,
+          "groupId": "g_ex_real_f13b90bf"
+        },
+        {
+          "qid": "W01-E002",
+          "score": 15,
+          "groupId": "g_ex_real_f13b90bf"
         }
       ],
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
-      "createdBy": "system",
-      "updatedBy": "system"
-    },
-    {
-      "id": "p_py_skill",
-      "title": "Python 数据分析专项技能卷",
-      "courseId": "c_py",
-      "paperDesc": "检验 Python 语法、容器与数据处理三项专项能力，可发放专项技能资格。",
-      "totalScore": 100,
-      "passRate": 0.7,
-      "duration": 45,
-      "status": "published",
       "groups": [
         {
-          "id": "g1",
-          "name": "语法与容器",
-          "chapterId": "ch_py_1",
-          "weight": 50,
-          "threshold": 0.6
-        },
-        {
-          "id": "g2",
-          "name": "数据处理",
-          "chapterId": "ch_py_5",
-          "weight": 50,
+          "id": "g_ex_real_f13b90bf",
+          "name": "法律与授权边界",
+          "weight": 1,
           "threshold": 0.6
         }
       ],
-      "items": [
-        {
-          "qid": "q_015",
-          "score": 10,
-          "group": "g1"
-        },
-        {
-          "qid": "q_016",
-          "score": 10,
-          "group": "g1"
-        },
-        {
-          "qid": "q_017",
-          "score": 10,
-          "group": "g1"
-        },
-        {
-          "qid": "q_018",
-          "score": 10,
-          "group": "g1"
-        },
-        {
-          "qid": "q_019",
-          "score": 10,
-          "group": "g2"
-        },
-        {
-          "qid": "q_020",
-          "score": 10,
-          "group": "g2"
-        },
-        {
-          "qid": "q_021",
-          "score": 10,
-          "group": "g2"
-        },
-        {
-          "qid": "q_022",
-          "score": 10,
-          "group": "g2"
-        },
-        {
-          "qid": "q_023",
-          "score": 10,
-          "group": "g2"
-        },
-        {
-          "qid": "q_024",
-          "score": 10,
-          "group": "g2"
-        }
-      ],
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
+      "createdAt": "2026-12-10T16:41:02.851Z",
+      "updatedAt": "2026-12-10T16:41:02.851Z",
       "createdBy": "system",
       "updatedBy": "system"
     },
     {
-      "id": "p_py_ch1",
-      "title": "第一章随堂测 · 变量与类型",
-      "courseId": "c_py",
-      "paperDesc": "章节学习完成后解锁，用于检验单章掌握情况，不发放准入资格。",
-      "totalScore": 100,
-      "passRate": 0.6,
-      "duration": 15,
-      "status": "published",
-      "groups": [
-        {
-          "id": "g1",
-          "name": "基础语法",
-          "chapterId": "ch_py_1",
-          "weight": 100,
-          "threshold": 0.6
-        }
-      ],
-      "items": [
-        {
-          "qid": "q_015",
-          "score": 25,
-          "group": "g1"
-        },
-        {
-          "qid": "q_016",
-          "score": 25,
-          "group": "g1"
-        },
-        {
-          "qid": "q_017",
-          "score": 25,
-          "group": "g1"
-        },
-        {
-          "qid": "q_018",
-          "score": 25,
-          "group": "g1"
-        }
-      ],
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
-      "createdBy": "system",
-      "updatedBy": "system"
-    },
-    {
-      "id": "p_ns_ch1",
-      "title": "第一章随堂测 · 密码学基础",
-      "courseId": "c_ns",
-      "paperDesc": "章节学习完成后解锁，检验对称与非对称加密的基本概念。",
+      "id": "paper_ex_real_086b0a4e",
+      "title": "第02周 Web安全周考（网络通信基础）",
+      "courseId": "course_websec",
       "totalScore": 100,
       "passRate": 0.6,
-      "duration": 15,
-      "status": "published",
+      "passLine": 60,
+      "items": [
+        {
+          "qid": "W02-S001",
+          "score": 4,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-S002",
+          "score": 4,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-S003",
+          "score": 4,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-S004",
+          "score": 4,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-S005",
+          "score": 4,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-M001",
+          "score": 6,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-M002",
+          "score": 6,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-M003",
+          "score": 6,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-M004",
+          "score": 6,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-M005",
+          "score": 6,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J001",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J002",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J003",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J004",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J005",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J006",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J007",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J008",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J009",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-J010",
+          "score": 2,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-E001",
+          "score": 15,
+          "groupId": "g_ex_real_086b0a4e"
+        },
+        {
+          "qid": "W02-E002",
+          "score": 15,
+          "groupId": "g_ex_real_086b0a4e"
+        }
+      ],
       "groups": [
         {
-          "id": "g1",
-          "name": "密码学基础",
-          "chapterId": "ch_ns_1",
-          "weight": 100,
+          "id": "g_ex_real_086b0a4e",
+          "name": "网络通信基础",
+          "weight": 1,
           "threshold": 0.6
         }
       ],
-      "items": [
-        {
-          "qid": "q_025",
-          "score": 25,
-          "group": "g1"
-        },
-        {
-          "qid": "q_029",
-          "score": 25,
-          "group": "g1"
-        },
-        {
-          "qid": "q_030",
-          "score": 25,
-          "group": "g1"
-        },
-        {
-          "qid": "q_031",
-          "score": 25,
-          "group": "g1"
-        }
-      ],
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
+      "createdAt": "2026-12-13T04:41:02.851Z",
+      "updatedAt": "2026-12-13T04:41:02.851Z",
       "createdBy": "system",
       "updatedBy": "system"
     },
     {
-      "id": "p_ns_skill",
-      "title": "Web 安全专项技能卷",
-      "courseId": "c_ns",
-      "paperDesc": "面向网络安全方向的专项能力考核，覆盖注入、XSS 与越权三类高频缺陷。",
+      "id": "paper_ex_v2_42f02263",
+      "title": "第01周 · 法律与授权边界题库 · 周五 20 分钟周考",
+      "courseId": "course_websec",
       "totalScore": 100,
-      "passRate": 0.7,
-      "duration": 40,
-      "status": "published",
-      "groups": [
-        {
-          "id": "g1",
-          "name": "注入与 XSS",
-          "chapterId": "ch_ns_2",
-          "weight": 70,
-          "threshold": 0.6
-        },
-        {
-          "id": "g2",
-          "name": "鉴权与越权",
-          "chapterId": "ch_ns_2",
-          "weight": 30,
-          "threshold": 0.6
-        }
-      ],
+      "passRate": 0.6,
+      "passLine": 60,
       "items": [
         {
-          "qid": "q_026",
-          "score": 45,
-          "group": "g1"
+          "qid": "W01-S001",
+          "score": 4,
+          "groupId": "g_ex_v2_42f02263"
         },
         {
-          "qid": "q_027",
-          "score": 25,
-          "group": "g1"
+          "qid": "W01-S002",
+          "score": 4,
+          "groupId": "g_ex_v2_42f02263"
         },
         {
-          "qid": "q_028",
-          "score": 30,
-          "group": "g2"
+          "qid": "W01-S003",
+          "score": 4,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-S004",
+          "score": 4,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-S005",
+          "score": 4,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-M001",
+          "score": 6,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-M002",
+          "score": 6,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-M003",
+          "score": 6,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-M004",
+          "score": 6,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-M005",
+          "score": 6,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J001",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J005",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J006",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J013",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J002",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J003",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J004",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J007",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J008",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-J009",
+          "score": 2,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-E001",
+          "score": 15,
+          "groupId": "g_ex_v2_42f02263"
+        },
+        {
+          "qid": "W01-E002",
+          "score": 15,
+          "groupId": "g_ex_v2_42f02263"
         }
       ],
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
+      "groups": [
+        {
+          "id": "g_ex_v2_42f02263",
+          "name": "法律与授权边界",
+          "weight": 1,
+          "threshold": 0.6
+        }
+      ],
+      "createdAt": "2026-12-14T05:13:58.556Z",
+      "updatedAt": "2026-12-14T05:13:58.556Z",
       "createdBy": "system",
       "updatedBy": "system"
-    },
-    {
-      "id": "p_mw1hsuyfdadb",
-      "title": "数据警务技术阶段考试（在线）",
-      "courseId": "c_dp",
-      "paperDesc": "由文档库《数据警务技术阶段试卷（100 分）》发布，7 题 / 100 分。",
-      "totalScore": 100,
-      "passRate": 0.6,
-      "duration": 60,
-      "status": "published",
-      "groups": [
-        {
-          "id": "g1",
-          "name": "综合",
-          "chapterId": "",
-          "weight": 100,
-          "threshold": 0.5
-        }
-      ],
-      "items": [
-        {
-          "qid": "q_mw1fztsxd128",
-          "score": 14.3,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1fztsx5f53",
-          "score": 14.3,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1fztsx3fd7",
-          "score": 14.3,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1fztsx5b72",
-          "score": 14.3,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1fztsx777b",
-          "score": 14.3,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1fztsx0fa4",
-          "score": 14.3,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1fztsx0cf6",
-          "score": 14.2,
-          "group": "g1"
-        }
-      ],
-      "createdAt": "2026-11-04T10:23:30+08:00",
-      "updatedAt": "2026-11-04T10:23:30+08:00",
-      "createdBy": "u_tch",
-      "updatedBy": "u_tch"
-    },
-    {
-      "id": "p_mw1ic1rg58a1",
-      "title": "综合试卷 2026/11/4",
-      "courseId": "c_py",
-      "paperDesc": "由文档库《综合试卷 2026/11/4》发布，10 题 / 50 分。",
-      "totalScore": 50,
-      "passRate": 0.6,
-      "duration": 90,
-      "status": "published",
-      "groups": [
-        {
-          "id": "g1",
-          "name": "综合",
-          "chapterId": "",
-          "weight": 100,
-          "threshold": 0.5
-        }
-      ],
-      "items": [
-        {
-          "qid": "q_mw1g24ry0c03",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24rye009",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ry73e9",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ry1772",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ry18ca",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ry0f63",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ryf107",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ryecaa",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ry8c79",
-          "score": 5,
-          "group": "g1"
-        },
-        {
-          "qid": "q_mw1g24ryd51c",
-          "score": 5,
-          "group": "g1"
-        }
-      ],
-      "createdAt": "2026-11-04T10:38:26+08:00",
-      "updatedAt": "2026-11-04T10:38:26+08:00",
-      "createdBy": "u_tch",
-      "updatedBy": "u_tch"
     }
   ],
   "exams": [
     {
-      "id": "e_dp_admission",
-      "title": "智慧警务数据研判工坊 · 项目准入卷",
-      "type": "admission_exam",
-      "paperId": "p_dp_admission",
-      "courseId": "c_dp",
-      "chapterIds": [
-        "ch_dp_2",
-        "ch_dp_3",
-        "ch_dp_4"
-      ],
-      "duration": 60,
-      "startAt": "2026-10-20T09:00:00+08:00",
-      "endAt": "2027-01-10T23:59:59+08:00",
-      "requireChapter": "ch_dp_2",
-      "abilityScope": [
-        "数据清洗",
-        "时空分析",
-        "热点研判"
-      ],
-      "allowBacktrack": true,
-      "shuffleQuestion": false,
-      "shuffleOption": true,
-      "cheatLevel": "medium",
-      "answerPolicy": "after_grading",
-      "status": "published",
-      "remark": "工坊立项前须取得本卷准入资格，资格有效期 12 个月。",
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
-      "createdBy": "system",
-      "updatedBy": "system",
-      "reviewStatus": "approved",
-      "source": "seed"
-    },
-    {
-      "id": "e_py_skill",
-      "title": "Python 数据分析专项技能卷",
+      "id": "ex_v2_42f02263",
+      "title": "第01周 · 法律与授权边界题库 · 周五 20 分钟周考",
+      "paperId": "paper_ex_v2_42f02263",
+      "courseId": "course_websec",
+      "courseName": "Web 安全",
       "type": "skill_exam",
-      "paperId": "p_py_skill",
-      "courseId": "c_py",
-      "chapterIds": [],
-      "duration": 45,
-      "startAt": "2026-10-01T09:00:00+08:00",
-      "endAt": "2027-01-10T23:59:59+08:00",
-      "requireChapter": null,
-      "abilityScope": [
-        "Python 语法",
-        "数据处理"
-      ],
-      "allowBacktrack": true,
-      "shuffleQuestion": true,
-      "shuffleOption": true,
-      "cheatLevel": "medium",
+      "duration": 20,
+      "totalScore": 100,
+      "passLine": 60,
+      "questionCount": 22,
+      "status": "published",
+      "startAt": "2026-12-14T05:13:58.556Z",
+      "endAt": "2026-12-16T05:13:58.556Z",
+      "rules": {
+        "cheatLevel": "standard",
+        "allowBacktrack": true,
+        "shuffleQuestion": false,
+        "shuffleOption": true
+      },
       "answerPolicy": "after_grading",
-      "status": "published",
-      "remark": "自主报考，不限次数，取历次最高分。",
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
+      "publishedAt": "2026-12-14T05:13:58.556Z",
+      "createdAt": "2026-12-14T13:31:34+08:00",
+      "updatedAt": "2026-12-14T13:31:34+08:00",
       "createdBy": "system",
       "updatedBy": "system",
       "reviewStatus": "approved",
       "source": "seed"
     },
     {
-      "id": "e_py_ch1",
-      "title": "Python 第一章随堂测",
-      "type": "chapter_quiz",
-      "paperId": "p_py_ch1",
-      "courseId": "c_py",
-      "chapterIds": [
-        "ch_py_1"
-      ],
-      "duration": 15,
-      "startAt": "2026-09-20T00:00:00+08:00",
-      "endAt": "2027-01-10T23:59:59+08:00",
-      "requireChapter": "ch_py_1",
-      "abilityScope": [],
-      "allowBacktrack": false,
-      "shuffleQuestion": true,
-      "shuffleOption": true,
-      "cheatLevel": "low",
-      "answerPolicy": "after_submit",
-      "status": "published",
-      "remark": "章节学习完成后解锁，成绩计入能力画像，不发放准入资格。",
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
-      "createdBy": "system",
-      "updatedBy": "system",
-      "reviewStatus": "approved",
-      "source": "seed"
-    },
-    {
-      "id": "e_ns_ch1",
-      "title": "网络安全第一章随堂测",
-      "type": "chapter_quiz",
-      "paperId": "p_ns_ch1",
-      "courseId": "c_ns",
-      "chapterIds": [
-        "ch_ns_1"
-      ],
-      "duration": 15,
-      "startAt": "2026-09-25T00:00:00+08:00",
-      "endAt": "2027-01-10T23:59:59+08:00",
-      "requireChapter": "ch_ns_1",
-      "abilityScope": [],
-      "allowBacktrack": false,
-      "shuffleQuestion": false,
-      "shuffleOption": true,
-      "cheatLevel": "low",
-      "answerPolicy": "after_submit",
-      "status": "published",
-      "remark": "尚未完成章节学习时保持锁定状态。",
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
-      "createdBy": "system",
-      "updatedBy": "system",
-      "reviewStatus": "approved",
-      "source": "seed"
-    },
-    {
-      "id": "e_ns_skill",
-      "title": "Web 安全专项技能卷",
+      "id": "ex_real_086b0a4e",
+      "title": "第02周 Web安全周考（网络通信基础）",
+      "paperId": "paper_ex_real_086b0a4e",
+      "courseId": "course_websec",
+      "courseName": "Web 安全",
       "type": "skill_exam",
-      "paperId": "p_ns_skill",
-      "courseId": "c_ns",
-      "chapterIds": [],
-      "duration": 40,
-      "startAt": "2026-10-15T09:00:00+08:00",
-      "endAt": "2027-01-10T23:59:59+08:00",
-      "requireChapter": null,
-      "abilityScope": [
-        "Web 安全"
-      ],
-      "allowBacktrack": true,
-      "shuffleQuestion": false,
-      "shuffleOption": true,
-      "cheatLevel": "medium",
-      "answerPolicy": "after_grading",
+      "duration": 20,
+      "totalScore": 100,
+      "passLine": 60,
+      "questionCount": 22,
       "status": "published",
-      "remark": "专项能力量化，可用于能力画像。",
-      "createdAt": "2026-11-04T07:35:33+08:00",
-      "updatedAt": "2026-11-04T07:35:33+08:00",
+      "startAt": "2026-12-13T04:41:02.851Z",
+      "endAt": "2026-12-15T04:41:02.851Z",
+      "rules": {
+        "cheatLevel": "standard",
+        "allowBacktrack": true,
+        "shuffleQuestion": false,
+        "shuffleOption": true
+      },
+      "answerPolicy": "after_grading",
+      "publishedAt": "2026-12-13T04:41:02.851Z",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
       "createdBy": "system",
       "updatedBy": "system",
       "reviewStatus": "approved",
       "source": "seed"
     },
     {
-      "id": "e_mw1hsuyf0992",
-      "title": "数据警务技术阶段考试（在线）",
+      "id": "ex_real_f13b90bf",
+      "title": "第01周 Web安全周考（法律与授权边界）",
+      "paperId": "paper_ex_real_f13b90bf",
+      "courseId": "course_websec",
+      "courseName": "Web 安全",
       "type": "skill_exam",
-      "paperId": "p_mw1hsuyfdadb",
-      "courseId": "c_dp",
-      "chapterIds": [],
-      "duration": 60,
-      "startAt": "2026-11-04T09:23:30+08:00",
-      "endAt": "2027-01-03T10:23:30+08:00",
-      "allowBacktrack": true,
-      "shuffleQuestion": false,
-      "shuffleOption": true,
-      "cheatLevel": "medium",
-      "answerPolicy": "after_grading",
+      "duration": 20,
+      "totalScore": 100,
+      "passLine": 60,
+      "questionCount": 22,
       "status": "published",
-      "remark": "覆盖数据清洗、时空分析两个章节，闭卷作答。",
-      "documentId": "doc_mw1gsegx74d1",
-      "source": "doclib",
+      "startAt": "2026-12-10T16:41:02.851Z",
+      "endAt": "2026-12-13T14:41:02.851Z",
+      "rules": {
+        "cheatLevel": "standard",
+        "allowBacktrack": true,
+        "shuffleQuestion": false,
+        "shuffleOption": true
+      },
+      "answerPolicy": "immediate",
+      "publishedAt": "2026-12-10T16:41:02.851Z",
+      "createdAt": "2026-12-14T12:45:58+08:00",
+      "updatedAt": "2026-12-14T12:45:58+08:00",
+      "createdBy": "system",
+      "updatedBy": "system",
       "reviewStatus": "approved",
-      "publishedAt": "2026-11-04T10:23:30+08:00",
-      "publishedBy": "u_tch",
-      "publishedByName": "陈立群",
-      "createdAt": "2026-11-04T10:23:30+08:00",
-      "updatedAt": "2026-11-04T10:23:45+08:00",
-      "createdBy": "u_tch",
-      "updatedBy": "u_tch"
-    },
-    {
-      "id": "e_mw1ic1rgae9c",
-      "title": "综合试卷 2026/11/4",
-      "type": "skill_exam",
-      "paperId": "p_mw1ic1rg58a1",
-      "courseId": "c_py",
-      "chapterIds": [],
-      "duration": 90,
-      "startAt": "2026-11-04T10:38:16+08:00",
-      "endAt": "2027-02-02T23:59:59+08:00",
-      "allowBacktrack": true,
-      "shuffleQuestion": false,
-      "shuffleOption": true,
-      "cheatLevel": "medium",
-      "answerPolicy": "after_grading",
-      "status": "published",
-      "remark": "发布于 2026-11-04 10:38",
-      "documentId": "doc_mw1h8nr07c0c",
-      "source": "doclib",
-      "reviewStatus": "approved",
-      "publishedAt": "2026-11-04T10:38:26+08:00",
-      "publishedBy": "u_tch",
-      "publishedByName": "陈立群",
-      "createdAt": "2026-11-04T10:38:26+08:00",
-      "updatedAt": "2026-11-04T10:38:26+08:00",
-      "createdBy": "u_tch",
-      "updatedBy": "u_tch"
+      "source": "seed"
     }
   ],
   "users": [
@@ -4508,7 +7370,12 @@
       ],
       "roles": [
         "student"
-      ]
+      ],
+      "email": "2023011@jy.edu.cn",
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "lastLoginAt": "2026-12-14T23:30:47+08:00",
+      "lastLoginIp": "127.0.0.1"
     },
     {
       "id": "u_stu2",
@@ -4545,7 +7412,8 @@
       ],
       "masteredWrong": [
         "q_017"
-      ]
+      ],
+      "email": "2023012@jy.edu.cn"
     },
     {
       "id": "u_stu3",
@@ -4577,7 +7445,8 @@
       ],
       "roles": [
         "student"
-      ]
+      ],
+      "email": "2023013@jy.edu.cn"
     },
     {
       "id": "u_tch",
@@ -4599,23 +7468,19 @@
         "course:read",
         "chapter:read",
         "exam:read",
-        "exam:submit",
         "record:read",
-        "wrongbook:manage",
-        "admission:read",
-        "exam:grade",
-        "question:read",
-        "question:create",
-        "question:review",
         "exam:manage",
         "stats:read",
-        "job:manage",
-        "doclib:read",
-        "doclib:compose"
+        "score:push"
       ],
       "roles": [
         "teacher"
-      ]
+      ],
+      "email": "t1001@jy.edu.cn",
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "lastLoginAt": "2026-12-14T22:58:39+08:00",
+      "lastLoginIp": "127.0.0.1"
     },
     {
       "id": "u_adm",
@@ -4641,7 +7506,8 @@
         "record:read",
         "wrongbook:manage",
         "admission:read",
-        "exam:grade",
+        "grading:manage",
+        "score:push",
         "question:read",
         "question:create",
         "question:review",
@@ -4654,11 +7520,17 @@
         "audit:read",
         "event:read",
         "outbox:manage",
-        "user:read"
+        "user:read",
+        "user:manage"
       ],
       "roles": [
         "admin"
-      ]
+      ],
+      "email": "admin@jy.edu.cn",
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "lastLoginAt": "2026-12-14T23:36:38+08:00",
+      "lastLoginIp": "127.0.0.1"
     }
   ],
   "attempts": [
@@ -11825,6 +14697,1316 @@
           }
         }
       ]
+    },
+    {
+      "id": "att_mxlvenjo5461",
+      "createdAt": "2026-12-13T21:19:28+08:00",
+      "createdBy": "u_adm",
+      "examId": "e_mw1ic1rgae9c",
+      "paperId": "p_mw1ic1rg58a1",
+      "userId": "u_adm",
+      "status": "submitted",
+      "startedAt": "2026-12-13T21:19:28+08:00",
+      "deadlineAt": "2026-12-13T22:49:28+08:00",
+      "submittedAt": "2026-12-13T21:19:38+08:00",
+      "snapshot": [
+        {
+          "qid": "q_mw1g24ry0c03",
+          "type": "single",
+          "stem": "关于「可变与不可变对象」，下列表述正确的是？",
+          "options": [
+            {
+              "id": "D",
+              "content": "int 与 float 的运算规则，字符串不可变，支持切片"
+            },
+            {
+              "id": "A",
+              "content": "身份证号、手机号、住址按规范脱敏后方可进入分析环境"
+            },
+            {
+              "id": "C",
+              "content": "列表、字典可变；元组、字符串、数字不可变"
+            },
+            {
+              "id": "B",
+              "content": "加解密使用同一密钥，AES 为典型算法"
+            }
+          ],
+          "score": 5,
+          "group": "g1",
+          "answer": "C",
+          "analysis": "列表、字典可变；元组、字符串、数字不可变。其余选项分别描述的是「脱敏与合规」「对称加密」等其他知识点。",
+          "kp": [
+            "kp_py_23"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "q_mw1g24rye009",
+          "type": "single",
+          "stem": "关于「字典的键值映射」，下列表述正确的是？",
+          "options": [
+            {
+              "id": "D",
+              "content": "加解密使用同一密钥，AES 为典型算法"
+            },
+            {
+              "id": "A",
+              "content": "isna 判断、dropna 删除、fillna 填充"
+            },
+            {
+              "id": "C",
+              "content": "身份证号、手机号、住址按规范脱敏后方可进入分析环境"
+            },
+            {
+              "id": "B",
+              "content": "键必须可哈希，查找平均复杂度 O(1)"
+            }
+          ],
+          "score": 5,
+          "group": "g1",
+          "answer": "B",
+          "analysis": "键必须可哈希，查找平均复杂度 O(1)。其余选项分别描述的是「缺失值处理」「脱敏与合规」等其他知识点。",
+          "kp": [
+            "kp_py_22"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "q_mw1g24ry73e9",
+          "type": "single",
+          "stem": "关于「序列的索引与切片」，下列表述正确的是？",
+          "options": [
+            {
+              "id": "D",
+              "content": "身份证号、手机号、住址按规范脱敏后方可进入分析环境"
+            },
+            {
+              "id": "A",
+              "content": "列表支持增删改，元组创建后不可修改"
+            },
+            {
+              "id": "C",
+              "content": "isna 判断、dropna 删除、fillna 填充"
+            },
+            {
+              "id": "B",
+              "content": "位置参数、关键字参数、默认参数与可变参数"
+            }
+          ],
+          "score": 5,
+          "group": "g1",
+          "answer": "A",
+          "analysis": "列表支持增删改，元组创建后不可修改。其余选项分别描述的是「参数传递与默认值」「缺失值处理」等其他知识点。",
+          "kp": [
+            "kp_py_21"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "q_mw1g24ry1772",
+          "type": "judge",
+          "stem": "判断：列表、字典可变；元组、字符串、数字一定可变。",
+          "options": [
+            {
+              "id": "F",
+              "content": "错误"
+            },
+            {
+              "id": "T",
+              "content": "正确"
+            }
+          ],
+          "score": 5,
+          "group": "g1",
+          "answer": "F",
+          "analysis": "题干与正文相反，正文表述为：列表、字典可变；元组、字符串、数字不可变。",
+          "kp": [
+            "kp_py_23"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "easy"
+        },
+        {
+          "qid": "q_mw1g24ry18ca",
+          "type": "judge",
+          "stem": "判断：键无需可哈希，查找平均复杂度 O(1)。",
+          "options": [
+            {
+              "id": "F",
+              "content": "错误"
+            },
+            {
+              "id": "T",
+              "content": "正确"
+            }
+          ],
+          "score": 5,
+          "group": "g1",
+          "answer": "F",
+          "analysis": "题干与正文相反，正文表述为：键必须可哈希，查找平均复杂度 O(1)。",
+          "kp": [
+            "kp_py_22"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "easy"
+        },
+        {
+          "qid": "q_mw1g24ry0f63",
+          "type": "judge",
+          "stem": "判断：列表支持增删改，元组创建后一定可修改。",
+          "options": [
+            {
+              "id": "F",
+              "content": "错误"
+            },
+            {
+              "id": "T",
+              "content": "正确"
+            }
+          ],
+          "score": 5,
+          "group": "g1",
+          "answer": "F",
+          "analysis": "题干与正文相反，正文表述为：列表支持增删改，元组创建后不可修改。",
+          "kp": [
+            "kp_py_21"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "easy"
+        },
+        {
+          "qid": "q_mw1g24ryf107",
+          "type": "blank",
+          "stem": "填空：本节要求掌握的知识点「____」，其要点为：键必须可哈希，查找平均复杂度 O(1)。",
+          "options": [],
+          "score": 5,
+          "group": "g1",
+          "answer": [
+            [
+              "字典的键值映射"
+            ]
+          ],
+          "analysis": "该空对应知识点名称「字典的键值映射」，正文依据：键必须可哈希，查找平均复杂度 O(1)。",
+          "kp": [
+            "kp_py_22"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "q_mw1g24ryecaa",
+          "type": "blank",
+          "stem": "填空：本节要求掌握的知识点「____」，其要点为：列表支持增删改，元组创建后不可修改。",
+          "options": [],
+          "score": 5,
+          "group": "g1",
+          "answer": [
+            [
+              "序列的索引与切片"
+            ]
+          ],
+          "analysis": "该空对应知识点名称「序列的索引与切片」，正文依据：列表支持增删改，元组创建后不可修改。",
+          "kp": [
+            "kp_py_21"
+          ],
+          "scorePoints": [],
+          "chapterId": "ch_py_2",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "q_mw1g24ry8c79",
+          "type": "essay",
+          "stem": "结合本章内容，简述「字典的键值映射」在实际业务中的作用与注意事项。",
+          "options": [],
+          "score": 5,
+          "group": "g1",
+          "answer": null,
+          "analysis": "按知识点定义与业务场景要点给分，答出作用与注意事项两条主线即可。",
+          "kp": [
+            "kp_py_22"
+          ],
+          "scorePoints": [
+            {
+              "text": "准确说明「字典的键值映射」的定义或要求",
+              "keywords": [
+                "字典的键",
+                "字典"
+              ],
+              "weight": 0.4
+            },
+            {
+              "text": "结合业务场景说明作用",
+              "keywords": [
+                "业务",
+                "场景",
+                "作用",
+                "用于"
+              ],
+              "weight": 0.35
+            },
+            {
+              "text": "指出落地时的注意事项或常见错误",
+              "keywords": [
+                "注意",
+                "风险",
+                "避免",
+                "问题"
+              ],
+              "weight": 0.25
+            }
+          ],
+          "chapterId": "ch_py_2",
+          "difficulty": "hard"
+        },
+        {
+          "qid": "q_mw1g24ryd51c",
+          "type": "essay",
+          "stem": "结合本章内容，简述「序列的索引与切片」在实际业务中的作用与注意事项。",
+          "options": [],
+          "score": 5,
+          "group": "g1",
+          "answer": null,
+          "analysis": "按知识点定义与业务场景要点给分，答出作用与注意事项两条主线即可。",
+          "kp": [
+            "kp_py_21"
+          ],
+          "scorePoints": [
+            {
+              "text": "准确说明「序列的索引与切片」的定义或要求",
+              "keywords": [
+                "序列的索",
+                "序列"
+              ],
+              "weight": 0.4
+            },
+            {
+              "text": "结合业务场景说明作用",
+              "keywords": [
+                "业务",
+                "场景",
+                "作用",
+                "用于"
+              ],
+              "weight": 0.35
+            },
+            {
+              "text": "指出落地时的注意事项或常见错误",
+              "keywords": [
+                "注意",
+                "风险",
+                "避免",
+                "问题"
+              ],
+              "weight": 0.25
+            }
+          ],
+          "chapterId": "ch_py_2",
+          "difficulty": "hard"
+        }
+      ],
+      "answers": {
+        "q_mw1g24ry0c03": "D"
+      },
+      "seed": 6635,
+      "events": [],
+      "reviews": [],
+      "adminTest": true,
+      "updatedAt": "2026-12-13T21:19:38+08:00",
+      "updatedBy": "u_adm",
+      "objectiveScore": 0,
+      "essayScore": 0,
+      "totalScore": 0,
+      "groups": [
+        {
+          "id": "g1",
+          "name": "综合",
+          "weight": 100,
+          "threshold": 0.5,
+          "full": 50,
+          "score": 0,
+          "rate": 0,
+          "passed": false
+        }
+      ],
+      "dualPass": false,
+      "totalPassed": false,
+      "failReason": "总分 0 分未达及格线 30 分，且 综合 未达标",
+      "failType": "both",
+      "level": "none",
+      "details": [
+        {
+          "qid": "q_mw1g24ry0c03",
+          "type": "single",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": "D"
+        },
+        {
+          "qid": "q_mw1g24rye009",
+          "type": "single",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "q_mw1g24ry73e9",
+          "type": "single",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "q_mw1g24ry1772",
+          "type": "judge",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "q_mw1g24ry18ca",
+          "type": "judge",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "q_mw1g24ry0f63",
+          "type": "judge",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "q_mw1g24ryf107",
+          "type": "blank",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "q_mw1g24ryecaa",
+          "type": "blank",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "q_mw1g24ry8c79",
+          "type": "essay",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": null,
+          "level": "essay",
+          "answer": null,
+          "ai": {
+            "hit": [],
+            "miss": [
+              "准确说明「字典的键值映射」的定义或要求",
+              "结合业务场景说明作用",
+              "指出落地时的注意事项或常见错误"
+            ],
+            "confidence": 0.52,
+            "needReview": true
+          }
+        },
+        {
+          "qid": "q_mw1g24ryd51c",
+          "type": "essay",
+          "group": "g1",
+          "score": 5,
+          "awarded": 0,
+          "correct": null,
+          "level": "essay",
+          "answer": null,
+          "ai": {
+            "hit": [],
+            "miss": [
+              "准确说明「序列的索引与切片」的定义或要求",
+              "结合业务场景说明作用",
+              "指出落地时的注意事项或常见错误"
+            ],
+            "confidence": 0.52,
+            "needReview": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "att_mxlyjd2u7372",
+      "createdAt": "2026-12-13T22:47:07+08:00",
+      "createdBy": "u_stu1",
+      "examId": "ex_v2_f9999c3f",
+      "paperId": "paper_ex_v2_f9999c3f",
+      "userId": "u_stu1",
+      "status": "submitted",
+      "startedAt": "2026-12-13T22:47:07+08:00",
+      "deadlineAt": "2026-12-13T23:07:07+08:00",
+      "submittedAt": "2026-12-13T22:47:13+08:00",
+      "snapshot": [
+        {
+          "qid": "bank_sqli_s1",
+          "type": "single",
+          "stem": "在「SQL 注入攻防」实战场景中，下列哪项是预防 SQL 注入攻击最根本的代码级措施？",
+          "options": [
+            {
+              "id": "A",
+              "content": "使用参数化查询（预编译语句 PreparedStatement）"
+            },
+            {
+              "id": "B",
+              "content": "仅在前端输入框限制特殊字符长度"
+            },
+            {
+              "id": "C",
+              "content": "把数据库错误信息直接打印到页面便于排查"
+            },
+            {
+              "id": "D",
+              "content": "将所有 SQL 关键字改为小写拼接"
+            }
+          ],
+          "score": 4,
+          "answer": "A",
+          "analysis": "参数化查询将用户输入严格作为数据绑定而非可执行 SQL 语法，能从根源阻断 SQL 注入。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_s4",
+          "type": "single",
+          "stem": "在「SQL 注入攻防」中，使用最小权限原则配置服务账号的主要目的是？",
+          "options": [
+            {
+              "id": "A",
+              "content": "提高数据库磁盘读写速度"
+            },
+            {
+              "id": "B",
+              "content": "即便应用被攻破也能限制攻击面与横向提权"
+            },
+            {
+              "id": "C",
+              "content": "减少服务器内存占用"
+            },
+            {
+              "id": "D",
+              "content": "避免配置防火墙策略"
+            }
+          ],
+          "score": 4,
+          "answer": "B",
+          "analysis": "最小权限原则可显著降低漏洞被利用后的危害范围。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_s2",
+          "type": "single",
+          "stem": "在「SQL 注入攻防」排查日志时，查看文件末尾 50 行并实时追踪新增内容的 Linux 命令是？",
+          "options": [
+            {
+              "id": "A",
+              "content": "head -n 50 access.log"
+            },
+            {
+              "id": "B",
+              "content": "tail -n 50 -f access.log"
+            },
+            {
+              "id": "C",
+              "content": "cat -r 50 access.log"
+            },
+            {
+              "id": "D",
+              "content": "ls -la access.log"
+            }
+          ],
+          "score": 4,
+          "answer": "B",
+          "analysis": "tail -n 50 -f 可先输出最后 50 行并持续监听文件追加内容，是应急排查高频命令。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_s3",
+          "type": "single",
+          "stem": "关于「SQL 注入攻防」电子数据固定与校验，下列哪项哈希算法组合最符合取证规范？",
+          "options": [
+            {
+              "id": "A",
+              "content": "仅记录文件修改时间即可，无需计算哈希"
+            },
+            {
+              "id": "B",
+              "content": "使用 SHA-256 计算镜像与检材完整校验值并同步封存记录"
+            },
+            {
+              "id": "C",
+              "content": "直接把原始磁盘读写挂载后拷贝文件"
+            },
+            {
+              "id": "D",
+              "content": "压缩后再修改文件名保存"
+            }
+          ],
+          "score": 4,
+          "answer": "B",
+          "analysis": "电子取证必须配合写保护设备提取镜像，并使用 SHA-256 等强哈希算法确保数据完整性。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_s5",
+          "type": "single",
+          "stem": "在「SQL 注入攻防」分析 HTTP 流量时，状态码 403 与 401 的核心区别是？",
+          "options": [
+            {
+              "id": "A",
+              "content": "401 表示未认证，403 表示已认证但无权限访问"
+            },
+            {
+              "id": "B",
+              "content": "401 表示服务器崩溃，403 表示页面不存在"
+            },
+            {
+              "id": "C",
+              "content": "两者含义完全相同"
+            },
+            {
+              "id": "D",
+              "content": "403 仅用于 POST 请求"
+            }
+          ],
+          "score": 4,
+          "answer": "A",
+          "analysis": "401 Unauthorized 对应缺少或无效身份凭证，403 Forbidden 表示权限校验未通过。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_m2",
+          "type": "multiple",
+          "stem": "在「SQL 注入攻防」应急响应中，常用的 Linux 进程与网络连接排查命令包括哪些？（多选）",
+          "options": [
+            {
+              "id": "A",
+              "content": "ps aux"
+            },
+            {
+              "id": "B",
+              "content": "ss -tulnp"
+            },
+            {
+              "id": "C",
+              "content": "lsof -i"
+            },
+            {
+              "id": "D",
+              "content": "mkdir -p"
+            }
+          ],
+          "score": 6,
+          "answer": [
+            "A",
+            "B",
+            "C"
+          ],
+          "analysis": "ps、ss、lsof 是排查可疑进程和端口监听的三件套，mkdir 用于创建目录。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_m1",
+          "type": "multiple",
+          "stem": "在「SQL 注入攻防」安全加固中，以下哪些措施能有效降低注入与越权风险？（多选）",
+          "options": [
+            {
+              "id": "A",
+              "content": "统一使用预编译参数化 SQL"
+            },
+            {
+              "id": "B",
+              "content": "服务端对每个敏感接口做权限点校验"
+            },
+            {
+              "id": "C",
+              "content": "关闭生产环境的详细堆栈报错回显"
+            },
+            {
+              "id": "D",
+              "content": "仅依赖前端隐藏按钮控制权限"
+            }
+          ],
+          "score": 6,
+          "answer": [
+            "A",
+            "B",
+            "C"
+          ],
+          "analysis": "前端隐藏按钮无法防止直接调接口，必须服务端鉴权并结合参数化查询与脱敏报错。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_m3",
+          "type": "multiple",
+          "stem": "关于「SQL 注入攻防」电子证据链合法性要求，下列哪些描述正确？（多选）",
+          "options": [
+            {
+              "id": "A",
+              "content": "提取过程需双人见证并全程录像或留痕"
+            },
+            {
+              "id": "B",
+              "content": "原始检材应使用硬件写保护只读镜像"
+            },
+            {
+              "id": "C",
+              "content": "移交与封存需记录完整哈希值"
+            },
+            {
+              "id": "D",
+              "content": "为节省时间可在原盘直接删除无关日志"
+            }
+          ],
+          "score": 6,
+          "answer": [
+            "A",
+            "B",
+            "C"
+          ],
+          "analysis": "严禁修改原始检材，任何改动都会导致证据链路失效。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_m4",
+          "type": "multiple",
+          "stem": "在「SQL 注入攻防」Web 接口鉴权设计中，以下哪些做法符合安全规范？（多选）",
+          "options": [
+            {
+              "id": "A",
+              "content": "短期 Access Token 配合 HttpOnly Refresh Cookie"
+            },
+            {
+              "id": "B",
+              "content": "密码采用加盐慢哈希（如 scrypt / bcrypt）存储"
+            },
+            {
+              "id": "C",
+              "content": "对登录接口实施频率限制与异常告警"
+            },
+            {
+              "id": "D",
+              "content": "在 URL 查询参数中明文传递管理员密码"
+            }
+          ],
+          "score": 6,
+          "answer": [
+            "A",
+            "B",
+            "C"
+          ],
+          "analysis": "明文在 URL 传密码会被代理与访问日志泄露，其余三项均为标准安全实践。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_m5",
+          "type": "multiple",
+          "stem": "在「SQL 注入攻防」日志审计中，以下哪些特征通常提示存在自动化扫描或异常行为？（多选）",
+          "options": [
+            {
+              "id": "A",
+              "content": "短时间内单一 IP 触发大量 404 / 403 响应"
+            },
+            {
+              "id": "B",
+              "content": "请求参数中频繁出现 UNION SELECT 或 ../ 片段"
+            },
+            {
+              "id": "C",
+              "content": "非工作时段出现高频爆破登录失败日志"
+            },
+            {
+              "id": "D",
+              "content": "静态图片资源的正常缓存命中"
+            }
+          ],
+          "score": 6,
+          "answer": [
+            "A",
+            "B",
+            "C"
+          ],
+          "analysis": "高频探测、攻击特征载荷和异常登录失败均为典型异常行为信号。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j1",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，只要前端做了表单校验，后端就可以不再校验输入参数。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "F",
+          "analysis": "攻击者可直接绕过前端构造 HTTP 请求，后端必须独立完成参数校验。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j2",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，chmod 600 可将私钥文件权限设置为仅所有者可读写。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "T",
+          "analysis": "600 表示所有者 rw-，同组与其他用户无任何权限，符合密钥文件安全要求。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j3",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，电子数据镜像制作完成后应立即比对源盘与镜像的哈希值是否一致。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "T",
+          "analysis": "哈希一致性校验是证明镜像未被篡改的关键步骤。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j4",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，使用报错回显可以帮助攻击者更快识别数据库版本与表结构。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "T",
+          "analysis": "报错注入正利用数据库详细错误信息窃取敏感结构。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j5",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，为了方便排错，生产环境数据库账号应默认赋予 root 全部权限。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "F",
+          "analysis": "违背最小权限原则，极易在发生注入时引发提权与删库风险。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j6",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，grep -rn \"ERROR\" /var/log/ 可以递归检索日志目录中的错误行。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "T",
+          "analysis": "-r 递归目录，-n 输出行号，是日志排查常用组合。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j7",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，MD5 碰撞风险已被证实，核心电子证据固定建议优先补充 SHA-256。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "T",
+          "analysis": "SHA-256 具备更强抗碰撞性，已成为电子取证主流校验标准。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j8",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，盲注漏洞由于页面不直接回显数据库结果，因此不具备实际危害。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "F",
+          "analysis": "攻击者可通过布尔差异或时间延迟逐字符还原全库数据，危害同样严重。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j9",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，HTTP 响应头设置 HttpOnly 可降低 Cookie 被 XSS 脚本直接窃取的风险。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "T",
+          "analysis": "HttpOnly 禁止前端 document.cookie 读取该凭证。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_j10",
+          "type": "judge",
+          "stem": "在「SQL 注入攻防」中，对异常登录与高频切屏行为进行留痕审计，有助于事后溯源取证。",
+          "options": [
+            {
+              "id": "T",
+              "content": "正确"
+            },
+            {
+              "id": "F",
+              "content": "错误"
+            }
+          ],
+          "score": 2,
+          "answer": "T",
+          "analysis": "完整行为审计日志是风控与复盘取证的基础。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_e1",
+          "type": "essay",
+          "stem": "结合「网络安全 · SQL 注入攻防」课程内容，简述发现疑似安全入侵或异常操作后的标准应急处置步骤。",
+          "options": [],
+          "score": 15,
+          "answer": "标准答案要点：1）隔离与止损（断开受感染主机网络或封禁异常账号/IP，避免扩散）；2）现场证据保全（优先抓取内存、进程、网络连接与关键日志，使用写保护与 SHA-256 校验留存）；3）根因排查（分析入侵入口、提权路径与持久化后门）；4）系统加固与恢复（修补漏洞、轮换密钥、在干净环境恢复业务）；5）复盘报告与监测告警完善。",
+          "analysis": "评分要点（15分）：隔离止损 3 分、证据保全与哈希校验 4 分、根因溯源 3 分、漏洞修补与恢复 3 分、复盘归档 2 分。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        },
+        {
+          "qid": "bank_sqli_e2",
+          "type": "essay",
+          "stem": "请结合「SQL 注入攻防」实际业务场景，分析“纵深防御”理念在代码开发、权限控制与运行监测三层面的落地做法。",
+          "options": [],
+          "score": 15,
+          "answer": "标准答案要点：1）代码开发层：参数化查询防注入、输入白名单校验、输出编码防 XSS、密码加盐慢哈希；2）权限控制层：最小权限原则、服务端全链路鉴权、关键操作二次确认与双人复核；3）运行监测层：全量审计日志、异常行为自动监测（如高频异常请求/异常作答）与及时告警闭环。",
+          "analysis": "评分要点（15分）：三个层面各占 5 分，能结合警务考试/业务系统实例阐述可获满分。",
+          "kp": [
+            "ch_sqli"
+          ],
+          "chapterId": "ch_sqli",
+          "difficulty": "medium"
+        }
+      ],
+      "answers": {},
+      "seed": 6192,
+      "events": [],
+      "reviews": [],
+      "adminTest": false,
+      "updatedAt": "2026-12-13T22:47:13+08:00",
+      "updatedBy": "u_stu1",
+      "objectiveScore": 0,
+      "essayScore": 0,
+      "totalScore": 0,
+      "groups": [
+        {
+          "id": "g_ex_v2_f9999c3f",
+          "name": "SQL 注入攻防",
+          "weight": 1,
+          "threshold": 0.6,
+          "full": 0,
+          "score": 0,
+          "rate": 1,
+          "passed": true
+        }
+      ],
+      "dualPass": false,
+      "totalPassed": false,
+      "failReason": "总分 0 分，低于及格线 60 分，整体掌握不足，建议系统复习",
+      "failType": "total",
+      "level": "none",
+      "details": [
+        {
+          "qid": "bank_sqli_s1",
+          "type": "single",
+          "score": 4,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_s4",
+          "type": "single",
+          "score": 4,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_s2",
+          "type": "single",
+          "score": 4,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_s3",
+          "type": "single",
+          "score": 4,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_s5",
+          "type": "single",
+          "score": 4,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_m2",
+          "type": "multiple",
+          "score": 6,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_m1",
+          "type": "multiple",
+          "score": 6,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_m3",
+          "type": "multiple",
+          "score": 6,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_m4",
+          "type": "multiple",
+          "score": 6,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_m5",
+          "type": "multiple",
+          "score": 6,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j1",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j2",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j3",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j4",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j5",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j6",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j7",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j8",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j9",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_j10",
+          "type": "judge",
+          "score": 2,
+          "awarded": 0,
+          "correct": false,
+          "level": "none",
+          "answer": null
+        },
+        {
+          "qid": "bank_sqli_e1",
+          "type": "essay",
+          "score": 15,
+          "awarded": 0,
+          "correct": null,
+          "level": "essay",
+          "answer": null,
+          "ai": {
+            "hit": [],
+            "miss": [],
+            "confidence": 0.52,
+            "needReview": true
+          }
+        },
+        {
+          "qid": "bank_sqli_e2",
+          "type": "essay",
+          "score": 15,
+          "awarded": 0,
+          "correct": null,
+          "level": "essay",
+          "answer": null,
+          "ai": {
+            "hit": [],
+            "miss": [],
+            "confidence": 0.52,
+            "needReview": true
+          }
+        }
+      ]
     }
   ],
   "admissions": [
@@ -11942,6 +16124,1226 @@
   ],
   "audits": [
     {
+      "id": "au_mxnfywya236a",
+      "at": "2026-12-14T23:42:52+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl"
+    },
+    {
+      "id": "au_mxnfqwiy8aeb",
+      "at": "2026-12-14T23:36:38+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令"
+    },
+    {
+      "id": "au_mxnfqqx70912",
+      "at": "2026-12-14T23:36:31+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl"
+    },
+    {
+      "id": "au_mxnfjdqnd75a",
+      "at": "2026-12-14T23:30:47+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令"
+    },
+    {
+      "id": "au_mxnf638r8fc6",
+      "at": "2026-12-14T23:20:27+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl"
+    },
+    {
+      "id": "au_mxneyuhn87fc",
+      "at": "2026-12-14T23:14:49+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令"
+    },
+    {
+      "id": "au_mxneyqio2dec",
+      "at": "2026-12-14T23:14:44+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl"
+    },
+    {
+      "id": "au_mxnevl0a74f9",
+      "at": "2026-12-14T23:12:17+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令"
+    },
+    {
+      "id": "au_mxnevet2cefa",
+      "at": "2026-12-14T23:12:09+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl"
+    },
+    {
+      "id": "au_mxnee1i923b1",
+      "at": "2026-12-14T22:58:39+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令"
+    },
+    {
+      "id": "au_mxn2iudh73b4",
+      "at": "2026-12-14T17:26:27+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T17:26:27+08:00",
+      "updatedAt": "2026-12-14T17:26:27+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxn2ipx4ff78",
+      "at": "2026-12-14T17:26:21+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T17:26:21+08:00",
+      "updatedAt": "2026-12-14T17:26:21+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxn2hwlw0660",
+      "at": "2026-12-14T17:25:43+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T17:25:43+08:00",
+      "updatedAt": "2026-12-14T17:25:43+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxn2hsih8b2d",
+      "at": "2026-12-14T17:25:38+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T17:25:38+08:00",
+      "updatedAt": "2026-12-14T17:25:38+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxn2hjdo4477",
+      "at": "2026-12-14T17:25:26+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T17:25:26+08:00",
+      "updatedAt": "2026-12-14T17:25:26+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxn2327m1af3",
+      "at": "2026-12-14T17:14:11+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T17:14:11+08:00",
+      "updatedAt": "2026-12-14T17:14:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxn22tob1588",
+      "at": "2026-12-14T17:14:00+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T17:14:00+08:00",
+      "updatedAt": "2026-12-14T17:14:00+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmzwlzye819",
+      "at": "2026-12-14T16:13:11+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T16:13:11+08:00",
+      "updatedAt": "2026-12-14T16:13:11+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmzwh768802",
+      "at": "2026-12-14T16:13:04+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T16:13:04+08:00",
+      "updatedAt": "2026-12-14T16:13:04+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmzvwnpbf27",
+      "at": "2026-12-14T16:12:38+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T16:12:38+08:00",
+      "updatedAt": "2026-12-14T16:12:38+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmzvrk3835a",
+      "at": "2026-12-14T16:12:31+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T16:12:31+08:00",
+      "updatedAt": "2026-12-14T16:12:31+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmzv5ae9e91",
+      "at": "2026-12-14T16:12:02+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T16:12:02+08:00",
+      "updatedAt": "2026-12-14T16:12:02+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmua4orcf14",
+      "at": "2026-12-14T13:35:44+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:35:44+08:00",
+      "updatedAt": "2026-12-14T13:35:44+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmu9zwje481",
+      "at": "2026-12-14T13:35:37+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:35:37+08:00",
+      "updatedAt": "2026-12-14T13:35:37+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmu9scva01b",
+      "at": "2026-12-14T13:35:28+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:35:28+08:00",
+      "updatedAt": "2026-12-14T13:35:28+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmu6ton1631",
+      "at": "2026-12-14T13:33:09+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:33:09+08:00",
+      "updatedAt": "2026-12-14T13:33:09+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmu6oxb4ea9",
+      "at": "2026-12-14T13:33:03+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:33:03+08:00",
+      "updatedAt": "2026-12-14T13:33:03+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmu6i4j2007",
+      "at": "2026-12-14T13:32:54+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:32:54+08:00",
+      "updatedAt": "2026-12-14T13:32:54+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmtr81174f7",
+      "at": "2026-12-14T13:21:02+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:21:02+08:00",
+      "updatedAt": "2026-12-14T13:21:02+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmtr3lp8c06",
+      "at": "2026-12-14T13:20:56+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T13:20:56+08:00",
+      "updatedAt": "2026-12-14T13:20:56+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmtqpsqfcf5",
+      "at": "2026-12-14T13:20:38+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:20:38+08:00",
+      "updatedAt": "2026-12-14T13:20:38+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmtqlh48775",
+      "at": "2026-12-14T13:20:32+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T13:20:32+08:00",
+      "updatedAt": "2026-12-14T13:20:32+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmtg3ld97ed",
+      "at": "2026-12-14T13:12:23+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:12:23+08:00",
+      "updatedAt": "2026-12-14T13:12:23+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmtfz0e56c7",
+      "at": "2026-12-14T13:12:17+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T13:12:17+08:00",
+      "updatedAt": "2026-12-14T13:12:17+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmte1hr8e5d",
+      "at": "2026-12-14T13:10:47+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T13:10:47+08:00",
+      "updatedAt": "2026-12-14T13:10:47+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmtdx9u89e7",
+      "at": "2026-12-14T13:10:41+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T13:10:41+08:00",
+      "updatedAt": "2026-12-14T13:10:41+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxmsv9f5f120",
+      "at": "2026-12-14T12:56:10+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "令牌续期",
+      "target": "u_stu1",
+      "detail": "刷新令牌轮换",
+      "createdAt": "2026-12-14T12:56:10+08:00",
+      "updatedAt": "2026-12-14T12:56:10+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm2m60sf8ae",
+      "at": "2026-12-14T00:41:16+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T00:41:16+08:00",
+      "updatedAt": "2026-12-14T00:41:16+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm2m5rxd145",
+      "at": "2026-12-14T00:41:16+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T00:41:16+08:00",
+      "updatedAt": "2026-12-14T00:41:16+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm2m0j158e7",
+      "at": "2026-12-14T00:41:09+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T00:41:09+08:00",
+      "updatedAt": "2026-12-14T00:41:09+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm2m07y213d",
+      "at": "2026-12-14T00:41:09+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T00:41:09+08:00",
+      "updatedAt": "2026-12-14T00:41:09+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm2lu6h9a81",
+      "at": "2026-12-14T00:41:01+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T00:41:01+08:00",
+      "updatedAt": "2026-12-14T00:41:01+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm2l1nxb608",
+      "at": "2026-12-14T00:40:24+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T00:40:24+08:00",
+      "updatedAt": "2026-12-14T00:40:24+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm1p2zn0f1b",
+      "at": "2026-12-14T00:15:32+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-14T00:15:32+08:00",
+      "updatedAt": "2026-12-14T00:15:32+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm1obehbcb2",
+      "at": "2026-12-14T00:14:57+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-14T00:14:57+08:00",
+      "updatedAt": "2026-12-14T00:14:57+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm120tab28a",
+      "at": "2026-12-13T23:57:37+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:57:37+08:00",
+      "updatedAt": "2026-12-13T23:57:37+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm11wel42d0",
+      "at": "2026-12-13T23:57:31+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T23:57:31+08:00",
+      "updatedAt": "2026-12-13T23:57:31+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0phrd6973",
+      "at": "2026-12-13T23:47:52+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:47:52+08:00",
+      "updatedAt": "2026-12-13T23:47:52+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0o6pq1fe7",
+      "at": "2026-12-13T23:46:51+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:46:51+08:00",
+      "updatedAt": "2026-12-13T23:46:51+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0o6fjf4b9",
+      "at": "2026-12-13T23:46:51+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T23:46:51+08:00",
+      "updatedAt": "2026-12-13T23:46:51+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0o0p67a50",
+      "at": "2026-12-13T23:46:43+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:46:43+08:00",
+      "updatedAt": "2026-12-13T23:46:43+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0o0fv622a",
+      "at": "2026-12-13T23:46:43+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:46:43+08:00",
+      "updatedAt": "2026-12-13T23:46:43+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0o0fl2d86",
+      "at": "2026-12-13T23:46:43+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:46:43+08:00",
+      "updatedAt": "2026-12-13T23:46:43+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0o0e312be",
+      "at": "2026-12-13T23:46:43+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T23:46:43+08:00",
+      "updatedAt": "2026-12-13T23:46:43+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxm0nttm6f16",
+      "at": "2026-12-13T23:46:34+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:46:34+08:00",
+      "updatedAt": "2026-12-13T23:46:34+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlzqu67b2ed",
+      "at": "2026-12-13T23:20:55+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:20:55+08:00",
+      "updatedAt": "2026-12-13T23:20:55+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlzqtvj1a13",
+      "at": "2026-12-13T23:20:55+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T23:20:55+08:00",
+      "updatedAt": "2026-12-13T23:20:55+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlzqs9t4b7c",
+      "at": "2026-12-13T23:20:53+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T23:20:53+08:00",
+      "updatedAt": "2026-12-13T23:20:53+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlyjhq25993",
+      "at": "2026-12-13T22:47:13+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "提交答卷",
+      "target": "att_mxlyjd2u7372",
+      "detail": "「网络安全 · SQL 注入攻防专项题库 · 周五 20 分钟周考」客观题 0 分",
+      "createdAt": "2026-12-13T22:47:13+08:00",
+      "updatedAt": "2026-12-13T22:47:13+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlyjd2u1552",
+      "at": "2026-12-13T22:47:07+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "开始考试",
+      "target": "att_mxlyjd2u7372",
+      "detail": "进入「网络安全 · SQL 注入攻防专项题库 · 周五 20 分钟周考」",
+      "createdAt": "2026-12-13T22:47:07+08:00",
+      "updatedAt": "2026-12-13T22:47:07+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxly4vhyd403",
+      "at": "2026-12-13T22:35:51+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:35:51+08:00",
+      "updatedAt": "2026-12-13T22:35:51+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxly4c9ofb0b",
+      "at": "2026-12-13T22:35:26+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T22:35:26+08:00",
+      "updatedAt": "2026-12-13T22:35:26+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxly1ze3922b",
+      "at": "2026-12-13T22:33:36+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:33:36+08:00",
+      "updatedAt": "2026-12-13T22:33:36+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxly1tvk8651",
+      "at": "2026-12-13T22:33:29+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T22:33:29+08:00",
+      "updatedAt": "2026-12-13T22:33:29+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlxyrbie53d",
+      "at": "2026-12-13T22:31:05+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:31:05+08:00",
+      "updatedAt": "2026-12-13T22:31:05+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx6pmp3344",
+      "at": "2026-12-13T22:09:17+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:09:17+08:00",
+      "updatedAt": "2026-12-13T22:09:17+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx6pdgbc9e",
+      "at": "2026-12-13T22:09:17+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T22:09:17+08:00",
+      "updatedAt": "2026-12-13T22:09:17+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx6jkn01a9",
+      "at": "2026-12-13T22:09:09+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:09:09+08:00",
+      "updatedAt": "2026-12-13T22:09:09+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx6jag2f22",
+      "at": "2026-12-13T22:09:09+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T22:09:09+08:00",
+      "updatedAt": "2026-12-13T22:09:09+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx6cyv80cb",
+      "at": "2026-12-13T22:09:00+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:09:00+08:00",
+      "updatedAt": "2026-12-13T22:09:00+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx4qy77771",
+      "at": "2026-12-13T22:07:45+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:07:45+08:00",
+      "updatedAt": "2026-12-13T22:07:45+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx4qohe490",
+      "at": "2026-12-13T22:07:45+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T22:07:45+08:00",
+      "updatedAt": "2026-12-13T22:07:45+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx4kxj993a",
+      "at": "2026-12-13T22:07:37+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:07:37+08:00",
+      "updatedAt": "2026-12-13T22:07:37+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx4kmw042d",
+      "at": "2026-12-13T22:07:37+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T22:07:37+08:00",
+      "updatedAt": "2026-12-13T22:07:37+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx4edl2ee7",
+      "at": "2026-12-13T22:07:29+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:07:29+08:00",
+      "updatedAt": "2026-12-13T22:07:29+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx3yqx8b6d",
+      "at": "2026-12-13T22:07:09+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_stu1",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T22:07:09+08:00",
+      "updatedAt": "2026-12-13T22:07:09+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlx3sfpd68b",
+      "at": "2026-12-13T22:07:01+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T22:07:01+08:00",
+      "updatedAt": "2026-12-13T22:07:01+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlvmrpvf2a5",
+      "at": "2026-12-13T21:25:47+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T21:25:47+08:00",
+      "updatedAt": "2026-12-13T21:25:47+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlvmn7c8a29",
+      "at": "2026-12-13T21:25:41+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_tch",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T21:25:41+08:00",
+      "updatedAt": "2026-12-13T21:25:41+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlvfmy178ea",
+      "at": "2026-12-13T21:20:14+08:00",
+      "actor": "陈立群",
+      "role": "teacher",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_tch",
+      "detail": "账号 T1001 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T21:20:14+08:00",
+      "updatedAt": "2026-12-13T21:20:14+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlvfk0b321c",
+      "at": "2026-12-13T21:20:10+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T21:20:10+08:00",
+      "updatedAt": "2026-12-13T21:20:10+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlveuvt0820",
+      "at": "2026-12-13T21:19:38+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "提交答卷",
+      "target": "att_mxlvenjo5461",
+      "detail": "「综合试卷 2026/11/4」客观题 0 分",
+      "createdAt": "2026-12-13T21:19:38+08:00",
+      "updatedAt": "2026-12-13T21:19:38+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlvenjob80c",
+      "at": "2026-12-13T21:19:28+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "开始考试",
+      "target": "att_mxlvenjo5461",
+      "detail": "管理员测试开考：进入「综合试卷 2026/11/4」",
+      "createdAt": "2026-12-13T21:19:28+08:00",
+      "updatedAt": "2026-12-13T21:19:28+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlvdvzpedf9",
+      "at": "2026-12-13T21:18:52+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T21:18:52+08:00",
+      "updatedAt": "2026-12-13T21:18:52+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlv8hu2f17a",
+      "at": "2026-12-13T21:14:41+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T21:14:41+08:00",
+      "updatedAt": "2026-12-13T21:14:41+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlv8hks567f",
+      "at": "2026-12-13T21:14:41+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T21:14:41+08:00",
+      "updatedAt": "2026-12-13T21:14:41+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlv8bn04bdd",
+      "at": "2026-12-13T21:14:33+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T21:14:33+08:00",
+      "updatedAt": "2026-12-13T21:14:33+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlv78kg0b36",
+      "at": "2026-12-13T21:13:42+08:00",
+      "actor": "张予安",
+      "role": "student",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_stu1",
+      "detail": "账号 2023011 · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T21:13:42+08:00",
+      "updatedAt": "2026-12-13T21:13:42+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlv78c46366",
+      "at": "2026-12-13T21:13:42+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "退出登录",
+      "target": "u_adm",
+      "detail": "本地会话已清理，统一退出见 endSessionUrl",
+      "createdAt": "2026-12-13T21:13:42+08:00",
+      "updatedAt": "2026-12-13T21:13:42+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
+      "id": "au_mxlv72dfe89d",
+      "at": "2026-12-13T21:13:34+08:00",
+      "actor": "平台管理员",
+      "role": "admin",
+      "actorType": "user",
+      "action": "统一认证登录",
+      "target": "u_adm",
+      "detail": "账号 admin · 登录页内嵌口令方式 联调演示口令",
+      "createdAt": "2026-12-13T21:13:34+08:00",
+      "updatedAt": "2026-12-13T21:13:34+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
+    },
+    {
       "id": "au_mw35lgx1ac2a",
       "at": "2026-11-05T14:17:23+08:00",
       "actor": "平台管理员",
@@ -11949,7 +17351,11 @@
       "actorType": "user",
       "action": "统一登录",
       "target": "u_adm",
-      "detail": "经认证中心（mock）建立本地会话"
+      "detail": "经认证中心（mock）建立本地会话",
+      "createdAt": "2026-11-05T14:17:23+08:00",
+      "updatedAt": "2026-11-05T14:17:23+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
     },
     {
       "id": "au_mw35lcwt4892",
@@ -11959,7 +17365,11 @@
       "actorType": "user",
       "action": "统一登录",
       "target": "u_tch",
-      "detail": "经认证中心（mock）建立本地会话"
+      "detail": "经认证中心（mock）建立本地会话",
+      "createdAt": "2026-11-05T14:17:17+08:00",
+      "updatedAt": "2026-11-05T14:17:17+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
     },
     {
       "id": "au_mw35l9mu1bf2",
@@ -11969,7 +17379,11 @@
       "actorType": "user",
       "action": "统一登录",
       "target": "u_stu1",
-      "detail": "经认证中心（mock）建立本地会话"
+      "detail": "经认证中心（mock）建立本地会话",
+      "createdAt": "2026-11-05T14:17:13+08:00",
+      "updatedAt": "2026-11-05T14:17:13+08:00",
+      "createdBy": "system",
+      "updatedBy": "system"
     },
     {
       "id": "au_mw35jrqvbd28",
@@ -23719,6 +29133,384 @@
       "exp": 1794464243173,
       "revoked": false,
       "createdAt": "2026-11-05T14:17:23+08:00"
+    },
+    {
+      "token": "lj_rt_0ddf48d1689f3dcdac8f794418eb9254",
+      "userId": "u_adm",
+      "exp": 1797772414660,
+      "revoked": true,
+      "createdAt": "2026-12-13T21:13:34+08:00"
+    },
+    {
+      "token": "lj_rt_e581ff630520344b721ed9655c75ff8a",
+      "userId": "u_stu1",
+      "exp": 1797772422688,
+      "revoked": false,
+      "createdAt": "2026-12-13T21:13:42+08:00"
+    },
+    {
+      "token": "lj_rt_4e993e9147ce9a1c5a612ed97eac9549",
+      "userId": "u_adm",
+      "exp": 1797772473325,
+      "revoked": true,
+      "createdAt": "2026-12-13T21:14:33+08:00"
+    },
+    {
+      "token": "lj_rt_cbea631391ac0e2845cb54363494d46a",
+      "userId": "u_stu1",
+      "exp": 1797772481354,
+      "revoked": false,
+      "createdAt": "2026-12-13T21:14:41+08:00"
+    },
+    {
+      "token": "lj_rt_ade588a328eba0aab9a89ce7cc35f2d8",
+      "userId": "u_adm",
+      "exp": 1797772732981,
+      "revoked": true,
+      "createdAt": "2026-12-13T21:18:52+08:00"
+    },
+    {
+      "token": "lj_rt_ed62aaaf204f6be708ddcd4b2d2caaf6",
+      "userId": "u_tch",
+      "exp": 1797772814569,
+      "revoked": true,
+      "createdAt": "2026-12-13T21:20:14+08:00"
+    },
+    {
+      "token": "lj_rt_a862d88f1b330f3efce3ade4e8a90822",
+      "userId": "u_adm",
+      "exp": 1797773147347,
+      "revoked": false,
+      "createdAt": "2026-12-13T21:25:47+08:00"
+    },
+    {
+      "token": "lj_rt_4116ed55eb920f742ffc3ec2270a2a17",
+      "userId": "u_stu1",
+      "exp": 1797775621046,
+      "revoked": true,
+      "createdAt": "2026-12-13T22:07:01+08:00"
+    },
+    {
+      "token": "lj_rt_708f9d36bdbf51aff285855c01b5d972",
+      "userId": "u_stu1",
+      "exp": 1797775649481,
+      "revoked": true,
+      "createdAt": "2026-12-13T22:07:29+08:00"
+    },
+    {
+      "token": "lj_rt_a7087cd6c33d3dd5901b277cec6b17ce",
+      "userId": "u_adm",
+      "exp": 1797775657975,
+      "revoked": true,
+      "createdAt": "2026-12-13T22:07:37+08:00"
+    },
+    {
+      "token": "lj_rt_43ed63bd05d85b340ac62581b911b2ec",
+      "userId": "u_tch",
+      "exp": 1797775665775,
+      "revoked": false,
+      "createdAt": "2026-12-13T22:07:45+08:00"
+    },
+    {
+      "token": "lj_rt_c91511e0064d88ec676ae9df47dd76db",
+      "userId": "u_stu1",
+      "exp": 1797775740968,
+      "revoked": true,
+      "createdAt": "2026-12-13T22:09:00+08:00"
+    },
+    {
+      "token": "lj_rt_04c7dadc59f77a26d69600b5a66b84b6",
+      "userId": "u_adm",
+      "exp": 1797775749527,
+      "revoked": true,
+      "createdAt": "2026-12-13T22:09:09+08:00"
+    },
+    {
+      "token": "lj_rt_8b7118e67813ccfbcc1f891a21ac1191",
+      "userId": "u_tch",
+      "exp": 1797775757378,
+      "revoked": false,
+      "createdAt": "2026-12-13T22:09:17+08:00"
+    },
+    {
+      "token": "lj_rt_b01f5a7a9ea1bf23cd23d7e524c61540",
+      "userId": "u_adm",
+      "exp": 1797777065934,
+      "revoked": true,
+      "createdAt": "2026-12-13T22:31:05+08:00"
+    },
+    {
+      "token": "lj_rt_09e8d34ad96c603697dd7f35444ff805",
+      "userId": "u_tch",
+      "exp": 1797777216363,
+      "revoked": true,
+      "createdAt": "2026-12-13T22:33:36+08:00"
+    },
+    {
+      "token": "lj_rt_adb2d8aa0304edd197f2ca6ca996b3fc",
+      "userId": "u_stu1",
+      "exp": 1797777351286,
+      "revoked": false,
+      "createdAt": "2026-12-13T22:35:51+08:00"
+    },
+    {
+      "token": "lj_rt_f3f5250a0bfe30cc3aed3661dd47e04a",
+      "userId": "u_stu1",
+      "exp": 1797780053153,
+      "revoked": true,
+      "createdAt": "2026-12-13T23:20:53+08:00"
+    },
+    {
+      "token": "lj_rt_e5c70a2cb5332aaf07cbbdc414a7ac04",
+      "userId": "u_tch",
+      "exp": 1797780055615,
+      "revoked": false,
+      "createdAt": "2026-12-13T23:20:55+08:00"
+    },
+    {
+      "token": "lj_rt_40137ea5df9f050c98741d8f98b6eff4",
+      "userId": "u_stu1",
+      "exp": 1797781594811,
+      "revoked": true,
+      "createdAt": "2026-12-13T23:46:34+08:00"
+    },
+    {
+      "token": "lj_rt_f4dfde203de50b5e04f33be3fc5508ba",
+      "userId": "u_stu1",
+      "exp": 1797781603377,
+      "revoked": false,
+      "createdAt": "2026-12-13T23:46:43+08:00"
+    },
+    {
+      "token": "lj_rt_5c074038409358539b6d3e690516ce78",
+      "userId": "u_adm",
+      "exp": 1797781603387,
+      "revoked": false,
+      "createdAt": "2026-12-13T23:46:43+08:00"
+    },
+    {
+      "token": "lj_rt_fdd1b42da0b4fdcdb49bb7bfef82f070",
+      "userId": "u_adm",
+      "exp": 1797781603722,
+      "revoked": true,
+      "createdAt": "2026-12-13T23:46:43+08:00"
+    },
+    {
+      "token": "lj_rt_5812f8d6cf065035388552af01112169",
+      "userId": "u_tch",
+      "exp": 1797781611518,
+      "revoked": false,
+      "createdAt": "2026-12-13T23:46:51+08:00"
+    },
+    {
+      "token": "lj_rt_a130ad124073359f990ededc635013c0",
+      "userId": "u_tch",
+      "exp": 1797781672489,
+      "revoked": true,
+      "createdAt": "2026-12-13T23:47:52+08:00"
+    },
+    {
+      "token": "lj_rt_1ece08bf590f5052c1fab49940947e20",
+      "userId": "u_adm",
+      "exp": 1797782257054,
+      "revoked": true,
+      "createdAt": "2026-12-13T23:57:37+08:00"
+    },
+    {
+      "token": "lj_rt_c39213465e8d883fec5b994e2e2bee81",
+      "userId": "u_stu1",
+      "exp": 1797783332963,
+      "revoked": true,
+      "createdAt": "2026-12-14T00:15:32+08:00"
+    },
+    {
+      "token": "lj_rt_633a9cbad896254e85fc4dad65b4bd87",
+      "userId": "u_adm",
+      "exp": 1797784824237,
+      "revoked": false,
+      "createdAt": "2026-12-14T00:40:24+08:00"
+    },
+    {
+      "token": "lj_rt_03856e89cddc7ca1c4486dbaeceeb0f3",
+      "userId": "u_adm",
+      "exp": 1797784861193,
+      "revoked": true,
+      "createdAt": "2026-12-14T00:41:01+08:00"
+    },
+    {
+      "token": "lj_rt_7f624a5158bf8ec00941101513e67d21",
+      "userId": "u_tch",
+      "exp": 1797784869422,
+      "revoked": true,
+      "createdAt": "2026-12-14T00:41:09+08:00"
+    },
+    {
+      "token": "lj_rt_2249480423434ff0a925a9845b8b4d6c",
+      "userId": "u_stu1",
+      "exp": 1797784876540,
+      "revoked": false,
+      "createdAt": "2026-12-14T00:41:16+08:00"
+    },
+    {
+      "token": "lj_rt_20c8e8c390ba2432f126bf6fa844f9c5",
+      "userId": "u_stu1",
+      "exp": 1797828970865,
+      "revoked": true,
+      "createdAt": "2026-12-14T12:56:10+08:00"
+    },
+    {
+      "token": "lj_rt_2049b3de95e0df75ca124e4487306820",
+      "userId": "u_tch",
+      "exp": 1797829847056,
+      "revoked": true,
+      "createdAt": "2026-12-14T13:10:47+08:00"
+    },
+    {
+      "token": "lj_rt_81e8286e937fa6bad387d5bb080dcae3",
+      "userId": "u_adm",
+      "exp": 1797829943089,
+      "revoked": true,
+      "createdAt": "2026-12-14T13:12:23+08:00"
+    },
+    {
+      "token": "lj_rt_45a06fda4f6d0106188872c56290fd7f",
+      "userId": "u_stu1",
+      "exp": 1797830438426,
+      "revoked": true,
+      "createdAt": "2026-12-14T13:20:38+08:00"
+    },
+    {
+      "token": "lj_rt_e84fa7f2646c44112d0373b4adcdfc0c",
+      "userId": "u_adm",
+      "exp": 1797830462053,
+      "revoked": false,
+      "createdAt": "2026-12-14T13:21:02+08:00"
+    },
+    {
+      "token": "lj_rt_8d0da2ae3cb94103d17bfa2edcc9c4aa",
+      "userId": "u_stu1",
+      "exp": 1797831174980,
+      "revoked": false,
+      "createdAt": "2026-12-14T13:32:54+08:00"
+    },
+    {
+      "token": "lj_rt_af944354f8d62fc58d7bd2d29e408e97",
+      "userId": "u_adm",
+      "exp": 1797831183791,
+      "revoked": false,
+      "createdAt": "2026-12-14T13:33:03+08:00"
+    },
+    {
+      "token": "lj_rt_f016f3be025e8c09da4603849589cca6",
+      "userId": "u_tch",
+      "exp": 1797831189959,
+      "revoked": false,
+      "createdAt": "2026-12-14T13:33:09+08:00"
+    },
+    {
+      "token": "lj_rt_b0457aa67a047d3c68915de544f64689",
+      "userId": "u_stu1",
+      "exp": 1797831328207,
+      "revoked": false,
+      "createdAt": "2026-12-14T13:35:28+08:00"
+    },
+    {
+      "token": "lj_rt_c47a1f493d9e2edd9e95cec19f4bcb56",
+      "userId": "u_adm",
+      "exp": 1797831337987,
+      "revoked": false,
+      "createdAt": "2026-12-14T13:35:37+08:00"
+    },
+    {
+      "token": "lj_rt_fc968a6cddc17305701532d07513be4d",
+      "userId": "u_tch",
+      "exp": 1797831344187,
+      "revoked": false,
+      "createdAt": "2026-12-14T13:35:44+08:00"
+    },
+    {
+      "token": "lj_rt_abb433444887805a1cb3f9f64a76d933",
+      "userId": "u_tch",
+      "exp": 1797840722824,
+      "revoked": true,
+      "createdAt": "2026-12-14T16:12:02+08:00"
+    },
+    {
+      "token": "lj_rt_9c100beae7bb6f5964cb9de459ff1f4f",
+      "userId": "u_adm",
+      "exp": 1797840758293,
+      "revoked": true,
+      "createdAt": "2026-12-14T16:12:38+08:00"
+    },
+    {
+      "token": "lj_rt_edea5b5ce13d34ecdc44c14b66a52abe",
+      "userId": "u_stu1",
+      "exp": 1797840791134,
+      "revoked": true,
+      "createdAt": "2026-12-14T16:13:11+08:00"
+    },
+    {
+      "token": "lj_rt_0b88e67bf8b5815b8dec25dc80f0a0c1",
+      "userId": "u_tch",
+      "exp": 1797844451314,
+      "revoked": false,
+      "createdAt": "2026-12-14T17:14:11+08:00"
+    },
+    {
+      "token": "lj_rt_2052d557f21f55e3821af5b7a90f2b14",
+      "userId": "u_tch",
+      "exp": 1797845126749,
+      "revoked": true,
+      "createdAt": "2026-12-14T17:25:26+08:00"
+    },
+    {
+      "token": "lj_rt_0dfd4c1d14d689ea18cd755550276d95",
+      "userId": "u_adm",
+      "exp": 1797845143892,
+      "revoked": true,
+      "createdAt": "2026-12-14T17:25:43+08:00"
+    },
+    {
+      "token": "lj_rt_b61f3d5d2ba558a5689ffc8312a7fc3a",
+      "userId": "u_stu1",
+      "exp": 1797845187653,
+      "revoked": false,
+      "createdAt": "2026-12-14T17:26:27+08:00"
+    },
+    {
+      "token": "lj_rt_72ee69873601aa478119ed7d1e087d56",
+      "userId": "u_tch",
+      "exp": 1797865119011,
+      "revoked": true,
+      "createdAt": "2026-12-14T22:58:39+08:00"
+    },
+    {
+      "token": "lj_rt_277ff3e8e8e946dbd999e1ba95628083",
+      "userId": "u_stu1",
+      "exp": 1797865937434,
+      "revoked": true,
+      "createdAt": "2026-12-14T23:12:17+08:00"
+    },
+    {
+      "token": "lj_rt_455fdb95870c9437e4d899c19509b421",
+      "userId": "u_adm",
+      "exp": 1797866089691,
+      "revoked": true,
+      "createdAt": "2026-12-14T23:14:49+08:00"
+    },
+    {
+      "token": "lj_rt_4f6a2a039440661a6ce05d0f0a1574bf",
+      "userId": "u_stu1",
+      "exp": 1797867047759,
+      "revoked": true,
+      "createdAt": "2026-12-14T23:30:47+08:00"
+    },
+    {
+      "token": "lj_rt_98fd86aef025135378de63507447f897",
+      "userId": "u_adm",
+      "exp": 1797867398699,
+      "revoked": true,
+      "createdAt": "2026-12-14T23:36:38+08:00"
     }
   ],
   "progress": {
@@ -24445,5 +30237,23 @@
       "reviewStatus": "pending",
       "reviewNote": ""
     }
-  ]
+  ],
+  "learningCatalog": [],
+  "learningContents": [],
+  "learningProgress": [],
+  "learningReports": [],
+  "trainingPushLogs": [],
+  "trainingReceipts": [],
+  "trainingPracticumScores": [],
+  "threeInbox": [],
+  "threeProgress": [],
+  "threeBindings": [],
+  "threeOutbox": [],
+  "threeReceipts": [],
+  "threeAlerts": [],
+  "threeSkips": [],
+  "threeSeq": {
+    "inbox": 0,
+    "outbox": 0
+  }
 }

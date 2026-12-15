@@ -17,7 +17,10 @@ import {
   SettingOutlined,
   FileSearchOutlined,
   TeamOutlined,
-  TrophyOutlined
+  TrophyOutlined,
+  AlertOutlined,
+  BellOutlined,
+  BarChartOutlined
 } from '@ant-design/icons';
 
 import Hall from './pages/Hall';
@@ -56,6 +59,17 @@ import MobileWorkbench from './pages/mobile/MobileWorkbench';
 import MobileDocLib from './pages/mobile/MobileDocLib';
 /* 账户导入移动端变体（第四批）：手机可独立完成选文件/粘贴 → 预检 → 导入 → 重试 */
 import MobileAccountsImport from './pages/mobile/MobileAccountsImport';
+/* V2 三端核心移动端页面：刷题、排行榜与解析报告、AI异常分析与埋点、教师学情与通知 */
+import MobilePractice from './pages/mobile/MobilePractice';
+import MobileLeaderboard from './pages/mobile/MobileLeaderboard';
+import MobileAnomalies from './pages/mobile/MobileAnomalies';
+import MobileTeacherOverview from './pages/mobile/MobileTeacherOverview';
+import MobileTeacherNotices from './pages/mobile/MobileTeacherNotices';
+import MobileTeacherMembers from './pages/mobile/MobileTeacherMembers';
+import MobileTeacherMemberDetail from './pages/mobile/MobileTeacherMemberDetail';
+import MobileTeacherAi from './pages/mobile/MobileTeacherAi';
+import MobileWrongPractice from './pages/mobile/MobileWrongPractice';
+import MobileReports from './pages/mobile/MobileReports';
 
 /** 侧栏分组：把 10 个一级入口按使用场景收敛成三组，减少横向扫描成本 */
 export type MenuGroup = 'learn' | 'compose' | 'manage';
@@ -84,25 +98,102 @@ export interface AppRouteConfig {
 }
 
 export const ROUTES: AppRouteConfig[] = [
-  /* 教师端收敛为「查看学生考试情况 + 考试成绩」：考试大厅/错题本/命题工具/文档库/考试发布
-     只对管理员（及大厅/错题对学生）开放，教师不出现入口，路由守卫也拦。roles 白名单缺省=所有角色。 */
+  /* 考试大厅与错题本仅面向学员端（管理员端核心是发布/学习方案/AI出题组卷/异常分析） */
   {
     path: '/hall',
     element: <Hall />,
     mobile: <MobileHall />,
     perm: 'exam:read',
-    roles: ['student', 'admin'],
-    menu: { label: '考试大厅', icon: <DashboardOutlined />, group: 'learn' }
+    roles: ['student'],
+    menu: { label: '题库与考试', icon: <DashboardOutlined />, group: 'learn' }
   },
   {
     path: '/wrong',
     element: <WrongBook />,
     mobile: <MobileWrongBook />,
     perm: 'wrongbook:manage',
-    roles: ['student', 'admin'],
+    roles: ['student'],
     menu: { label: '错题本', icon: <BookOutlined />, group: 'learn' }
   },
-  { path: '/workbench', element: <Workbench />, mobile: <MobileWorkbench />, perm: 'question:create', roles: ['admin'], menu: { label: 'AI 命题工作台', icon: <RobotOutlined />, group: 'compose' } },
+  {
+    path: '/wrong/practice',
+    element: <MobileWrongPractice />,
+    mobile: <MobileWrongPractice />,
+    perm: 'wrongbook:manage',
+    roles: ['student'],
+    parent: '/wrong'
+  },
+  {
+    path: '/practice/:bankId',
+    element: <MobilePractice />,
+    mobile: <MobilePractice />,
+    perm: 'exam:read',
+    roles: ['student'],
+    parent: '/hall'
+  },
+  {
+    path: '/leaderboard',
+    element: <MobileLeaderboard />,
+    mobile: <MobileLeaderboard />,
+    roles: ['student', 'teacher'],
+    menu: { label: '排行榜', icon: <TrophyOutlined />, group: 'learn' }
+  },
+  {
+    path: '/reports',
+    element: <MobileReports />,
+    mobile: <MobileReports />,
+    roles: ['student'],
+    parent: '/me'
+  },
+  {
+    path: '/teacher-overview',
+    element: <MobileTeacherOverview />,
+    mobile: <MobileTeacherOverview />,
+    perm: 'stats:read',
+    roles: ['teacher'],
+    menu: { label: '全班学情', icon: <BarChartOutlined />, group: 'manage' }
+  },
+  {
+    path: '/teacher-notices',
+    element: <MobileTeacherNotices />,
+    mobile: <MobileTeacherNotices />,
+    perm: 'stats:read',
+    roles: ['teacher'],
+    parent: '/me'
+  },
+  {
+    path: '/teacher-members',
+    element: <MobileTeacherMembers />,
+    mobile: <MobileTeacherMembers />,
+    perm: 'stats:read',
+    roles: ['teacher'],
+    menu: { label: '班级成员', icon: <TeamOutlined />, group: 'manage' }
+  },
+  {
+    path: '/teacher-members/:userId',
+    element: <MobileTeacherMemberDetail />,
+    mobile: <MobileTeacherMemberDetail />,
+    perm: 'stats:read',
+    roles: ['teacher'],
+    parent: '/teacher-members'
+  },
+  {
+    path: '/teacher-ai',
+    element: <MobileTeacherAi />,
+    mobile: <MobileTeacherAi />,
+    perm: 'stats:read',
+    roles: ['teacher'],
+    menu: { label: 'AI 教学助手', icon: <RobotOutlined />, group: 'manage' }
+  },
+  {
+    path: '/anomalies',
+    element: <MobileAnomalies />,
+    mobile: <MobileAnomalies />,
+    perm: 'grading:manage',
+    roles: ['admin'],
+    menu: { label: 'AI 异常分析', icon: <AlertOutlined />, group: 'manage' }
+  },
+  { path: '/workbench', element: <Workbench />, mobile: <MobileWorkbench />, perm: 'question:create', roles: ['admin'], menu: { label: '发布题库与试卷', icon: <RobotOutlined />, group: 'compose' } },
   { path: '/ai-bank', element: <AiBank />, mobile: <MobileAiBank />, perm: 'question:read', roles: ['admin'], menu: { label: 'AI 题库', icon: <DatabaseOutlined />, group: 'compose' } },
   { path: '/doclib', element: <DocLib />, mobile: <MobileDocLib />, perm: 'doclib:read', roles: ['admin'], menu: { label: '文档库', icon: <FolderOpenOutlined />, group: 'compose' } },
   { path: '/publish', element: <Publish />, mobile: <MobilePublish />, perm: 'exam:manage', roles: ['admin'], menu: { label: '考试发布', icon: <SendOutlined />, group: 'manage' } },

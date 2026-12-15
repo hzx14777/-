@@ -1,516 +1,362 @@
 /**
- * 移动端 AI 题库
- *
- * 与 PC 版共用 /api/v1/ai-bank/summary、/api/v1/ai-bank/questions 与
- * PUT /api/v1/ai-bank/questions/:id/status 同一份题库、同一套上架 / 下架 / 归档操作，
- * 检索维度也与 PC 完全一致：学科、章节、知识点、题型、难度、状态、关键词。
- *
- * 差异只在信息密度：PC 是「步骤条 + 5 张统计卡 + 分类分布 + 7 个筛选控件 + 9 列表格 + 侧边详情」，
- * 移动端收敛为「4 格统计 + 可点分类分布（点即筛选）+ 搜索 + 状态 chips + 学科层级抽屉 + 题目卡 + 全屏详情」。
+ * 管理员端：学习方案上传解析（支持 .zip/.md/.txt/.json 多周方案）& 方向题库管理（含题库预览抽屉）
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App as AntApp, Button, Drawer, Input, Select } from 'antd';
-import { FilterOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { useEffect, useState } from 'react';
+import { App as AntApp, Checkbox, Drawer, Input, Select } from 'antd';
+import { ArrowRightOutlined, EyeOutlined, UploadOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
-import { dict, dictOptions } from '../../constants/dictionary';
-import { formatAnswer, formatDateTime } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
-import StatusBadge from './MobileBadge';
+import { StatusTag } from '../../components';
 
-const PAGE_SIZE = 10;
-
-type Filters = {
-  courseId?: string;
-  chapterId?: string;
-  kpId?: string;
-  type?: string;
-  difficulty?: string;
-  status?: string;
-  kw?: string;
-};
-
-const STATUS_QUICK: [string, string][] = [
-  ['', '全部'],
-  ['published', '已上架'],
-  ['offline', '已下架'],
-  ['archived', '已归档']
+const DIRECTION_OPTS = [
+  { value: 'course_websec', label: '网络安全方向', courseName: 'Web 安全' },
+  { value: 'course_dev', label: '警务应用开发方向', courseName: '应用开发' },
+  { value: 'course_forensics', label: '电子取证方向', courseName: '电子取证' }
 ];
 
 export default function MobileAiBank() {
-  const { message: msg } = AntApp.useApp();
+  const nav = useNavigate();
+  const { message } = AntApp.useApp();
 
-  const [summary, setSummary] = useState<any>({ total: 0, byStatus: {}, byType: {}, byDifficulty: {}, courses: [], jobs: 0 });
-  const [meta, setMeta] = useState<any>({ courses: [], chapters: [] });
-  const [rows, setRows] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const [hub, setHub] = useState<any>(null);
+  const [selectedCourse, setSelectedCourse] = useState<string>('ALL');
 
-  const [filters, setFilters] = useState<Filters>({});
-  const [kwInput, setKwInput] = useState('');
-  const [filterOpen, setFilterOpen] = useState(false);
+  /* 上传多周学习方案抽屉 */
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [title, setTitle] = useState('');
+  const [courseId, setCourseId] = useState('course_websec');
+  const [fileName, setFileName] = useState('');
+  const [base64Content, setBase64Content] = useState('');
+  const [autoCreateBanks, setAutoCreateBanks] = useState(true);
+  const [clearMock, setClearMock] = useState(false);
 
-  const [detail, setDetail] = useState<any>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
+  /* 题库预览抽屉 */
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewData, setPreviewData] = useState<any>(null);
+  const [previewType, setPreviewType] = useState<string>('');
+  const [previewBankId, setPreviewBankId] = useState<string>('');
 
-  const activeCount = useMemo(
-    () => Object.values(filters).filter((v) => v !== undefined && v !== '').length,
-    [filters]
-  );
-
-  const query = useMemo(() => {
-    const p = new URLSearchParams();
-    Object.entries(filters).forEach(([k, v]) => {
-      if (v !== undefined && v !== '') p.set(k, String(v));
-    });
-    p.set('page', String(page));
-    p.set('pageSize', String(PAGE_SIZE));
-    return p.toString();
-  }, [filters, page]);
-
-  const loadSummary = useCallback(() => {
-    endpoints.aiBankSummary().then(setSummary).catch(() => {});
-  }, []);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    endpoints
-      .aiBankQuestions(query)
-      .then((r: any) => {
-        setRows((prev) => (page > 1 ? [...prev, ...(r.items || [])] : r.items || []));
-        setTotal(r.total || 0);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [query, page]);
+  const load = () => endpoints.v2AdminPublishHub().then(setHub).catch(() => {});
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, []);
 
-  useEffect(() => {
-    endpoints.meta().then(setMeta).catch(() => {});
-    loadSummary();
-  }, [loadSummary]);
-
-  /** 点击分类分布 / 快捷 chips：同值再点一次即取消，和 PC 的 allowClear 行为一致 */
-  const toggle = (key: keyof Filters, value?: string) => {
-    setPage(1);
-    setFilters((f) => {
-      const next: Filters = { ...f };
-      if (!value || f[key] === value) {
-        delete next[key];
-      } else {
-        next[key] = value;
-      }
-      // 层级联动：换学科清空章节与知识点，换章节清空知识点（与 PC 一致）
-      if (key === 'courseId') {
-        delete next.chapterId;
-        delete next.kpId;
-      }
-      if (key === 'chapterId') delete next.kpId;
-      return next;
-    });
+  const openBankPreview = async (bankId: string, type = '') => {
+    setPreviewBankId(bankId);
+    setPreviewType(type);
+    setPreviewOpen(true);
+    setPreviewData(null);
+    const r = await endpoints.v2PreviewBank(bankId, `page=1&pageSize=30${type ? `&type=${type}` : ''}`);
+    setPreviewData(r);
   };
 
-  const reset = () => {
-    setPage(1);
-    setKwInput('');
-    setFilters({});
+  const handleFileChange = (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const f = ev.target.files?.[0];
+    if (!f) return;
+    setFileName(f.name);
+    if (!title) setTitle(f.name.replace(/\.[^.]+$/, ''));
+    const reader = new FileReader();
+    reader.onload = () => {
+      setBase64Content(String(reader.result || ''));
+    };
+    reader.readAsDataURL(f);
   };
 
-  const applyKw = () => {
-    setPage(1);
-    setFilters((f) => ({ ...f, kw: kwInput.trim() || undefined }));
-  };
-
-  const chapterOptions = useMemo(() => {
-    const list = (meta.chapters || []).filter((c: any) => !filters.courseId || c.courseId === filters.courseId);
-    return list.map((c: any) => ({ value: c.id, label: c.name }));
-  }, [meta, filters.courseId]);
-
-  const kpOptions = useMemo(() => {
-    const ch = (meta.chapters || []).find((c: any) => c.id === filters.chapterId);
-    const list = ch
-      ? ch.kps
-      : (meta.chapters || []).filter((c: any) => !filters.courseId || c.courseId === filters.courseId).flatMap((c: any) => c.kps);
-    return (list || []).map((k: any) => ({ value: k.id, label: k.name }));
-  }, [meta, filters.courseId, filters.chapterId]);
-
-  const changeStatus = async (q: any, status: string) => {
+  const handleUpload = async () => {
+    if (!fileName || !base64Content) {
+      message.warning('请先选择要上传的压缩包或学习方案文件');
+      return;
+    }
+    const dir = DIRECTION_OPTS.find((d) => d.value === courseId) || DIRECTION_OPTS[0];
+    setUploading(true);
     try {
-      await endpoints.setAiBankStatus(q.id, status);
-      msg.success(`「${String(q.stem || '').slice(0, 12)}…」已${dict('questionStatus', status).label.replace('已', '')}`);
+      const r = await endpoints.v2UploadPlanPackage({
+        title: title.trim() || fileName.replace(/\.[^.]+$/, ''),
+        courseId: dir.value,
+        courseName: dir.courseName,
+        direction: dir.label,
+        fileName,
+        base64Content,
+        autoCreateBanks,
+        clearMock,
+        seedActivity: clearMock
+      });
+      message.success(`解析成功：共划分 ${r.weeks.length} 周、${r.totalQuestions} 道真题，已生成 ${r.createdBankCount} 套题库`);
+      setUploadOpen(false);
+      setFileName('');
+      setBase64Content('');
+      setTitle('');
       load();
-      loadSummary();
-      setDetail((d: any) => (d && d.id === q.id ? { ...d, status } : d));
-    } catch {
-      /* 接口层已提示 */
+    } finally {
+      setUploading(false);
     }
   };
 
-  const openDetail = (q: any) => {
-    setDetail(q);
-    setDetailOpen(true);
-  };
+  if (!hub) return <PageLoading tip="正在加载学习方案与题库…" minHeight={280} />;
 
-  const s = summary || {};
-  const byType = s.byType || {};
-  const byDifficulty = s.byDifficulty || {};
+  const plans: any[] = hub.plans || [];
+  const banks: any[] = hub.banks || [];
+  const visiblePlans = selectedCourse === 'ALL' ? plans : plans.filter((p) => p.courseId === selectedCourse);
+  const visibleBanks = selectedCourse === 'ALL' ? banks : banks.filter((b) => b.courseId === selectedCourse);
 
   return (
-    <div className="m-ai-page">
-      <div className="m-sc-head">
-        <div className="m-sc-title">
-          <h2>AI 题库</h2>
-          <span>审核通过的题目统一入库管理</span>
-        </div>
-        <button type="button" className="m-sc-refresh" aria-label="刷新" onClick={load} disabled={loading}>
-          <ReloadOutlined spin={loading} />
-        </button>
-      </div>
-
-      <div className="m-sc-stats">
-        <div className="m-sc-stat">
-          <span>题库总量</span>
-          <b>
-            {s.total || 0}
-            <i>题 · 来源 {s.jobs || 0} 个命题任务</i>
-          </b>
-        </div>
-        <div className="m-sc-stat">
-          <span>已上架</span>
-          <b>
-            {s.byStatus?.published || 0}
-            <i>题 · 可用于组卷</i>
-          </b>
-        </div>
-        <div className="m-sc-stat">
-          <span>已下架</span>
-          <b>
-            {s.byStatus?.offline || 0}
-            <i>题 · 暂不参与组卷</i>
-          </b>
-        </div>
-        <div className="m-sc-stat">
-          <span>已归档</span>
-          <b>{s.byStatus?.archived || 0}</b>
+    <>
+      <div className="zm-top">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div className="zm-tabs">
+            <button type="button" className={`zm-tab${selectedCourse === 'ALL' ? ' on' : ''}`} onClick={() => setSelectedCourse('ALL')}>
+              全部方向
+            </button>
+            {DIRECTION_OPTS.map((d) => (
+              <button
+                key={d.value}
+                type="button"
+                className={`zm-tab${selectedCourse === d.value ? ' on' : ''}`}
+                onClick={() => setSelectedCourse(d.value)}
+              >
+                {d.courseName}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="kb-pill-btn pri"
+            style={{ height: 30, padding: '0 11px', fontSize: 12 }}
+            onClick={() => setUploadOpen(true)}
+          >
+            <UploadOutlined />
+            <span>上传方案</span>
+          </button>
         </div>
       </div>
 
-      {/* 分类分布：点分类即筛选，与 PC 的「分类分布 + 题型/难度下拉」等价 */}
-      <div className="m-card m-ai-dist">
-        <div className="m-card-title">
-          分类分布
-          <span className="m-sub">点分类可直接筛选</span>
+      <div className="zm-sec-hd" style={{ marginTop: 4 }}>
+        <h3>学习方案</h3>
+      </div>
+
+      {visiblePlans.length === 0 ? (
+        <div className="m-card" style={{ padding: '24px 14px' }}>
+          <PageEmpty description="暂无学习方案，点击右上角「上传方案」导入多周压缩包" />
         </div>
-        <div className="m-ai-dist-row">
-          <span className="lb">题型</span>
-          <div className="m-ai-dist-chips">
-            {dictOptions('questionType').map((o) => {
-              const n = byType[o.value] || 0;
-              return (
-                <button
-                  key={o.value}
-                  type="button"
-                  className={`m-chip${filters.type === o.value ? ' on' : ''}${n === 0 ? ' zero' : ''}`}
-                  onClick={() => toggle('type', o.value)}
-                >
-                  {o.label} {n}
-                </button>
-              );
-            })}
+      ) : (
+        visiblePlans.map((p) => (
+          <article key={p.id} className="kb-exam-item">
+            <div className="kb-exam-top" style={{ justifyContent: 'space-between' }}>
+              <h4 className="kb-exam-title">{p.title}</h4>
+              <span className="kb-tag mint">共 {p.weekCount || (p.weeks || []).length} 周</span>
+            </div>
+            <div className="kb-exam-meta">
+              <span>{p.courseName}</span>
+              <span>解析真题 {p.totalQuestions || 0} 道</span>
+              {p.sourceFile && <span>来源：{p.sourceFile}</span>}
+            </div>
+            <div className="kb-exam-foot">
+              <span className="kb-exam-time">
+                {(p.weeks || []).slice(0, 3).map((w: any) => w.chapterName).join(' / ')}
+                {(p.weeks || []).length > 3 ? ' …' : ''}
+              </span>
+              <button
+                type="button"
+                className="kb-pill-btn pri"
+                onClick={() => nav(`/workbench?mode=generate&planId=${p.id}`)}
+              >
+                发布题库
+              </button>
+            </div>
+          </article>
+        ))
+      )}
+
+      <div className="zm-sec-hd">
+        <h3>章节题库</h3>
+        <span>{visibleBanks.length} 套</span>
+      </div>
+
+      {visibleBanks.length === 0 ? (
+        <div className="m-card" style={{ padding: '24px 14px' }}>
+          <PageEmpty description="暂无题库" />
+        </div>
+      ) : (
+        visibleBanks.map((b) => (
+          <article key={b.id} className="kb-exam-item">
+            <div className="kb-exam-top">
+              <span className={`kb-tag ${b.published ? 'mint' : 'orange'}`}>{b.published ? '已发放' : '未发放'}</span>
+              <h4 className="kb-exam-title">{b.title}</h4>
+            </div>
+            <div className="kb-exam-meta">
+              <span>{b.courseName} · {b.chapterName} · 共 {b.questionCount || 0} 题</span>
+            </div>
+            <div className="kb-exam-foot">
+              <button type="button" className="kb-pill-btn gray" onClick={() => openBankPreview(b.id)}>
+                <EyeOutlined />
+                <span>预览题库</span>
+              </button>
+              <button
+                type="button"
+                className="kb-pill-btn soft"
+                onClick={() => nav(`/workbench?mode=compose&bankId=${b.id}`)}
+              >
+                <span>发布试卷</span>
+                <ArrowRightOutlined style={{ fontSize: 10 }} />
+              </button>
+            </div>
+          </article>
+        ))
+      )}
+
+      {/* 上传多周学习方案压缩包抽屉 */}
+      <Drawer
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        placement="bottom"
+        height="auto"
+        title="上传学习方案与题库包"
+        styles={{ body: { padding: '14px 16px 26px' } }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>方案文件</div>
+            <label
+              style={{
+                display: 'block',
+                padding: '18px 12px',
+                borderRadius: 12,
+                border: '1.5px dashed #1677ff',
+                background: '#f5f9ff',
+                textAlign: 'center',
+                cursor: 'pointer'
+              }}
+            >
+              <input
+                type="file"
+                accept=".zip,.md,.txt,.json"
+                onChange={handleFileChange}
+                style={{ display: 'none' }}
+              />
+              <UploadOutlined style={{ fontSize: 22, color: '#1677ff' }} />
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#1677ff', marginTop: 6 }}>
+                {fileName || '选择 .zip / .md / .txt / .json 文件'}
+              </div>
+            </label>
           </div>
-        </div>
-        <div className="m-ai-dist-row">
-          <span className="lb">难度</span>
-          <div className="m-ai-dist-chips">
-            {dictOptions('difficulty').map((o) => {
-              const n = byDifficulty[o.value] || 0;
-              return (
-                <button
-                  key={o.value}
-                  type="button"
-                  className={`m-chip${filters.difficulty === o.value ? ' on' : ''}${n === 0 ? ' zero' : ''}`}
-                  onClick={() => toggle('difficulty', o.value)}
-                >
-                  {o.label} {n}
-                </button>
-              );
-            })}
+
+          <div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>专业方向</div>
+            <Select
+              style={{ width: '100%' }}
+              size="large"
+              value={courseId}
+              onChange={setCourseId}
+              options={DIRECTION_OPTS.map((d) => ({ value: d.value, label: d.label }))}
+            />
           </div>
+
+          <div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>方案名称</div>
+            <Input size="large" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="如：25网二 Web安全 13 周学习方案" />
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <Checkbox checked={autoCreateBanks} onChange={(e) => setAutoCreateBanks(e.target.checked)}>
+              解析后一次自动生成全部周次的对应题库
+            </Checkbox>
+            <Checkbox checked={clearMock} onChange={(e) => setClearMock(e.target.checked)}>
+              导入前清空旧模拟数据（仅保留本次上传的真题）
+            </Checkbox>
+          </div>
+
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={handleUpload}
+            style={{
+              width: '100%',
+              height: 44,
+              borderRadius: 999,
+              border: 'none',
+              background: '#1677ff',
+              color: '#fff',
+              fontSize: 14.5,
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
+          >
+            {uploading ? '正在解压并解析全部章节与真题…' : '开始上传并解析生成'}
+          </button>
         </div>
-        {(s.courses || []).length > 0 && (
-          <div className="m-ai-dist-row">
-            <span className="lb">学科</span>
-            <div className="m-ai-dist-chips">
-              {(s.courses || []).map((c: any) => (
+      </Drawer>
+
+      {/* 题库预览抽屉 */}
+      <Drawer
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        placement="bottom"
+        height="85vh"
+        title={previewData?.bank?.title || '题库预览'}
+        styles={{ body: { padding: '12px 14px 24px', background: '#f5f7fa' } }}
+      >
+        {!previewData ? (
+          <PageLoading tip="正在加载题库题目…" minHeight={200} />
+        ) : (
+          <>
+            <div className="m-chips">
+              {[
+                ['', `全部 ${Object.values(previewData.byType || {}).reduce((a: any, b: any) => a + b, 0)}`],
+                ['single', `单选 ${previewData.byType?.single || 0}`],
+                ['multiple', `多选 ${previewData.byType?.multiple || 0}`],
+                ['judge', `判断 ${previewData.byType?.judge || 0}`],
+                ['essay', `论述 ${previewData.byType?.essay || 0}`]
+              ].map(([t, lbl]) => (
                 <button
-                  key={c.id}
+                  key={t || 'all'}
                   type="button"
-                  className={`m-chip${filters.courseId === c.id ? ' on' : ''}`}
-                  onClick={() => toggle('courseId', c.id)}
+                  className={`m-chip${previewType === t ? ' on' : ''}`}
+                  onClick={() => openBankPreview(previewBankId, t)}
                 >
-                  {c.name} {c.count}
+                  {lbl}
                 </button>
               ))}
             </div>
-          </div>
-        )}
-      </div>
 
-      <div className="m-ai-bar">
-        <Input
-          allowClear
-          prefix={<SearchOutlined style={{ color: '#A3B0C2' }} />}
-          placeholder="题干 / 解析关键词"
-          className="m-mg-search m-ai-search"
-          value={kwInput}
-          onChange={(e) => setKwInput(e.target.value)}
-          onPressEnter={applyKw}
-        />
-        <Button className="m-ai-filter-btn" onClick={() => setFilterOpen(true)}>
-          <FilterOutlined /> 筛选{activeCount > 0 ? ` ${activeCount}` : ''}
-        </Button>
-      </div>
-
-      <div className="m-chips m-mg-sub-chips">
-        {STATUS_QUICK.map(([k, label]) => (
-          <button
-            key={k || 'all'}
-            type="button"
-            className={`m-chip${(filters.status || '') === k ? ' on' : ''}`}
-            onClick={() => {
-              setPage(1);
-              setFilters((f) => {
-                const next = { ...f };
-                if (k) next.status = k;
-                else delete next.status;
-                return next;
-              });
-            }}
-          >
-            {label}
-          </button>
-        ))}
-        <span className="m-hint m-mg-count">共 {total} 题</span>
-      </div>
-
-      {activeCount > 0 && (
-        <button type="button" className="m-ai-reset" onClick={reset}>
-          已选 {activeCount} 个条件 · 清除全部
-        </button>
-      )}
-
-      {loading && rows.length === 0 && <PageLoading tip="正在加载题库…" minHeight={220} />}
-
-      {!loading && rows.length === 0 && (
-        <PageEmpty description="AI 题库暂无符合条件的题目，可在 AI 命题工作台生成" />
-      )}
-
-      {rows.map((r: any) => {
-        const kps: string[] = r.kpNames || [];
-        return (
-          <article className="m-ai-card" key={r.id} onClick={() => openDetail(r)}>
-            <div className="m-ai-tags">
-              <StatusBadge kind="questionType" value={r.type} />
-              <StatusBadge kind="difficulty" value={r.difficulty} />
-              <StatusBadge kind="questionStatus" value={r.status} />
-              <span className="m-hint m-ai-time">{formatDateTime(r.createdAt)}</span>
-            </div>
-            <p className="m-ai-stem">{r.stem}</p>
-            <div className="m-ai-meta">
-              {r.courseName || '-'} · {r.chapterName || '-'}
-            </div>
-            {kps.length > 0 && (
-              <div className="m-ai-kps">
-                {kps.slice(0, 3).map((n) => (
-                  <span className="m-mg-tag" key={n}>{n}</span>
-                ))}
-                {kps.length > 3 && <span className="m-mg-tag">+{kps.length - 3}</span>}
-              </div>
-            )}
-            <div className="m-ai-acts" onClick={(e) => e.stopPropagation()}>
-              <button type="button" className="m-mg-act" onClick={() => openDetail(r)}>
-                查看
-              </button>
-              {r.status !== 'published' && (
-                <button type="button" className="m-mg-act primary" onClick={() => changeStatus(r, 'published')}>
-                  上架
-                </button>
-              )}
-              {r.status === 'published' && (
-                <button type="button" className="m-mg-act" onClick={() => changeStatus(r, 'offline')}>
-                  下架
-                </button>
-              )}
-              {r.status !== 'archived' && (
-                <button type="button" className="m-mg-act danger" onClick={() => changeStatus(r, 'archived')}>
-                  归档
-                </button>
-              )}
-            </div>
-          </article>
-        );
-      })}
-
-      {rows.length > 0 && rows.length < total && (
-        <div className="m-sc-more">
-          <Button block loading={loading} onClick={() => setPage(page + 1)}>
-            加载更多（{rows.length}/{total}）
-          </Button>
-        </div>
-      )}
-
-      {/* 学科 / 章节 / 知识点：PC 的三个下拉在移动端收进抽屉，避免顶部堆 7 个控件 */}
-      <Drawer
-        title="按学科层级筛选"
-        placement="bottom"
-        height="auto"
-        open={filterOpen}
-        onClose={() => setFilterOpen(false)}
-        rootClassName="m-drawer"
-        styles={{ body: { padding: '4px 14px 18px' } }}
-        destroyOnClose
-      >
-        <div className="m-ai-form">
-          <label>
-            <span>学科 / 课程</span>
-            <Select
-              allowClear
-              placeholder="全部学科"
-              style={{ width: '100%' }}
-              value={filters.courseId}
-              options={(meta.courses || []).map((c: any) => ({ value: c.id, label: c.name }))}
-              onChange={(v) => toggle('courseId', v)}
-            />
-          </label>
-          <label>
-            <span>章节</span>
-            <Select
-              allowClear
-              placeholder={filters.courseId ? '全部章节' : '先选学科可缩小范围'}
-              style={{ width: '100%' }}
-              value={filters.chapterId}
-              options={chapterOptions}
-              onChange={(v) => toggle('chapterId', v)}
-            />
-          </label>
-          <label>
-            <span>知识点</span>
-            <Select
-              allowClear
-              placeholder={filters.chapterId ? '全部知识点' : '全部知识点'}
-              style={{ width: '100%' }}
-              value={filters.kpId}
-              options={kpOptions}
-              onChange={(v) => toggle('kpId', v)}
-            />
-          </label>
-        </div>
-        <div className="m-ai-form-acts">
-          <button type="button" className="m-mg-act" onClick={reset}>
-            清空全部条件
-          </button>
-          <button type="button" className="m-mg-act primary" onClick={() => setFilterOpen(false)}>
-            查看 {total} 题
-          </button>
-        </div>
-      </Drawer>
-
-      {/* 题目详情：PC 是 640 宽的侧边抽屉，移动端改为 92% 底部面板，题干/选项/答案/解析/溯源完整保留 */}
-      <Drawer
-        title="题目详情"
-        placement="bottom"
-        height="92%"
-        open={detailOpen}
-        onClose={() => setDetailOpen(false)}
-        rootClassName="m-drawer"
-        styles={{ body: { padding: '0 14px 24px' } }}
-        destroyOnClose
-      >
-        {detail && (
-          <div className="m-ai-detail">
-            <div className="m-ai-tags">
-              <StatusBadge kind="questionType" value={detail.type} />
-              <StatusBadge kind="difficulty" value={detail.difficulty} />
-              <StatusBadge kind="questionStatus" value={detail.status} />
-              <span className="m-badge pri">AI 生成</span>
-            </div>
-
-            <p className="m-ai-dstem">{detail.stem}</p>
-
-            {(detail.options || []).length > 0 && (
-              <div className="m-ai-opts">
-                {(detail.options || []).map((o: any) => (
-                  <div className={`m-ai-opt${detail.answer === o.id ? ' right' : ''}`} key={o.id}>
-                    <b>{o.id}.</b> {o.content}
-                    {detail.answer === o.id && <span className="m-badge ok">正确答案</span>}
+            {(previewData.items || []).map((q: any, idx: number) => (
+              <div key={q.id} className="m-card" style={{ padding: 13 }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                  <span className="kb-tag blue">#{idx + 1}</span>
+                  <StatusTag kind="questionType" value={q.type} />
+                  <span style={{ fontSize: 11.5, color: '#8c98ad' }}>{q.id}</span>
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: '#111827', lineHeight: 1.55 }}>{q.stem}</div>
+                {(q.options || []).length > 0 && (
+                  <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: '#4b5563' }}>
+                    {q.options.map((o: any) => (
+                      <div key={o.id}>
+                        <b>{o.id}.</b> {o.content}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+                <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#f8fafc', fontSize: 12.5, lineHeight: 1.55 }}>
+                  <div>
+                    <b style={{ color: '#059669' }}>参考答案：</b>
+                    {Array.isArray(q.answer) ? q.answer.join('、') : q.answer === 'T' ? '正确' : q.answer === 'F' ? '错误' : String(q.answer || '')}
+                  </div>
+                  {q.analysis && (
+                    <div style={{ marginTop: 4, color: '#475569' }}>
+                      <b>解析：</b>
+                      {q.analysis.slice(0, 180)}
+                      {q.analysis.length > 180 ? '…' : ''}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
-
-            <div className="m-ai-info">
-              <div className="m-ai-row">
-                <span className="lb">答案</span>
-                <span className="vl">{formatAnswer(detail.answer, detail.type) || '-'}</span>
-              </div>
-              <div className="m-ai-row">
-                <span className="lb">解析</span>
-                <span className="vl">{detail.analysis || '-'}</span>
-              </div>
-              <div className="m-ai-row">
-                <span className="lb">学科 / 章节</span>
-                <span className="vl">{detail.courseName || '-'} / {detail.chapterName || '-'}</span>
-              </div>
-              <div className="m-ai-row">
-                <span className="lb">知识点</span>
-                <span className="vl">{(detail.kpNames || []).join('、') || '-'}</span>
-              </div>
-              <div className="m-ai-row">
-                <span className="lb">来源任务</span>
-                <span className="vl mono">{detail.sourceJobId || '-'}</span>
-              </div>
-              <div className="m-ai-row">
-                <span className="lb">审核人 / 时间</span>
-                <span className="vl">{detail.reviewedBy || '-'} / {formatDateTime(detail.reviewedAt)}</span>
-              </div>
-              <div className="m-ai-row">
-                <span className="lb">正文溯源</span>
-                <span className="vl">
-                  {detail.trace
-                    ? `章节 ${detail.trace.chapterId} · 哈希 ${detail.trace.bodyHash} · 模型 ${detail.trace.model}`
-                    : '-'}
-                </span>
-              </div>
-              <div className="m-ai-row">
-                <span className="lb">入库时间</span>
-                <span className="vl">{formatDateTime(detail.createdAt)}</span>
-              </div>
-            </div>
-
-            <div className="m-ai-dacts">
-              {detail.status !== 'published' && (
-                <button type="button" className="m-gr-submit" onClick={() => changeStatus(detail, 'published')}>
-                  上架到题库
-                </button>
-              )}
-              {detail.status === 'published' && (
-                <button type="button" className="m-mg-act" onClick={() => changeStatus(detail, 'offline')}>
-                  下架
-                </button>
-              )}
-              {detail.status !== 'archived' && (
-                <button type="button" className="m-mg-act danger" onClick={() => changeStatus(detail, 'archived')}>
-                  归档
-                </button>
-              )}
-            </div>
-          </div>
+            ))}
+          </>
         )}
       </Drawer>
-    </div>
+    </>
   );
 }

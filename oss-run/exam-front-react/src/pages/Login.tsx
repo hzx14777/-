@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { message } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { setAccess, setStoredUser } from '../api/request';
+import { offlineLogin } from '../api/offlineDemo';
 import { useSession } from '../contexts/session';
 import { pageIn } from '../utils/motion';
 import { config, stripBase } from '../env';
@@ -81,13 +82,18 @@ export default function Login() {
     }
     setBusy(true);
     try {
-      const res = await fetch(`${config.apiBaseUrl}/api/v1/auth/password/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ account: loginId, password, redirect })
-      });
-      const j = await res.json();
+      let j: any;
+      if (config.offlineDemo) {
+        j = await offlineLogin(loginId, password, redirect);
+      } else {
+        const res = await fetch(`${config.apiBaseUrl}/api/v1/auth/password/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ account: loginId, password, redirect })
+        });
+        j = await res.json();
+      }
       if (j.code !== 'OK') {
         setErr(j.message || '登录失败，请稍后重试');
         setBusy(false);
@@ -102,7 +108,8 @@ export default function Login() {
       /* 教师端已收敛为「查看学生考试情况 + 成绩」：默认大厅对其不可见，
          若落点是大厅（默认或无显式深链），改到考试管理；显式深链仍尊重用户去向。 */
       const roles: string[] = r.user?.roles || [];
-      if (roles.includes('teacher') && (target === '/hall' || target === '/wrong')) target = '/manage';
+      if (roles.includes('admin') && (target === '/hall' || target === '/wrong')) target = '/publish';
+      else if (roles.includes('teacher') && (target === '/hall' || target === '/wrong')) target = '/teacher-overview';
       nav(target, { replace: true });
     } catch (ex: unknown) {
       setErr((ex as Error)?.message || '登录失败，请稍后重试');
@@ -155,10 +162,16 @@ export default function Login() {
         </form>
 
         <p className="gh-foot">
-          刚接触平台？
-          <a className="gh-link" onClick={() => message.info('账号由教务统一发放，首次登录请联系教务管理员')}>
-            账号由教务统一发放
-          </a>
+          {config.offlineDemo ? (
+            <span>离线演示版 · 学员 2023011 / 教师 T1001 / 管理员 admin（密码 123456）</span>
+          ) : (
+            <>
+              刚接触平台？
+              <a className="gh-link" onClick={() => message.info('账号由教务统一发放，首次登录请联系教务管理员')}>
+                账号由教务统一发放
+              </a>
+            </>
+          )}
         </p>
       </div>
     </div>

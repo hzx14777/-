@@ -13,6 +13,7 @@
 import { message } from 'antd';
 import { config, appPath } from '../env';
 import type { ApiEnvelope, ApiErrorCode } from '../types/api';
+import { offlineApi } from './offlineDemo';
 
 export const APP_CODE = config.appCode;
 export const ENV = config.env;
@@ -65,6 +66,7 @@ let refreshing: Promise<boolean> | null = null;
  * 单飞执行，并发请求只触发一次轮换；Cookie 由浏览器自动携带，前端不参与传递。
  */
 export async function refreshSession(): Promise<boolean> {
+  if (config.offlineDemo) return false;
   if (!refreshing) {
     refreshing = (async () => {
       try {
@@ -107,6 +109,14 @@ interface RequestOptions {
  * 响应信封本身的解析与错误处理在下方统一完成。
  */
 export async function api<T = any>(path: string, opts: RequestOptions = {}): Promise<T> {
+  if (config.offlineDemo) {
+    try {
+      return (await offlineApi(path, opts)) as T;
+    } catch (err: any) {
+      message.error(err?.message || '操作失败');
+      throw new ApiError('OFFLINE_ERR', err?.message || '操作失败', 'offline');
+    }
+  }
   const send = async (): Promise<ApiEnvelope<T>> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (getAccess()) headers.Authorization = `Bearer ${getAccess()}`;

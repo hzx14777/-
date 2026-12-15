@@ -477,11 +477,11 @@ export default function MobileAnswer() {
         <button
           type="button"
           className="m-exam-nav primary"
-          disabled={cur >= total - 1}
-          onClick={() => go(cur + 1)}
+          disabled={submitting}
+          onClick={() => (cur >= total - 1 ? doSubmit() : go(cur + 1))}
         >
-          下一题
-          <RightOutlined />
+          {cur >= total - 1 ? '提交' : '下一题'}
+          {cur < total - 1 && <RightOutlined />}
         </button>
       </footer>
 

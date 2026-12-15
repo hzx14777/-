@@ -12,6 +12,7 @@ import { DeviceProvider } from './device';
 import { theme } from './constants/theme';
 import './styles.css';
 import './mobile.css';
+import './mobile-kaoshibao.css';
 
 dayjs.locale('zh-cn');
 

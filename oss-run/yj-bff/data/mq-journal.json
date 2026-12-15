@@ -1,0 +1,24 @@
+{
+  "pending": [],
+  "processed": [
+    {
+      "id": "mq_2b5ec926",
+      "topic": "notice.exam_anomaly",
+      "payload": {
+        "title": "陈志豪（2023015）在「第 5 周网络安全周考（Linux 基础命令）」存在异常考试行为",
+        "content": "管理员已核实确认：该学员在作答期间累计切屏 6 次，且每次切回后均在 5 秒内完成作答，存在疑似查资料风险，请管理员核实后决定是否通知教师。",
+        "studentId": "u_stu5",
+        "studentName": "陈志豪"
+      },
+      "idempotencyKey": "anomaly:anom_2",
+      "attempts": 0,
+      "enqueuedAt": "2026-12-13T15:46:43.394Z",
+      "status": "acked",
+      "handledAt": "2026-12-13T15:46:43.410Z"
+    }
+  ],
+  "dlq": [],
+  "dedupKeys": [
+    "anomaly:anom_2"
+  ]
+}
