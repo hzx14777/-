@@ -29,8 +29,8 @@ timeout /t 30 >nul
 
 echo [4/5] 启动微服务 ...
 set "JAVA=%JAVA_HOME%\bin\java.exe"
-set "BE=C:\Users\24243\Desktop\考试平台2\oss-run\exam-platform-master\exam-back"
-set "LOG=C:\Users\24243\Desktop\考试平台2\oss-run\run-logs"
+set "BE=C:\Users\24243\Desktop\考试项目\oss-run\exam-platform-master\exam-back"
+set "LOG=C:\Users\24243\Desktop\考试项目\oss-run\run-logs"
 if not exist "%LOG%" mkdir "%LOG%"
 
 start "auth"         /min "%JAVA%" -Xmx512m -jar "%BE%\ruoyi-auth\target\ruoyi-auth.jar" --server.port=9300 --dubbo.protocol.port=20880 --spring.profiles.active=dev > "%LOG%\ruoyi-auth.log" 2>&1
@@ -52,7 +52,7 @@ echo 等待服务注册到 Nacos（约 90 秒）...
 timeout /t 90 >nul
 
 echo [5/5] 启动前端 ...
-cd /d "C:\Users\24243\Desktop\考试平台2\oss-run\exam-platform-master\exam-front"
+cd /d "C:\Users\24243\Desktop\考试项目\oss-run\exam-platform-master\exam-front"
 start "exam-front" /min cmd /c "npm run dev"
 
 echo.
@@ -76,7 +76,7 @@ echo 已停止 Java 服务与前端。MySQL/Redis/Nacos 如无需保留可手动
 pause
 """
 
-base = r"C:\Users\24243\Desktop\考试平台2\oss-run"
+base = r"C:\Users\24243\Desktop\考试项目\oss-run"
 for name, content in [("start-all.bat", BAT), ("stop-all.bat", STOP)]:
     with open(os.path.join(base, name), "w", encoding="utf-8", newline="\r\n") as f:
         f.write(content)

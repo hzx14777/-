@@ -21,6 +21,7 @@ import {
 } from 'antd';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { endpoints } from '../api';
+import { useSyncRefresh } from '../contexts/sync';
 import { formatDateTime, formatPercent, formatScore } from '../utils/format';
 import { PageContainer, PageLoading, Section, StatCard, DataTable } from '../components';
 
@@ -70,6 +71,9 @@ export default function Scores() {
   useEffect(() => {
     load();
   }, [load]);
+
+  /* 服务端实时同步：学员交卷 / AI 评分 / 阅卷确认 → 成绩中心自动刷新 */
+  useSyncRefresh(['exam.submitted', 'exam.graded', 'exam.ai_scored'], () => load(), 500);
 
   useEffect(() => {
     endpoints.exams(1, 100).then((r: any) => setExams(r.items || [])).catch(() => {});

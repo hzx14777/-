@@ -6,21 +6,50 @@ import { Avatar } from 'antd';
 import { HeartFilled, HeartOutlined, RightOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import PageLoading from '../../components/PageLoading';
+import PageError from '../../components/PageError';
 import PageEmpty from '../../components/PageEmpty';
 
 export default function MobileTeacherMembers() {
   const nav = useNavigate();
   const [items, setItems] = useState<any[] | null>(null);
   const [filter, setFilter] = useState<'all' | 'followed' | 'risk'>('all');
+  const [loadError, setLoadError] = useState(false);
 
-  const load = () => endpoints.v2TeacherMembers().then((r: any) => setItems(r.items || [])).catch(() => {});
+  const load = () => {
+    setLoadError(false);
+    endpoints
+      .v2TeacherMembers()
+      .then((r: any) => setItems(r.items || []))
+      .catch(() => setLoadError(true));
+  };
 
   useEffect(() => {
     load();
   }, []);
 
-  if (!items) return <PageLoading tip="正在加载班级学员…" minHeight={280} />;
+  /* 服务端实时同步：学员交卷、刷题、错题重写、阅卷确认与关注变化时，成员列表自动刷新 */
+  useSyncRefresh(
+    ['exam.submitted', 'exam.graded', 'exam.ai_scored', 'practice.submitted', 'wrong.submitted', 'teacher.follow', 'exam.published'],
+    () => load()
+  );
+
+  if (!items) {
+    if (loadError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="班级学员加载失败"
+            description="请检查网络连接后重试"
+            onRetry={load}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载班级学员…" minHeight={280} />;
+  }
 
   const toggleFollow = async (ev: any, userId: string) => {
     ev.stopPropagation();

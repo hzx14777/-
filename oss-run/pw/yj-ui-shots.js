@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const OUT = process.argv[2] || 'C:/Users/24243/Desktop/考试平台2/output/ui-redesign/after';
+const OUT = process.argv[2] || 'C:/Users/24243/Desktop/考试项目/output/ui-redesign/after';
 const BASE = 'http://127.0.0.1';
 
 (async () => {

@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots';
 const REDIS = 'C:/yk-runtime/redis-7.4.0-windows-x64-msys2/redis-cli.exe';
 fs.mkdirSync(OUT, { recursive: true });
 

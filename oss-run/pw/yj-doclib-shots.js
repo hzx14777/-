@@ -1,7 +1,7 @@
 // 文档库最终截图（不产生数据）
 const { chromium } = require('playwright');
 const fs = require('fs');
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/yj-doclib';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/yj-doclib';
 fs.mkdirSync(OUT, { recursive: true });
 
 const login = async (page, name) => {

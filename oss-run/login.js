@@ -47,12 +47,12 @@ function encryptBody(payload, aesKeyStr) {
   if (!code) {
     const r = await req('GET', '/auth/code');
     const d = JSON.parse(r.body).data;
-    fs.writeFileSync('C:/Users/24243/Desktop/考试平台2/oss-run/captcha.png', Buffer.from(d.img, 'base64'));
-    fs.writeFileSync('C:/Users/24243/Desktop/考试平台2/oss-run/captcha.json', JSON.stringify({ uuid: d.uuid }));
+    fs.writeFileSync('C:/Users/24243/Desktop/考试项目/oss-run/captcha.png', Buffer.from(d.img, 'base64'));
+    fs.writeFileSync('C:/Users/24243/Desktop/考试项目/oss-run/captcha.json', JSON.stringify({ uuid: d.uuid }));
     console.log('uuid=' + d.uuid, 'captchaEnabled=' + d.captchaEnabled);
     return;
   }
-  const { uuid } = JSON.parse(fs.readFileSync('C:/Users/24243/Desktop/考试平台2/oss-run/captcha.json'));
+  const { uuid } = JSON.parse(fs.readFileSync('C:/Users/24243/Desktop/考试项目/oss-run/captcha.json'));
   const aesKey = 'AbCdEfGhIjKlMnOpQrStUvWxYz012345';
   const payload = JSON.stringify({
     tenantId: '000000', username: 'admin', password: 'admin123',
@@ -64,7 +64,7 @@ function encryptBody(payload, aesKeyStr) {
   console.log('status', r.status);
   try {
     const j = JSON.parse(r.body);
-    if (j.data && j.data.access_token) fs.writeFileSync('C:/Users/24243/Desktop/考试平台2/oss-run/token.txt', j.data.access_token);
+    if (j.data && j.data.access_token) fs.writeFileSync('C:/Users/24243/Desktop/考试项目/oss-run/token.txt', j.data.access_token);
     console.log(JSON.stringify(j).slice(0, 500));
   } catch (e) { console.log(r.body.slice(0, 400)); }
 })();

@@ -3,7 +3,7 @@ const http = require('http');
 const fs = require('fs');
 
 const BASE = 'http://127.0.0.1:8080';
-const TOKEN = fs.readFileSync('C:/Users/24243/Desktop/考试平台2/oss-run/token.txt', 'utf8').trim();
+const TOKEN = fs.readFileSync('C:/Users/24243/Desktop/考试项目/oss-run/token.txt', 'utf8').trim();
 const CLIENT = 'e5cd7e4891bf95d1d19206ce24a7b32e';
 const EXAM_ID = '2117492907131596801';
 

@@ -4,8 +4,8 @@ set -u
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
 export JAVA_HOME="C:/yk-runtime/jdk-17.0.20.1+1"
 JAVA="$JAVA_HOME/bin/java.exe"
-BE="C:/Users/24243/Desktop/考试平台2/oss-run/exam-platform-master/exam-back"
-LOG="C:/Users/24243/Desktop/考试平台2/oss-run/run-logs"
+BE="C:/Users/24243/Desktop/考试项目/oss-run/exam-platform-master/exam-back"
+LOG="C:/Users/24243/Desktop/考试项目/oss-run/run-logs"
 mkdir -p "$LOG"
 
 run() {

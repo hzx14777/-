@@ -17,8 +17,8 @@ echo.
 echo ============ 2. files ============
 if exist "%ROOT%yj-bff\server.js" (echo   yj-bff\server.js        OK) else (echo   yj-bff\server.js        MISSING)
 if exist "%ROOT%yj-bff\data\db.json" (echo   yj-bff\data\db.json     OK) else (echo   yj-bff\data\db.json     will be created on first run)
-if exist "%ROOT%exam-platform-master\exam-front\dist\index.html" (echo   dist\index.html         OK) else (echo   dist\index.html         MISSING - run build-front.bat)
-if exist "%ROOT%exam-platform-master\exam-front\node_modules\vite" (echo   node_modules            OK) else (echo   node_modules            MISSING - run npm install)
+if exist "%ROOT%exam-front-react\dist\index.html" (echo   dist\index.html         OK) else (echo   dist\index.html         MISSING - run build-front.bat)
+if exist "%ROOT%exam-front-react\node_modules\vite" (echo   node_modules            OK) else (echo   node_modules            MISSING - run npm install)
 
 echo.
 echo ============ 3. port 80 ============

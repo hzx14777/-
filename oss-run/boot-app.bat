@@ -3,8 +3,8 @@ chcp 65001 >nul
 title 砚考 exam-platform 应用层启动（基础设施已在运行）
 set "JAVA_HOME=C:\yk-runtime\jdk-17.0.20.1+1"
 set "JAVA=%JAVA_HOME%\bin\java.exe"
-set "BE=C:\Users\24243\Desktop\考试平台2\oss-run\exam-platform-master\exam-back"
-set "LOG=C:\Users\24243\Desktop\考试平台2\oss-run\run-logs"
+set "BE=C:\Users\24243\Desktop\考试项目\oss-run\exam-platform-master\exam-back"
+set "LOG=C:\Users\24243\Desktop\考试项目\oss-run\run-logs"
 if not exist "%LOG%" mkdir "%LOG%"
 
 echo [1/3] Nacos ...
@@ -27,7 +27,7 @@ start "ai"           /min "%JAVA%" -Xmx512m -jar "%BE%\ruoyi-modules\ruoyi-exam-
 start "gateway"      /min "%JAVA%" -Xmx512m -jar "%BE%\ruoyi-gateway\target\ruoyi-gateway.jar" --server.port=8080 --spring.profiles.active=dev > "%LOG%\ruoyi-gateway.log" 2>&1
 
 echo [3/3] 前端 ...
-cd /d "C:\Users\24243\Desktop\考试平台2\oss-run\exam-platform-master\exam-front"
+cd /d "C:\Users\24243\Desktop\考试项目\oss-run\exam-platform-master\exam-front"
 start "exam-front" /min cmd /c "npm run dev"
 
 echo 已提交启动，等待约 90-120 秒完成注册

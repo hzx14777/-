@@ -42,6 +42,14 @@ for f in "${ROOT}"/yj-bff/*.js; do
   cp "$f" "${PKGROOT}/yj-bff/"
 done
 log "      后端模块: $(cd "${PKGROOT}/yj-bff" && ls *.js | tr '\n' ' ')"
+# 后端子目录模块（运行时 require 的二级目录）：ai-agent（教师端 AI 智能体）、middleware（MQ/Redis 缓存）。
+# 只带代码，不带 data/（运行期数据）、docs/。
+for sub in ai-agent middleware; do
+  if [ -d "${ROOT}/yj-bff/${sub}" ]; then
+    cp -r "${ROOT}/yj-bff/${sub}" "${PKGROOT}/yj-bff/"
+    log "      子目录模块: ${sub}/ ($(cd "${PKGROOT}/yj-bff/${sub}" && ls *.js | tr '\n' ' '))"
+  fi
+done
 # 运维脚本一并打包：scripts/quick-login.js 是「生产没有可用登录方式」时的兜底手段
 # （在目标机 bind 预置凭据），缺了它就只能把口令哈希手工塞进 config/，反而更危险。
 if [ -d "${ROOT}/yj-bff/scripts" ]; then
@@ -61,8 +69,9 @@ fi
 # quick-login.json 含口令哈希，属敏感配置，不进发布包，由运维在目标机按需生成。
 if [ -d "${ROOT}/yj-bff/config" ]; then
   mkdir -p "${PKGROOT}/yj-bff/config"
-  find "${ROOT}/yj-bff/config" -maxdepth 1 -type f ! -name 'quick-login.json' -exec cp {} "${PKGROOT}/yj-bff/config/" \; 2>/dev/null || true
-  log "      包含 config/ 目录（已排除 quick-login.json 等敏感配置）"
+  # 敏感配置不进发布包：quick-login.json 含口令哈希；deepseek.json 含 API Key（服务端用 secrets.json / yj.env 配置）
+  find "${ROOT}/yj-bff/config" -maxdepth 1 -type f ! -name 'quick-login.json' ! -name 'deepseek.json' -exec cp {} "${PKGROOT}/yj-bff/config/" \; 2>/dev/null || true
+  log "      包含 config/ 目录（已排除 quick-login.json、deepseek.json 等敏感配置）"
 fi
 
 # ---------- 2.5 依赖闭合校验：防漏包 ----------
@@ -75,8 +84,8 @@ for f in "${PKGROOT}"/yj-bff/*.js; do
       echo "      缺少依赖: $(basename "$f") -> ./${dep}"
       missing=1
     fi
-  done < <(grep -ohE "require\(['\"]\./[A-Za-z0-9_.-]+['\"]\)" "$f" 2>/dev/null \
-           | sed -E "s/.*\.\/([A-Za-z0-9_.-]+).*/\1/" | sort -u)
+  done < <(grep -ohE "require\(['\"]\./[A-Za-z0-9_./-]+['\"]\)" "$f" 2>/dev/null \
+           | sed -E "s/.*\.\/([A-Za-z0-9_./-]+).*/\1/" | sort -u)
 done
 [ "$missing" = "0" ] || die "后端模块依赖不闭合，已中止打包"
 log "      依赖闭合 ✅"

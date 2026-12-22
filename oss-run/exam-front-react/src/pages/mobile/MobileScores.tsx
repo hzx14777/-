@@ -8,7 +8,7 @@
  * 平台对接展示（流程条 / 同步记录 / 推送按钮 / 同步状态）已按需求下线，移动端同样不呈现。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Drawer, Select } from 'antd';
+import { Button, Drawer } from 'antd';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
@@ -16,9 +16,12 @@ import {
   RightOutlined
 } from '@ant-design/icons';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import { formatDateTime, formatPercent, formatScore } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
+import PageError from '../../components/PageError';
+import MobileSelectSheet from '../../components/MobileSelectSheet';
 
 const LEVEL_TEXT: Record<string, string> = { excellent: '优秀', qualified: '合格', none: '未达标' };
 const TYPE_TEXT: Record<string, string> = { single: '单选', multiple: '多选', judge: '判断', blank: '填空', essay: '简答' };
@@ -37,11 +40,16 @@ export default function MobileScores() {
   const [examId, setExamId] = useState('');
   const [passed, setPassed] = useState<string>('all');
   const [exams, setExams] = useState<any[]>([]);
+  const [examsError, setExamsError] = useState(false);
+  const [examsReload, setExamsReload] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
 
   const [detail, setDetail] = useState<any>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(false);
+  const [lastDetailId, setLastDetailId] = useState('');
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
@@ -54,6 +62,7 @@ export default function MobileScores() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setError(false);
     endpoints
       .teacherScores(query)
       .then((r: any) => {
@@ -61,7 +70,7 @@ export default function MobileScores() {
         setSummary(r.summary || null);
         setTotal(r.total || 0);
       })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, [query, page]);
 
@@ -69,9 +78,24 @@ export default function MobileScores() {
     load();
   }, [load]);
 
+  /* 服务端实时同步：学员交卷 / AI 评分完成 / 阅卷确认 → 成绩中心列表自动刷新 */
+  useSyncRefresh(['exam.submitted', 'exam.graded', 'exam.ai_scored'], () => load(), 500);
+
   useEffect(() => {
-    endpoints.exams(1, 100).then((r: any) => setExams(r.items || [])).catch(() => {});
-  }, []);
+    let alive = true;
+    setExamsError(false);
+    endpoints
+      .exams(1, 100)
+      .then((r: any) => {
+        if (alive) setExams(r.items || []);
+      })
+      .catch(() => {
+        if (alive) setExamsError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [examsReload]);
 
   const changeExam = (v?: string) => {
     setExamId(v || '');
@@ -83,15 +107,26 @@ export default function MobileScores() {
   };
 
   const openDetail = (attemptId: string) => {
+    setLastDetailId(attemptId);
     setDetail(null);
+    setDetailError(false);
     setDetailLoading(true);
     setDetailOpen(true);
     endpoints
       .teacherScore(attemptId)
       .then(setDetail)
-      .catch(() => {})
+      .catch(() => setDetailError(true))
       .finally(() => setDetailLoading(false));
   };
+
+  const examOptions = [
+    { value: '', label: '全部考试', desc: `共 ${exams.length} 场已发布考试` },
+    ...exams.map((e: any) => ({
+      value: e.id,
+      label: e.title,
+      desc: e.courseName ? `${e.courseName}` : undefined
+    }))
+  ];
 
   const s = summary || {};
   const d = detail;
@@ -138,16 +173,24 @@ export default function MobileScores() {
         </div>
       </div>
 
-      <Select
+      <MobileSelectSheet
         className="m-sc-select"
-        allowClear
-        showSearch
+        value={examId}
+        onChange={(v) => changeExam(v)}
         placeholder="全部考试"
-        value={examId || undefined}
-        onChange={changeExam}
-        optionFilterProp="label"
-        options={exams.map((e: any) => ({ value: e.id, label: e.title }))}
+        title="筛选考试"
+        ariaLabel="筛选考试场次"
+        options={examOptions}
       />
+      {examsError && (
+        <PageError
+          compact
+          title="考试列表加载失败"
+          description="当前只能查看全部考试，重试后可筛选场次"
+          onRetry={() => setExamsReload((k) => k + 1)}
+          style={{ marginBottom: 10 }}
+        />
+      )}
 
       <div className="m-chips">
         {PASS_FILTERS.map((f) => (
@@ -163,7 +206,17 @@ export default function MobileScores() {
       </div>
 
       {loading && rows.length === 0 && <PageLoading tip="正在加载成绩…" minHeight={220} />}
-      {!loading && rows.length === 0 && <PageEmpty description="暂无已生效成绩，交卷并完成阅卷后会出现在这里" />}
+      {error && rows.length === 0 && (
+        <PageError
+          title="成绩列表加载失败"
+          description="请检查网络后重试，已有成绩不会丢失"
+          onRetry={load}
+          style={{ marginBottom: 0 }}
+        />
+      )}
+      {!loading && !error && rows.length === 0 && (
+        <PageEmpty description="暂无已生效成绩，交卷并完成阅卷后会出现在这里" />
+      )}
 
       {rows.map((r: any) => (
         <button type="button" className="m-sc-row" key={r.attemptId} onClick={() => openDetail(r.attemptId)}>
@@ -213,6 +266,15 @@ export default function MobileScores() {
         destroyOnClose
       >
         {detailLoading && <PageLoading tip="正在加载成绩…" minHeight={220} />}
+
+        {detailError && !detailLoading && (
+          <PageError
+            title="成绩详情加载失败"
+            description="请检查网络后重试"
+            onRetry={() => detailOpen && openDetail(lastDetailId)}
+            style={{ marginTop: 14 }}
+          />
+        )}
 
         {d && (
           <div>

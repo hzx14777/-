@@ -4,6 +4,13 @@ apply plugin: 'com.android.application'
  * 测试签名（2026-12-12）：读取 android/keystore.properties（不在版本库内时自动降级为 debug 签名）。
  * keystore 为自签名测试证书，仅供安装验证；正式分发需换成单位统一证书。
  */
+/* 版本号单一来源（P1-09）：由 scripts/mobile/version.mjs 写入 android/version.properties，本文件不再手写版本 */
+def versionPropsFile = rootProject.file('version.properties')
+def versionProps = new Properties()
+if (versionPropsFile.exists()) {
+    versionPropsFile.withInputStream { versionProps.load(it) }
+}
+
 def keystorePropsFile = rootProject.file('keystore.properties')
 def keystoreProps = new Properties()
 if (keystorePropsFile.exists()) {
@@ -17,8 +24,8 @@ android {
         applicationId "cn.edu.jy.exam"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "1.1.4"
+        versionCode Integer.parseInt(versionProps.getProperty('VERSION_CODE', '1'))
+        versionName versionProps.getProperty('VERSION_NAME', '0.0.0')
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

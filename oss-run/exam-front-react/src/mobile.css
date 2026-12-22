@@ -22,6 +22,7 @@ html.yj-mobile body {
 /* 首帧：判定为移动端时先把底色铺上，避免白屏闪一下 */
 html.yj-mobile #root {
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--yj-bg);
 }
 

@@ -26,7 +26,7 @@ const gw = require('./gateway-adapter');
 const scores = require('./scores');
 /* 账号批量导入：CSV/JSON 解析、逐行校验、文件内 + 库内去重、skip/update 两种冲突策略 */
 const accountsImport = require('./accounts-import');
-const { gradeAttempt, gradeQuestion, similarity, selfCheck, round1, uid, seededShuffle } = require('./engine');
+const { gradeAttempt, summarizeAttempt, gradeQuestion, similarity, selfCheck, round1, uid, seededShuffle } = require('./engine');
 const { verifyPassword, hashPassword, randomPassword, checkPassword, HASH_INFO } = require('./auth');
 /* 登录增强：预置凭据（口令不出服务端）与谷歌账号登录（OAuth 2.0 + PKCE） */
 const quickLogin = require('./quick-login');
@@ -36,15 +36,66 @@ const { createJitProvisioner } = require('./jit-provision');
 /* 内部密钥集中加载（密钥管理方案 v1）：YJ_SECRETS_FILE(600) 优先，环境变量兜底；
    轮换期间 current + previous 双密钥重叠。任何日志只输出 sha256 指纹，绝不回显明文。 */
 const secretsMgr = require('./secrets');
+/* 学生答案上传前的防篡改校验：拒绝客户端提交本地分数/报告/通过结论等字段 */
+const { findClientScoreFields } = require('./score-guard');
 const { createV2Domain } = require('./v2-mobile-domain');
+/* 三端实时数据同步中心（SSE 长连接广播：学生/教师/管理员任一写入 → 服务端处理 → 实时推送到对应端） */
+const { createSyncHub } = require('./sync-hub');
+/* 考试防作弊 · 页面切换检测状态机（方案 A：客户端采集 + 服务端权威判定 + 心跳兜底） */
+const { createProctoring } = require('./proctoring');
+/* 学生端考试 · 异常作答监测服务（数据埋点 + 服务端规则校验 + 教师端通知转发） */
+const { createAnswerMonitor } = require('./answer-monitor');
+/* 主观题 AI 评分：复用教师端 AI 的 DeepSeek 配置与客户端，独立队列/状态机 */
+const aiConfigLoader = require('./ai-agent/config');
+const deepseekClient = require('./ai-agent/deepseek-client');
+const {
+  createAiGrader,
+  STATUS: AI_GRADING_STATUS,
+  parseGradeApiRequest,
+  gradeQuestionWithAI,
+  scorePointsOf,
+  normalizeWeights,
+  blankAnswerGrade,
+  gradeApiErrorInfo,
+  API_FAILURE_MESSAGES
+} = require('./ai-grader');
 const SEC = secretsMgr.load({ file: process.env.YJ_SECRETS_FILE, env: process.env });
+const AI_GRADING_ENABLED = String(process.env.YJ_AI_GRADING_ENABLED === undefined ? '1' : process.env.YJ_AI_GRADING_ENABLED) !== '0';
+/* 评分专用覆写：默认沿用教师端 AI 的 DeepSeek 配置，可用 YJ_AI_GRADING_* 独立指定模型/密钥/温度 */
+const AI_GRADING_BASE_CONFIG = aiConfigLoader.loadConfig({
+  env: process.env,
+  secrets: SEC,
+  /* 与教师端 AI 助手共用 config/deepseek.json（可用 YJ_DEEPSEEK_CONFIG 覆盖） */
+  localFile: aiConfigLoader.resolveLocalConfigFile(process.env)
+});
+const AI_GRADING_CONFIG = (() => {
+  const base = AI_GRADING_BASE_CONFIG;
+  const rawTemp = process.env.YJ_AI_GRADING_TEMPERATURE;
+  const temp = rawTemp !== undefined && rawTemp !== '' && Number.isFinite(Number(rawTemp))
+    ? Math.min(1, Math.max(0, Number(rawTemp)))
+    : base.temperature;
+  return {
+    ...base,
+    apiKey: String(process.env.YJ_AI_GRADING_API_KEY || base.apiKey || '').trim(),
+    baseUrl: String(process.env.YJ_AI_GRADING_BASE_URL || base.baseUrl || 'https://api.deepseek.com')
+      .trim()
+      .replace(/\/+$/, ''),
+    model: String(process.env.YJ_AI_GRADING_MODEL || base.model || 'deepseek-chat').trim(),
+    temperature: temp,
+    /* 默认启用 DeepSeek JSON Output；若切换到不支持的兼容服务可设 YJ_AI_GRADING_JSON_MODE=0 关闭 */
+    jsonMode: String(process.env.YJ_AI_GRADING_JSON_MODE === undefined ? '1' : process.env.YJ_AI_GRADING_JSON_MODE) !== '0'
+  };
+})();
 
 const PORT = Number(process.env.YJ_PORT || 80);
 const HOST = process.env.YJ_HOST || '0.0.0.0';
 const STARTED_AT = new Date().toISOString();
 /* 支持独立数据目录：联调 / 验收可起隔离实例，不碰演示库（不设置时沿用 data/） */
 const DATA_DIR = process.env.YJ_DATA_DIR ? path.resolve(process.env.YJ_DATA_DIR) : path.join(__dirname, 'data');
-const v2Domain = createV2Domain({ dataDir: DATA_DIR });
+/* 三端实时同步中心：先于 v2 域创建，供 v2 接口与主服务各写入点共用同一事件序号与在线连接表 */
+const syncHub = createSyncHub({ dataDir: DATA_DIR });
+/* corsHeaders 供 v2 域模块给 SSE 响应补 CORS 头（函数声明提升，真正调用发生在请求期；App 壳跨域流式必需） */
+const v2Domain = createV2Domain({ dataDir: DATA_DIR, secrets: SEC, corsHeaders, syncHub });
 /* 前端生产产物（vite build 输出），由本服务同源托管，避免依赖 vite dev server */
 const DIST = process.env.YJ_DIST || path.join(__dirname, '..', 'exam-front-react', 'dist');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
@@ -77,7 +128,9 @@ const CONFIG = (() => {
   const c = {
     appCode: process.env.YJ_APP_CODE || 'exam',
     sourcePlatform: 'exam',
-    platformKey: process.env.YJ_PLATFORM_KEY || 'yj-demo-platform-key',
+    /* 安全加固（2026-12-15）：不再提供公开的默认平台密钥（原 yj-demo-platform-key）。
+       未显式配置 YJ_PLATFORM_KEY / config.json platformKey 时，平台密钥直连通道整体关闭（fail-closed）。 */
+    platformKey: process.env.YJ_PLATFORM_KEY || '',
     sso: {
       mode: process.env.YJ_SSO_MODE || 'mock', // mock = 本服务内置联调认证中心；real = 论坛统一认证
       baseUrl: process.env.YJ_SSO_BASE_URL || `http://127.0.0.1:${process.env.YJ_PORT || 80}/sso`,
@@ -86,6 +139,9 @@ const CONFIG = (() => {
       /* §7.4 回调地址白名单：默认只允许本平台回调路径，跨域部署时用 YJ_SSO_REDIRECT_HOSTS 追加主机 */
       redirectPath: process.env.YJ_SSO_REDIRECT_PATH || '/yj/sso/callback',
       redirectHosts: (process.env.YJ_SSO_REDIRECT_HOSTS || '').split(',').map((x) => x.trim()).filter(Boolean),
+      /* P1-10 App 回跳白名单（自定义 scheme）：App 形态授权后由系统浏览器跳回壳内，逐字符匹配 */
+      appRedirects: (process.env.YJ_SSO_APP_REDIRECTS || 'cn.edu.jy.exam://sso/callback')
+        .split(',').map((x) => x.trim()).filter(Boolean),
       /* 对外基址（M1）：授权入口必须是绝对地址。留空则按请求 Host 拼，跨机/经网关部署时必须显式指定 */
       publicBase: process.env.YJ_SSO_PUBLIC_BASE || process.env.YJ_PUBLIC_BASE || ''
     },
@@ -153,8 +209,9 @@ const CONFIG = (() => {
     gateway: {
       platformCode: process.env.YJ_GATEWAY_PLATFORM_CODE || 'exam',
       /* 直连联调用的平台密钥：与网关注入头并列的第二条可信通道（gateway-adapter 分支①）。
-         缺此字段时 verifyGatewayRequest 无法识别 X-Platform-Key，服务态接口只能经网关调用。 */
-      platformKey: process.env.YJ_PLATFORM_KEY || 'yj-demo-platform-key',
+         缺此字段时 verifyGatewayRequest 无法识别 X-Platform-Key，服务态接口只能经网关调用。
+         安全加固：默认空串（不再内置公开默认值），未配置即拒绝平台密钥直连。 */
+      platformKey: process.env.YJ_PLATFORM_KEY || '',
       /* 网关公网入口（部署报告：http://8.138.246.181）；为空时所有出站调用直接拒绝，不外发 */
       publicBase: process.env.YJ_GATEWAY_PUBLIC_BASE || '',
       /* 严格模式：=1 时所有 /api/v1/exam/* 请求必须携带有效内部签名，禁止直连。
@@ -307,6 +364,57 @@ const CONFIG = (() => {
       /* 对账：比对推送流水与回执，缺哪条补推哪条（只补不改、可重复执行） */
       reconcileEnabled: process.env.YJ_TRAINING_RECONCILE !== '0'
     }
+    ,
+    /*
+     * 考试防作弊 · 页面切换检测（方案 A，见《警院智慧考试平台防作弊页面切换检测方案》）
+     * 所有阈值均可配置：YJ_PROCTOR_* 环境变量或 config.json 的 proctor 节。
+     * 默认：离开阈值 0 秒，首次离开立即警告、第二次立即判定作弊嫌疑并通知两端；不做时间窗归并/失焦延迟；心跳 10 秒/超时 25 秒。
+     */
+    proctor: {
+      enabled: process.env.YJ_PROCTOR_ENABLED !== '0',
+      warnThreshold: Number(process.env.YJ_PROCTOR_WARN_THRESHOLD || 1),
+      cheatThreshold: Number(process.env.YJ_PROCTOR_CHEAT_THRESHOLD || 2),
+      /* 第二次（达到 cheatThreshold）离开时立即自动提交试卷并锁定作答；设为 0 可关闭，仅告警不交卷 */
+      autoSubmitOnCheat: process.env.YJ_PROCTOR_AUTO_SUBMIT_ON_CHEAT !== '0',
+      /* 移动端小窗/悬浮窗单独计数：首次警告、第二次判定作弊并自动交卷（与切屏计数互不混合） */
+      smallWindowWarnThreshold: Number(process.env.YJ_PROCTOR_SMALL_WINDOW_WARN_THRESHOLD || 1),
+      smallWindowCheatThreshold: Number(process.env.YJ_PROCTOR_SMALL_WINDOW_CHEAT_THRESHOLD || 2),
+      /* 默认 0 秒阈值：不设置归并窗口与失焦确认延迟；仅在显式配置时才启用旧行为 */
+      mergeWindowMs: Number(process.env.YJ_PROCTOR_MERGE_WINDOW_MS || 0),
+      blurConfirmMs: Number(process.env.YJ_PROCTOR_BLUR_CONFIRM_MS || 0),
+      heartbeatIntervalMs: Number(process.env.YJ_PROCTOR_HEARTBEAT_INTERVAL_MS || 10000),
+      heartbeatTimeoutMs: Number(process.env.YJ_PROCTOR_HEARTBEAT_TIMEOUT_MS || 25000),
+      heartbeatSweepMs: Number(process.env.YJ_PROCTOR_HEARTBEAT_SWEEP_MS || 5000),
+      rateLimitPerMinute: Number(process.env.YJ_PROCTOR_RATE_LIMIT_PER_MINUTE || 120),
+      maxEventsPerRequest: Number(process.env.YJ_PROCTOR_MAX_EVENTS_PER_REQUEST || 200)
+    },
+    /*
+     * 学生端考试 · 异常作答监测（埋点识别 + 服务端校验 + 教师端通知）
+     * 阈值均可通过 YJ_ANSWER_* 环境变量或 config.json 的 answerMonitor 节配置；
+     * 默认偏保守（连续同选 5 题、同题同一选项停留 120 秒、重复内容最短 3 字、答案不符最短 12 字且无主题词重合）。
+     */
+    answerMonitor: {
+      enabled: process.env.YJ_ANSWER_MONITOR_ENABLED !== '0',
+      ruleVersion: process.env.YJ_ANSWER_RULE_VERSION || 'v1',
+      sameOptionStreakThreshold: Number(process.env.YJ_ANSWER_SAME_OPTION_STREAK || 5),
+      sameOptionDwellMs: Number(process.env.YJ_ANSWER_SAME_OPTION_DWELL_MS || 120000),
+      dwellCheckMs: Number(process.env.YJ_ANSWER_DWELL_CHECK_MS || 5000),
+      textDebounceMs: Number(process.env.YJ_ANSWER_TEXT_DEBOUNCE_MS || 1500),
+      flushIntervalMs: Number(process.env.YJ_ANSWER_FLUSH_INTERVAL_MS || 15000),
+      maxBatchSize: Number(process.env.YJ_ANSWER_MAX_BATCH_SIZE || 20),
+      repeatMinLength: Number(process.env.YJ_ANSWER_REPEAT_MIN_LENGTH || 3),
+      repeatCharRatio: Number(process.env.YJ_ANSWER_REPEAT_CHAR_RATIO || 0.8),
+      repeatPatternMinRepeats: Number(process.env.YJ_ANSWER_REPEAT_PATTERN_MIN_REPEATS || 3),
+      repeatPatternMaxUnit: Number(process.env.YJ_ANSWER_REPEAT_PATTERN_MAX_UNIT || 6),
+      mismatchMinLength: Number(process.env.YJ_ANSWER_MISMATCH_MIN_LENGTH || 12),
+      mismatchMinStemTerms: Number(process.env.YJ_ANSWER_MISMATCH_MIN_STEM_TERMS || 2),
+      mismatchMaxOverlap: Number(process.env.YJ_ANSWER_MISMATCH_MAX_OVERLAP || 0),
+      mismatchCheckOtherQuestions: process.env.YJ_ANSWER_MISMATCH_CHECK_OTHER !== '0',
+      rateLimitPerMinute: Number(process.env.YJ_ANSWER_RATE_LIMIT_PER_MINUTE || 120),
+      maxEventsPerRequest: Number(process.env.YJ_ANSWER_MAX_EVENTS_PER_REQUEST || 50),
+      maxAnomaliesPerAttempt: Number(process.env.YJ_ANSWER_MAX_ANOMALIES_PER_ATTEMPT || 100),
+      notifyTeacher: process.env.YJ_ANSWER_NOTIFY_TEACHER !== '0'
+    }
   };
   try {
     const f = path.join(__dirname, 'config.json');
@@ -332,6 +440,18 @@ const CONFIG = (() => {
       }
       if (o.learning) Object.assign(c.learning, o.learning);
       if (o.training) Object.assign(c.training, o.training);
+      if (o.proctor && typeof o.proctor === 'object') {
+        for (const [k, v] of Object.entries(o.proctor)) {
+          if (k.startsWith('_') || v === undefined || v === null || v === '') continue;
+          c.proctor[k] = v;
+        }
+      }
+      if (o.answerMonitor && typeof o.answerMonitor === 'object') {
+        for (const [k, v] of Object.entries(o.answerMonitor)) {
+          if (k.startsWith('_') || v === undefined || v === null || v === '') continue;
+          c.answerMonitor[k] = v;
+        }
+      }
       /* 三平台通道：密钥同样只认非空值，避免 config.json 里的空格位覆盖环境变量注入的真密钥 */
       if (o.threePlatform) {
         for (const [k, v] of Object.entries(o.threePlatform)) {
@@ -475,6 +595,11 @@ function normalize(db) {
   db.inbox = db.inbox || [];
   db.outbox = db.outbox || [];
   db.sessions = db.sessions || [];
+  /* 防作弊：每份答卷一条违规汇总记录（页面切换警告/作弊嫌疑、时间线、通知状态、复核信息） */
+  db.proctorRecords = Array.isArray(db.proctorRecords) ? db.proctorRecords : [];
+  /* 异常作答监测：逐题异常明细（学生/考试/题目/作答时间/答案内容/异常类型/触发规则）与上报批次流水 */
+  db.answerAnomalies = Array.isArray(db.answerAnomalies) ? db.answerAnomalies : [];
+  db.answerMonitorBatches = Array.isArray(db.answerMonitorBatches) ? db.answerMonitorBatches : [];
   /* 文档库：教师/管理员基于题库勾选生成的试卷与练习 */
   db.documents = db.documents || [];
   /* 学习平台对接：学习内容目录 / 学习内容痕迹 / 学习进度汇总 / 上报批次流水 */
@@ -528,11 +653,25 @@ function sign(payload) {
   const mac = crypto.createHmac('sha256', SECRET).update(body).digest('base64url').slice(0, 24);
   return `${body}.${mac}`;
 }
+/* 定长、定时安全比较，避免通过响应耗时逐字节猜测签名/密钥 */
+function timingSafeEqualStr(a, b) {
+  const x = Buffer.from(String(a == null ? '' : a), 'utf8');
+  const y = Buffer.from(String(b == null ? '' : b), 'utf8');
+  if (x.length !== y.length) return false;
+  return crypto.timingSafeEqual(x, y);
+}
+/* 平台间共享密钥校验：未配置时一律拒绝（避免「空密钥 == 空请求头」被绕过），配置后定时安全比较 */
+function platformKeyOk(presented) {
+  const expect = String(CONFIG.platformKey || '');
+  return !!expect && timingSafeEqualStr(String(presented || ''), expect);
+}
 function verify(token) {
   if (!token || !token.includes('.')) return null;
-  const [body, mac] = token.split('.');
+  const parts = String(token).split('.');
+  if (parts.length !== 2) return null;
+  const [body, mac] = parts;
   const expect = crypto.createHmac('sha256', SECRET).update(body).digest('base64url').slice(0, 24);
-  if (mac !== expect) return null;
+  if (!timingSafeEqualStr(mac, expect)) return null;
   try {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     if (p.exp < Date.now()) return { expired: true };
@@ -556,6 +695,109 @@ const iso = (d) => {
 };
 const userById = (id) => DB.users.find((u) => u.id === id);
 DB = load();
+
+/* ---------------- 主观题 AI 评分实例 ----------------
+ * 交卷后入队异步批改；AI 进入终态后由服务端自动生成最终成绩（无需教师确认），见 finalizeAttemptAfterAi。 */
+const aiGrader = createAiGrader({
+  getDB: () => DB,
+  save: () => save(),
+  recompute: (a) => recomputeAttemptAfterAi(a),
+  /* AI 评分终态回调：自动转为 graded、计算双达标/准入并完成下游同步 */
+  onFinished: (a, aiStatus) => {
+    try {
+      finalizeAttemptAfterAi(a, aiStatus);
+    } catch (e) {
+      logLine(`[AI-GRADING][ERROR] 自动生效异常 attempt=${a && a.id} ${e && e.message ? e.message : e}`);
+    }
+  },
+  nowIso: () => iso(now()),
+  log: (m) => logLine(m),
+  config: AI_GRADING_CONFIG,
+  client: deepseekClient,
+  enabled: AI_GRADING_ENABLED,
+  concurrency: Number(process.env.YJ_AI_GRADING_CONCURRENCY) || 2,
+  timeoutMs: Number(process.env.YJ_AI_GRADING_TIMEOUT_MS) || 60000
+});
+
+/* ---------------- 主观题 AI 评分接口（POST /api/v1/ai/grade-essay）限制 ----------------
+ * 进程内限流 + 并发保护；多实例部署时仍需在网关/入口层叠加限流。
+ * 鉴权：X-AI-Grade-Key（YJ_AI_GRADE_API_KEY）或 X-Platform-Key（YJ_PLATFORM_KEY 回退），
+ *       或教师/管理员登录态（grading:manage）。规范见 docs/ai-grading-api.md。 */
+const AI_GRADE_API_RPM = Math.max(1, Number(process.env.YJ_AI_GRADE_API_RPM) || 60);
+const AI_GRADE_API_CONCURRENCY = Math.max(1, Number(process.env.YJ_AI_GRADE_CONCURRENCY) || 4);
+const AI_GRADE_API_TIMEOUT_MS = Math.max(5000, Number(process.env.YJ_AI_GRADE_TIMEOUT_MS) || 60000);
+const AI_GRADE_API_WINDOW_MS = 60 * 1000;
+const aiGradeApiRate = new Map();
+let aiGradeApiActive = 0;
+function aiGradeApiRateOk(key) {
+  const nowMs = Date.now();
+  const rec = aiGradeApiRate.get(key);
+  if (!rec || nowMs - rec.start >= AI_GRADE_API_WINDOW_MS) {
+    aiGradeApiRate.set(key, { start: nowMs, count: 1 });
+    if (aiGradeApiRate.size > 2000) {
+      for (const [k, v] of aiGradeApiRate) {
+        if (nowMs - v.start >= AI_GRADE_API_WINDOW_MS) aiGradeApiRate.delete(k);
+      }
+    }
+    return true;
+  }
+  rec.count += 1;
+  return rec.count <= AI_GRADE_API_RPM;
+}
+
+/* ---------------- 防作弊状态机实例 ----------------
+ * 判定规则、计数、时间线落库在 proctorRecords；作弊告警经 v2Domain 的 notice-mq 投递到两端收件箱。
+ * 回调延迟求值（函数内再取 DB/audit/save），保证与脚本内函数声明提升及后续初始化顺序无关。 */
+const proctoring = createProctoring({
+  config: CONFIG.proctor,
+  getDB: () => DB,
+  save: () => save(),
+  audit: (actor, role, action, target, detail) => audit(actor, role, action, target, detail),
+  iso,
+  now,
+  log: (m) => logLine(m),
+  publishCheat: (payload) => v2Domain.publishCheatAlert(payload),
+  syncCheatCount: (attemptId, n) => v2Domain.syncCheatCount(attemptId, n),
+  syncCheatReview: (attemptId, review) => v2Domain.syncCheatReview(attemptId, review),
+  getNoticeState: (attemptId) => v2Domain.getCheatNoticeState(attemptId),
+  /* 第二次离开达到作弊阈值：立即自动交卷（与手动交卷共用 finalizeAttemptSubmission，提交幂等只执行一次） */
+  autoSubmit: (attempt, rec, info) => {
+    const owner = (DB.users || []).find((u) => u.id === attempt.userId)
+      || { id: attempt.userId, name: attempt.userId, role: 'student' };
+    const actor = {
+      id: owner.id,
+      name: owner.name || owner.realName || owner.account || owner.id,
+      role: owner.role || 'student',
+      account: owner.account || ''
+    };
+    const out = finalizeAttemptSubmission(attempt, actor, {
+      auto: true,
+      leaveCount: info && info.leaveCount,
+      answers: info && info.answers
+    });
+    return {
+      done: true,
+      already: !!out.already,
+      status: attempt.status,
+      submittedAt: attempt.submittedAt,
+      objectiveScore: attempt.objectiveScore,
+      totalScore: attempt.totalScore
+    };
+  }
+});
+
+/* ---------------- 异常作答监测实例 ----------------
+ * 客户端埋点上报 → 服务端按自身规则重新校验 → 落库 DB.answerAnomalies → notice-mq 转发教师端通知插件。 */
+const answerMonitor = createAnswerMonitor({
+  config: CONFIG.answerMonitor,
+  getDB: () => DB,
+  save: () => save(),
+  audit: (actor, role, action, target, detail) => audit(actor, role, action, target, detail),
+  iso,
+  now,
+  log: (m) => logLine(m),
+  publishAnomaly: (payload) => v2Domain.publishAnswerAnomaly(payload)
+});
 
 /* ---------------- 登录标识：用户名 / 邮箱双通道（2026-11-07） ----------------
  * 同一输入框既收用户名（学号 / 工号 / 管理员账号），也收邮箱。
@@ -775,6 +1017,25 @@ function optionList(q) {
   return [];
 }
 
+/**
+ * 题型分组乱序：整卷题型顺序固定为 单选 → 多选 → 判断 → 论述，
+ * 开启「打乱题序」时仅在各题型分组内部做种子洗牌，绝不跨题型打乱整卷结构。
+ */
+const SHUFFLE_TYPE_RANK = { single: 0, multiple: 1, judge: 2, essay: 3 };
+function seededShuffleByType(items, seed) {
+  const rankOf = (q) => (q && SHUFFLE_TYPE_RANK[q.type] != null ? SHUFFLE_TYPE_RANK[q.type] : 99);
+  const grouped = items.slice().sort((a, b) => rankOf(a) - rankOf(b));
+  const out = [];
+  let i = 0;
+  while (i < grouped.length) {
+    let j = i + 1;
+    while (j < grouped.length && rankOf(grouped[j]) === rankOf(grouped[i])) j += 1;
+    out.push(...seededShuffle(grouped.slice(i, j), seed + i * 131));
+    i = j;
+  }
+  return out;
+}
+
 function snapshotOf(paper, seedNum) {
   return paper.items.map((it) => {
     const q = DB.questions.find((x) => x.id === it.qid);
@@ -787,7 +1048,8 @@ function snapshotOf(paper, seedNum) {
       stem: q.stem,
       options,
       score: it.score,
-      group: it.group,
+      /* v2 组卷试卷条目用 groupId，旧数据用 group；两种都要落到快照，否则分组达标全为空组 */
+      group: it.group || it.groupId || null,
       answer: q.answer,
       analysis: q.analysis,
       kp: q.kp,
@@ -1614,7 +1876,18 @@ function startIntegrationTimers() {
  * ② 无 passwordHash 的演示账号（回退到统一的 MOCK_PASSWORD）。
  * 数据库只保存 passwordHash（scrypt$N$r$p$salt$hash），不保存明文或可逆密文。
  */
-const MOCK_PASSWORD = process.env.YJ_MOCK_PASSWORD || '123456';
+const MOCK_PASSWORD = String(process.env.YJ_MOCK_PASSWORD || '');
+
+/*
+ * 无密码哈希历史账号的「演示口令」回退（安全加固 2026-12-19 / F-01）：
+ * - 不再提供默认口令（原默认 123456 已移除，YJ_MOCK_PASSWORD 未配置时为空）；
+ * - 默认关闭：仅当显式设置 YJ_ALLOW_LEGACY_DEMO_LOGIN=1、非生产环境、mock 模式且 YJ_MOCK_PASSWORD 非空时才允许；
+ * - 生产环境（NODE_ENV=production）一律禁止回退；启动自检发现无哈希账号且未显式开启回退时拒绝启动。
+ */
+const LEGACY_DEMO_LOGIN = process.env.YJ_ALLOW_LEGACY_DEMO_LOGIN === '1'
+  && process.env.NODE_ENV !== 'production'
+  && CONFIG.sso.mode === 'mock'
+  && !!MOCK_PASSWORD;
 
 /*
  * 账号锁定已下线（2026-12-13）：原「连续输错 5 次锁定 15 分钟」的策略要求把 lockedUntil 写回用户记录，
@@ -1623,11 +1896,52 @@ const MOCK_PASSWORD = process.env.YJ_MOCK_PASSWORD || '123456';
  * 历史库中的 failedAttempts / lockedUntil 字段保留（避免老数据迁移），登录成功时就地清零，
  * 因此旧库里已被锁定的账号会在下一次登录时自动恢复。
  */
+/*
+ * 登录失败限流（安全加固 2026-12-15）：
+ * 账号锁定策略下线后，暴力破解只能靠网关限流；直连 BFF 部署时没有网关，这里补一层进程内滑动窗口限流。
+ * 只限速、不锁号：同一账号 5 分钟内失败 ≥ 8 次，或同一来源 IP 5 分钟内失败 ≥ 20 次，后续尝试返回 429，
+ * 窗口过后自动恢复；登录成功即清空该账号计数。阈值可用 YJ_LOGIN_MAX_FAIL_PER_ACCOUNT / YJ_LOGIN_MAX_FAIL_PER_IP 调整。
+ */
+const LOGIN_FAIL_WINDOW_MS = Math.max(10000, Number(process.env.YJ_LOGIN_FAIL_WINDOW_MS) || 5 * 60 * 1000);
+const LOGIN_MAX_FAIL_ACCOUNT = Math.max(1, Number(process.env.YJ_LOGIN_MAX_FAIL_PER_ACCOUNT) || 8);
+const LOGIN_MAX_FAIL_IP = Math.max(1, Number(process.env.YJ_LOGIN_MAX_FAIL_PER_IP) || 20);
+const loginFails = new Map();
+function loginFailKeys(ip, account) {
+  const keys = [];
+  if (ip) keys.push({ key: `ip:${String(ip).slice(0, 64)}`, max: LOGIN_MAX_FAIL_IP });
+  const acc = String(account || '').trim().toLowerCase().slice(0, 128);
+  if (acc) keys.push({ key: `acc:${acc}`, max: LOGIN_MAX_FAIL_ACCOUNT });
+  return keys;
+}
+function loginThrottled(ip, account) {
+  const t = Date.now();
+  if (loginFails.size > 5000) for (const [k, v] of loginFails) if (v.resetAt < t) loginFails.delete(k);
+  return loginFailKeys(ip, account).some(({ key, max }) => {
+    const rec = loginFails.get(key);
+    return !!rec && rec.resetAt > t && rec.count >= max;
+  });
+}
+function loginFailRecord(ip, account) {
+  const t = Date.now();
+  for (const { key } of loginFailKeys(ip, account)) {
+    const rec = loginFails.get(key);
+    if (!rec || rec.resetAt <= t) loginFails.set(key, { count: 1, resetAt: t + LOGIN_FAIL_WINDOW_MS });
+    else rec.count += 1;
+  }
+}
+function loginFailReset(account) {
+  const acc = String(account || '').trim().toLowerCase().slice(0, 128);
+  if (acc) loginFails.delete(`acc:${acc}`);
+}
 /** 依据账号是否存在、是否停用、口令是否匹配给出判定；通过后刷新登录时间与来源 IP */
 function verifyAccount(u, pwd, ip) {
   if (!u) return { ok: false, reason: 'bad' };
   if (u.status === 'disabled') return { ok: false, reason: 'disabled' };
-  const ok = u.passwordHash ? verifyPassword(pwd, u.passwordHash) : String(pwd || '') === MOCK_PASSWORD;
+  /* 无 passwordHash 的历史/演示账号默认一律拒绝登录（fail-closed）；
+     只有显式开启 YJ_ALLOW_LEGACY_DEMO_LOGIN=1 的非生产联调环境才允许回退比对 YJ_MOCK_PASSWORD（已无默认值）。 */
+  const ok = u.passwordHash
+    ? verifyPassword(pwd, u.passwordHash)
+    : (LEGACY_DEMO_LOGIN && timingSafeEqualStr(String(pwd || ''), MOCK_PASSWORD));
   if (!ok) return { ok: false, reason: 'bad' };
   /* 清理历史锁定痕迹（老库可能残留 failedAttempts / lockedUntil） */
   u.failedAttempts = 0;
@@ -1877,6 +2191,20 @@ function googleLogin(req, res, url, method, p) {
   return fail(res, 'NOT_FOUND', '未知谷歌登录端点', 404);
 }
 
+/* 服务端拼装 HTML 时的转义工具（安全加固 2026-12-15）：
+ * - escHtml：文本 / 属性上下文转义，防止账号、提示语等进入模板造成 XSS；
+ * - jsonForScript：把数据安全嵌入 <script>，转义 < > & 与行分隔符，阻断 </script> 逃逸。 */
+function escHtml(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function jsonForScript(v) {
+  return JSON.stringify(v === undefined ? null : v)
+    .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+
 function ssoMock(req, res, url, method, p) {
   if (CONFIG.sso.mode !== 'mock') return fail(res, 'NOT_FOUND', '当前未启用 Mock 认证中心', 404);
   if (p === '/sso/oauth/authorize' && method === 'GET') {
@@ -1896,7 +2224,14 @@ function ssoMock(req, res, url, method, p) {
     const quickNote = quickLogin.config().note || '凭据由服务端凭据库托管，口令既不下发浏览器，也不出现在页面源码里';
     const googleOn = googleAuth.configured(CONFIG.google);
     const manualHref = `?response_type=code&client_id=${encodeURIComponent(CONFIG.sso.clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=openid&state=${encodeURIComponent(state)}&manual=1`;
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    });
     res.end(`<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>警院统一认证中心</title>
 <style>
@@ -1960,17 +2295,17 @@ display:flex;justify-content:space-between;gap:10px;line-height:1.7}
   <p class="sub">使用论坛（统一认证）账号的用户名或邮箱登录，认证通过后自动返回「警院智慧考试平台」，无需再次输入。</p>
   <form id="yjf" novalidate>
     <label for="acc">用户名或邮箱</label>
-    <div class="field"><input id="acc" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="请输入用户名或邮箱" value="${quick ? quick.account : ''}"></div>
+    <div class="field"><input id="acc" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="请输入用户名或邮箱" value="${escHtml(quick ? quick.account : '')}"></div>
     <label for="pwd">密码</label>
     <div class="field"><input id="pwd" type="password" autocomplete="current-password" placeholder="${quick ? '••••••••••' : '请输入登录密码'}"></div>
     ${quick ? `<div class="vault">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#3f8a36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-      <div>${quickNote}<span>票据 ${quick.ttl} 秒内有效、仅可使用一次，已绑定当前浏览器与登录会话</span></div>
+      <div>${escHtml(quickNote)}<span>票据 ${Number(quick.ttl) || 0} 秒内有效、仅可使用一次，已绑定当前浏览器与登录会话</span></div>
     </div>` : ''}
     <div class="err" id="err"></div>
     <button id="btn" type="submit">${quickAuto ? '正在使用预置凭据登录…' : '登 录'}</button>
   </form>
-  ${quick ? `<div class="other"><a href="${manualHref}">使用其他账号登录</a></div>` : ''}
+  ${quick ? `<div class="other"><a href="${escHtml(manualHref)}">使用其他账号登录</a></div>` : ''}
   <div class="or"><span>或</span></div>
   <button type="button" class="gbtn" id="gbtn"${googleOn ? '' : ' disabled'}>
     <svg width="15" height="15" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.6h12c-.2 2-1.5 5-4.4 7l-.1.3 6.4 4.9.4.1c4-3.7 6.8-9.1 6.8-15.9z"/><path fill="#34A853" d="M24 46c5.9 0 10.9-1.9 14.5-5.3l-6.9-5.3c-1.9 1.3-4.4 2.2-7.6 2.2-5.6 0-10.4-3.7-12.1-8.8l-.3.1-6.6 5.1-.1.3C8.5 41 15.7 46 24 46z"/><path fill="#FBBC05" d="M11.9 28.8c-.5-1.4-.7-2.8-.7-4.3s.3-2.9.7-4.3l-.1-.3-6.7-5.2-.2.1C3.6 18.5 3 21.2 3 24.5s.7 6 2 8.7l6.9-4.4z"/><path fill="#EA4335" d="M24 11.4c3.9 0 6.6 1.7 8.1 3.1l5.9-5.8C34.3 5.3 29.3 3 24 3 15.7 3 8.5 8 5 15.3l6.9 5.3c1.7-5.1 6.5-9.2 12.1-9.2z"/></svg>
@@ -1978,13 +2313,13 @@ display:flex;justify-content:space-between;gap:10px;line-height:1.7}
   </button>
   ${googleOn ? '' : '<div class="other" style="margin-top:8px;color:#8a97a8">谷歌登录需先在服务端配置 client_id / client_secret</div>'}
   <div class="tip">联调环境（Mock 认证中心）：演示账号口令由管理员发放，页面不再明文展示；独立账号使用各自口令（服务端仅存 scrypt 加盐哈希）。生产环境由论坛平台校验，本平台不接触口令。</div>
-  <div class="meta"><span>账号由教务统一发放</span><span>client_id=${CONFIG.sso.clientId}</span></div>
+  <div class="meta"><span>账号由教务统一发放</span><span>client_id=${escHtml(CONFIG.sso.clientId)}</span></div>
 </div>
 <script>
-var REDIRECT = ${JSON.stringify(redirectUri)};
-var STATE = ${JSON.stringify(state)};
+var REDIRECT = ${jsonForScript(redirectUri)};
+var STATE = ${jsonForScript(state)};
 /* 票据对象里只有一次性票据，不含口令；auto 为真时页面加载后自动提交 */
-var QUICK = ${quick ? JSON.stringify({ ticket: quick.ticket, account: quick.account, ttl: quick.ttl, auto: quickAuto }) : 'null'};
+var QUICK = ${quick ? jsonForScript({ ticket: quick.ticket, account: quick.account, ttl: quick.ttl, auto: quickAuto }) : 'null'};
 var form = document.getElementById('yjf');
 var err = document.getElementById('err');
 var btn = document.getElementById('btn');
@@ -2087,18 +2422,25 @@ if (QUICK && QUICK.auto) {
       }
 
       const u = findUserByLoginId(account);
-      const verdict = verifyAccount(u, String(b.password || ''), (req.socket && req.socket.remoteAddress) || '');
+      const consentIp = (req.socket && req.socket.remoteAddress) || '';
+      if (loginThrottled(consentIp, account)) {
+        audit(account, 'guest', '统一认证登录限流', account, '登录失败次数过多，已临时限流');
+        return fail(res, 'TOO_MANY_REQUESTS', '登录尝试过于频繁，请稍后再试', 429);
+      }
+      const verdict = verifyAccount(u, String(b.password || ''), consentIp);
       if (!verdict.ok) {
         if (u) save();
+        loginFailRecord(consentIp, account);
         const msg = verdict.reason === 'disabled'
           ? '账号已停用，请联系管理员'
           : '账号或密码不正确（支持用户名或邮箱登录）';
         audit(u ? u.name : account, u ? u.role : 'guest', '统一认证登录失败', u ? u.id : account, msg);
         return fail(res, 'AUTH_REQUIRED', msg, 401);
       }
+      loginFailReset(account);
       save();
-      return finishConsent(req, res, u, redirectUri, state, `账号 ${u.account} · 口令方式 ${u.passwordHash ? '独立口令（scrypt）' : '联调演示口令'}`);
-    });
+      return finishConsent(req, res, u, redirectUri, state, `账号 ${u.account} · 口令方式 ${u.passwordHash ? '独立口令（scrypt）' : '联调演示口令（显式回退）'}`);
+    }).catch(() => fail(res, 'PAYLOAD_TOO_LARGE', '请求体超过大小限制', 413));
     return;
   }
   if (p === '/sso/oauth/token' && method === 'POST') {
@@ -2106,7 +2448,9 @@ if (QUICK && QUICK.auto) {
       const rec = ssoCodes.get(b.code || '');
       ssoCodes.delete(b.code || '');
       if (!rec || rec.exp < Date.now()) return fail(res, 'AUTH_REQUIRED', '授权码无效、过期或已使用', 400);
-      if ((b.clientId || b.client_id) !== CONFIG.sso.clientId || (b.clientSecret || b.client_secret) !== CONFIG.sso.clientSecret) {
+      const clientOk = timingSafeEqualStr(b.clientId || b.client_id || '', CONFIG.sso.clientId)
+        && timingSafeEqualStr(b.clientSecret || b.client_secret || '', CONFIG.sso.clientSecret);
+      if (!clientOk) {
         return fail(res, 'AUTH_REQUIRED', '客户端凭证无效', 401);
       }
       /* RFC 6749 §4.1.3：换票时的 redirect_uri 必须与授权时一致 */
@@ -2115,7 +2459,7 @@ if (QUICK && QUICK.auto) {
       const rt = 'rt_' + crypto.randomBytes(16).toString('hex');
       ssoTokens.set(at, { userId: rec.userId, exp: Date.now() + 7200 * 1000 });
       return raw(res, 200, { access_token: at, token_type: 'Bearer', expires_in: 7200, refresh_token: rt, scope: 'openid exam' });
-    });
+    }).catch(() => fail(res, 'PAYLOAD_TOO_LARGE', '请求体超过大小限制', 413));
     return;
   }
   if (p === '/sso/oauth/userinfo' && method === 'GET') {
@@ -2131,18 +2475,39 @@ if (QUICK && QUICK.auto) {
 
 /* ---------------- 路由 ---------------- */
 /* §14：跨域由部署方确认。默认同源部署不带 CORS 头；需要跨域时用 YJ_CORS_ORIGINS 显式列白名单
-   （新增 httpOnly Cookie 后不能再回 `*`，否则浏览器会拒绝携带凭证） */
+   （新增 httpOnly Cookie 后不能再回 `*`，否则浏览器会拒绝携带凭证）
+   P1-03：App 壳页面来源（Capacitor 两端统一 https://localhost、鸿蒙 ArkWeb 实测来源）单独走 YJ_CORS_APP_ORIGINS：
+   App 不使用 Cookie 凭证（刷新令牌走 Authorization + 响应体），因此不返回 Access-Control-Allow-Credentials；
+   两套来源都允许 Authorization / X-Client-Platform 请求头。 */
 const CORS_ORIGINS = (process.env.YJ_CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const CORS_APP_ORIGINS = (process.env.YJ_CORS_APP_ORIGINS || 'https://localhost,resource://rawfile')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+/* X-YJ-Actor：混合包（离线 App + 在线同步）反馈问题身份透传，仅服务账号请求解析，见 v2-mobile-domain.js */
+const CORS_ALLOW_HEADERS = 'Content-Type,Authorization,X-Platform-Key,X-Client-Platform,X-Request-Id,X-YJ-Actor';
 function corsHeaders(res) {
   const origin = (res.req && res.req.headers.origin) || '';
-  if (!origin || !CORS_ORIGINS.includes(origin)) return {};
-  return {
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Platform-Key',
-    'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
-    'Vary': 'Origin'
-  };
+  if (!origin) return {};
+  if (CORS_ORIGINS.includes(origin)) {
+    return {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Headers': CORS_ALLOW_HEADERS,
+      'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
+      'Vary': 'Origin'
+    };
+  }
+  if (CORS_APP_ORIGINS.includes(origin)) {
+    return {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Headers': CORS_ALLOW_HEADERS,
+      'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',
+      'Access-Control-Max-Age': '600',
+      'Vary': 'Origin'
+    };
+  }
+  return {};
 }
 
 function json(res, httpCode, body) {
@@ -2152,7 +2517,10 @@ function json(res, httpCode, body) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Expose-Headers': 'X-Request-Id',
     'X-Request-Id': rid,
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer'
   }, corsHeaders(res)));
   res.end(data);
 }
@@ -2171,21 +2539,38 @@ const raw = (res, httpCode, body) => {
  * 对端层 / 网关 L2 签名覆盖的都是「实际收到的字节」，验签不能用 JSON.stringify 重新序列化的结果
  * （改一个空格签名即失效，文档 §6.3）——因此这里缓存 raw，供验签与业务解析共用同一次读取。
  */
+/* 请求体上限（安全加固 2026-12-15）：防止超大 JSON / 上传包耗尽内存（DoS）。
+ * 默认 32MB（学习方案压缩包以 base64 上传，需留出余量），可用 YJ_MAX_BODY_BYTES 调整。 */
+const MAX_BODY_BYTES = Math.max(64 * 1024, Number(process.env.YJ_MAX_BODY_BYTES) || 32 * 1024 * 1024);
 function bodyRaw(req) {
   if (req.__bodyRaw) return Promise.resolve(req.__bodyRaw);
   return new Promise((resolve) => {
     let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    let size = 0;
+    let tooLarge = false;
+    const done = () => {
       let json = {};
-      try { json = raw ? JSON.parse(raw) : {}; } catch { json = {}; }
-      req.__bodyRaw = { raw, json };
+      if (!tooLarge) {
+        try { json = raw ? JSON.parse(raw) : {}; } catch { json = {}; }
+      }
+      req.__bodyRaw = { raw, json, tooLarge };
       resolve(req.__bodyRaw);
+    };
+    req.on('data', (c) => {
+      if (tooLarge) return;
+      size += Buffer.byteLength(c);
+      if (size > MAX_BODY_BYTES) { tooLarge = true; raw = ''; return; }
+      raw += c;
     });
+    req.on('end', done);
+    req.on('error', done);
   });
 }
 function body(req) {
-  return bodyRaw(req).then((x) => x.json);
+  return bodyRaw(req).then((x) => {
+    if (x.tooLarge) throw new HttpError('PAYLOAD_TOO_LARGE', '请求体超过大小限制', 413);
+    return x.json;
+  });
 }
 
 /* ---------- §7.2.4 刷新令牌承载：httpOnly Cookie，前端不持有长期凭证 ---------- */
@@ -2206,10 +2591,49 @@ function setRefreshCookie(req, res, token, maxAge = RT_MAX_AGE) {
   res.setHeader('Set-Cookie', prev ? [].concat(prev, cookie) : cookie);
 }
 
+/* ---------- App 壳会话通道（P1-03）----------
+ * 背景：App 壳内页面 origin（https://localhost）与 API 域名不同站，SameSite=Lax 的刷新 Cookie 不会随跨站请求发送，
+ * 因此 2 小时后无法续期。App 客户端（X-Client-Platform: android | ios | harmony）改为：
+ *   1) 刷新令牌在 HTTPS 响应体下发与轮换（仅 App 头且链路为 https），由客户端存入原生安全存储；
+ *   2) 刷新只认请求体里的 refreshToken，不再读写 Cookie；旧令牌轮换后立即失效，被重复使用即吊销该用户全部会话；
+ *   3) Web 形态（无 App 头 / web）行为完全不变：httpOnly Cookie + 同源。
+ * 防降级：App 头但链路非 HTTPS 时拒绝签发（本机联调可显式设 YJ_APP_ALLOW_INSECURE_HTTP=1）。 */
+const APP_PLATFORMS = new Set(['android', 'ios', 'harmony']);
+function clientPlatform(req) {
+  const v = String(req.headers['x-client-platform'] || '').trim().toLowerCase();
+  return APP_PLATFORMS.has(v) ? v : 'web';
+}
+function isAppClient(req) {
+  return clientPlatform(req) !== 'web';
+}
+function appChannelSecure(req) {
+  return process.env.YJ_APP_ALLOW_INSECURE_HTTP === '1' || reqScheme(req) === 'https';
+}
+/** 会话签发：Web 下发 httpOnly Cookie；App 把 refreshToken 放响应体（不设 Cookie）
+ *  platformOverride（P1-10）：exchange 以 state 记录的平台为准兜底，防止 App 流程的回跳 WebView 漏带 X-Client-Platform */
+function grantSession(req, res, payload, refreshToken, platformOverride) {
+  const platform = platformOverride || clientPlatform(req);
+  if (platform !== 'web') {
+    return Object.assign({}, payload, { refreshToken, refreshExpiresIn: RT_MAX_AGE, platform });
+  }
+  setRefreshCookie(req, res, refreshToken);
+  return payload;
+}
+/** App 头但非 HTTPS：拒绝签发会话令牌（400），避免刷新令牌在明文链路泄露 */
+function rejectInsecureApp(req, res) {
+  if (isAppClient(req) && !appChannelSecure(req)) {
+    fail(res, 'INSECURE_TRANSPORT', 'App 端请通过 HTTPS 访问', 400);
+    return true;
+  }
+  return false;
+}
+
 /* §7.4 回调地址白名单：只允许本平台回调路径 + 当前主机（或 YJ_SSO_REDIRECT_HOSTS 追加的主机）
- * 规范契约回调 /api/v1/exam/auth/oauth/callback（接入说明 §4.1）与历史 SPA 回调并行放行 */
+ * 规范契约回调 /api/v1/exam/auth/oauth/callback（接入说明 §4.1）与历史 SPA 回调并行放行；
+ * P1-10：App 壳回跳（自定义 scheme，如 cn.edu.jy.exam://sso/callback）只认 YJ_SSO_APP_REDIRECTS 白名单逐字符匹配 */
 function isAllowedRedirect(uri, req) {
   if (!uri) return false;
+  if (CONFIG.sso.appRedirects.includes(uri)) return true;
   let u;
   try {
     u = new URL(uri, `http://${req.headers.host || '127.0.0.1'}`);
@@ -2239,6 +2663,7 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
   '.map': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8'
 };
 
@@ -2250,21 +2675,51 @@ const SPA_PAGE_SEG = new Set([
 ]);
 
 function serveStatic(req, res, pathname) {
+  /* 安全加固：静态资源响应统一附加基础安全响应头（HTML 由 Vite 构建，页面内含首帧内联脚本，故 CSP 允许 inline 脚本；
+     仍禁用 object/base 外链/外部脚本源，降低 XSS 与点击劫持面）。 */
+  const secHeaders = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    /* AI 助手客户端直连 DeepSeek：connect-src 额外放行大模型域名（apiKey/baseUrl 由 /teacher/ai-client-config 下发） */
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+  };
   // React Router basename 为 /yj，根路径直接 302 进平台
   if (pathname === '/' || pathname === '/index.html') {
-    res.writeHead(302, { Location: '/yj/login' });
+    res.writeHead(302, Object.assign({ Location: '/yj/login' }, secHeaders));
     res.end();
     return true;
   }
   if (!fs.existsSync(DIST)) {
-    res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.writeHead(503, Object.assign({ 'Content-Type': 'text/html; charset=utf-8' }, secHeaders));
     res.end('<h3>前端产物缺失</h3><p>请先执行 build-front.bat 生成 dist 目录。</p>');
     return true;
   }
-  const rel = decodeURIComponent(pathname).replace(/^\/+/, '');
-  let file = path.join(DIST, rel);
-  // 防目录穿越
-  if (!file.startsWith(DIST)) file = path.join(DIST, 'index.html');
+  /* 防目录穿越（安全加固）：
+     - 非法百分号编码 / 含 NUL 的路径直接 404，不再抛出未捕获异常；
+     - 用 path.resolve 归一化后按「目录 + 分隔符」前缀判断，避免 dist 同前缀兄弟目录（如 dist-old）绕过；
+     - 越界一律 404，不回退 index.html（避免把探测请求伪装成页面）。 */
+  const DIST_ROOT = path.resolve(DIST);
+  let rel = '';
+  try {
+    rel = decodeURIComponent(pathname).replace(/^\/+/, '');
+  } catch (e) {
+    res.writeHead(400, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, secHeaders));
+    res.end('400 Bad Request');
+    return true;
+  }
+  if (rel.includes('\0')) {
+    res.writeHead(400, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, secHeaders));
+    res.end('400 Bad Request');
+    return true;
+  }
+  let file = path.resolve(DIST_ROOT, rel);
+  if (file !== DIST_ROOT && !file.startsWith(DIST_ROOT + path.sep)) {
+    res.writeHead(404, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, secHeaders));
+    res.end('404 Not Found');
+    return true;
+  }
   let stat = null;
   try {
     stat = fs.statSync(file);
@@ -2275,15 +2730,15 @@ function serveStatic(req, res, pathname) {
     // 带扩展名的资源不存在 -> 404；其余当作前端路由，回退 index.html
     const looksLikeAsset = /\.[a-z0-9]{2,5}$/i.test(pathname);
     if (looksLikeAsset && stat === null) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, secHeaders));
       res.end('404 Not Found');
       return true;
     }
-    file = path.join(DIST, 'index.html');
+    file = path.join(DIST_ROOT, 'index.html');
     try {
       stat = fs.statSync(file);
     } catch (e) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, secHeaders));
       res.end('index.html missing');
       return true;
     }
@@ -2291,20 +2746,515 @@ function serveStatic(req, res, pathname) {
   const ext = path.extname(file).toLowerCase();
   const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
   if (req.headers['if-none-match'] === etag) {
-    res.writeHead(304, { ETag: etag });
+    res.writeHead(304, Object.assign({ ETag: etag }, secHeaders));
     res.end();
     return true;
   }
-  const headers = {
+  const headers = Object.assign({
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
     ETag: etag,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=604800'
-  };
+    /* P1-08：入口页、Service Worker、PWA 清单不缓存，避免发版后拿到旧壳 / 旧 SW；其余静态资源沿用 7 天缓存 */
+    'Cache-Control': ext === '.html' || rel === 'sw.js' || ext === '.webmanifest' ? 'no-cache' : 'public, max-age=604800'
+  }, secHeaders);
   res.writeHead(200, headers);
   if (req.method === 'HEAD') return res.end(), true;
   fs.createReadStream(file).pipe(res);
   return true;
+}
+
+/* ---------------- 主观题 AI 评分辅助：结果对外视图 / 分数重算 ---------------- */
+
+/**
+ * 历史答卷补触发：功能上线前已交卷、仍处于待阅卷的答卷没有 aiGrading 记录。
+ * 学生打开成绩单或教师打开阅卷详情时惰性初始化一次并入队；已处于 AI 终态但尚未生效的历史答卷
+ * 直接按新规则自动生效（无需教师确认）；进行中的等待队列完成即可。
+ */
+function ensureLegacyAiGrading(a) {
+  if (!a || a.status !== 'submitted') return;
+  if (!(a.details || []).some((d) => d.type === 'essay')) return;
+  const currentStatus = a.aiGrading && a.aiGrading.status;
+  const terminal = [AI_GRADING_STATUS.DONE, AI_GRADING_STATUS.PARTIAL, AI_GRADING_STATUS.FAILED, AI_GRADING_STATUS.DISABLED];
+  if (terminal.includes(currentStatus)) {
+    try { finalizeAttemptAfterAi(a, currentStatus); } catch (e) {
+      logLine(`[AI-GRADING] 历史答卷自动生效异常 attempt=${a.id} ${e && e.message ? e.message : e}`);
+    }
+    return;
+  }
+  if (currentStatus && currentStatus !== AI_GRADING_STATUS.NONE) return;
+  try {
+    const st = aiGrader.prepare(a);
+    save();
+    if (st === AI_GRADING_STATUS.PENDING) aiGrader.enqueue(a.id);
+    else if (terminal.includes(st)) finalizeAttemptAfterAi(a, st);
+  } catch (e) {
+    logLine(`[AI-GRADING] 历史答卷补触发异常 attempt=${a.id} ${e && e.message ? e.message : e}`);
+  }
+}
+
+/**
+ * 启动兜底：把历史上因「等教师确认」遗留的 submitted 答卷按新规则自动生效，
+ * 并触发尚未评分的简答题入队（缺试卷/考试数据的脏答卷跳过，不阻断启动）。
+ */
+function autoFinalizeLegacySubmissions() {
+  let finalized = 0;
+  for (const a of (DB.attempts || [])) {
+    if (!a || a.status !== 'submitted') continue;
+    if (!(a.details || []).some((d) => d.type === 'essay')) continue;
+    const st = a.aiGrading && a.aiGrading.status;
+    if ([AI_GRADING_STATUS.DONE, AI_GRADING_STATUS.PARTIAL, AI_GRADING_STATUS.FAILED, AI_GRADING_STATUS.DISABLED].includes(st)) {
+      try { if (finalizeAttemptAfterAi(a, st)) finalized += 1; } catch (e) {
+        logLine(`[AI-GRADING] 启动兜底自动生效异常 attempt=${a.id} ${e && e.message ? e.message : e}`);
+      }
+    } else if (!st || st === AI_GRADING_STATUS.NONE) {
+      /* 试卷/考试主数据缺失的脏答卷不触发模型调用，避免无意义消耗 */
+      if (paperById(a.paperId) && examById(a.examId)) ensureLegacyAiGrading(a);
+    }
+  }
+  if (finalized) logLine(`[AI-GRADING] 启动兜底自动生效 ${finalized} 份历史待确认答卷`);
+  return finalized;
+}
+
+/** 学生提交答卷/答案时，服务端只接受作答内容；客户端自带的分数、通过结论、评分报告等字段一律拒绝 */
+function rejectClientScoreFields(res, body) {
+  const fields = findClientScoreFields(body);
+  if (!fields.length) return false;
+  fail(
+    res,
+    'VALIDATION_ERROR',
+    `请求包含客户端评分/报告字段（${fields.join('、')}）；考试评分与成绩报告只能由服务端生成`,
+    400
+  );
+  return true;
+}
+
+/** 对外返回 AI 评分状态：只暴露状态与进度，不回传内部 runId、原始错误或学生作答 */
+function publicAiGrading(a) {
+  const g = (a && a.aiGrading) || {};
+  return {
+    status: g.status || 'none',
+    totalCount: Number(g.totalCount) || 0,
+    doneCount: Number(g.doneCount) || 0,
+    failedCount: Number(g.failedCount) || 0,
+    startedAt: g.startedAt || null,
+    finishedAt: g.finishedAt || null,
+    failureCode: g.failureCode || '',
+    failureMessage: g.failureMessage || ''
+  };
+}
+
+/**
+ * AI 更新主观题后的分数重算（不改变 status、不触发录取/对外事件）。
+ * 统一复用 engine.summarizeAttempt：与自动判分、教师确认保持同一套双达标与分组口径（含 F-03 分组回退）。
+ */
+function recomputeAttemptAfterAi(a) {
+  const paper = paperById(a.paperId);
+  if (!paper || !Array.isArray(a.details)) return;
+  const s = summarizeAttempt(paper, a.details);
+  Object.assign(a, {
+    objectiveScore: s.objective,
+    essayScore: s.essay,
+    totalScore: s.total,
+    groups: s.groups,
+    totalPassed: s.totalPassed,
+    dualPass: s.dualPass,
+    level: s.level,
+    failReason: s.failReason,
+    failType: s.failType
+  });
+  /* 三端实时同步：AI 评分进度/结果变化 → 教师端、管理员端实时刷新 */
+  try {
+    syncHub.publish('exam.ai_scored', {
+      roles: ['teacher', 'admin'],
+      userIds: [a.userId],
+      data: {
+        attemptId: a.id,
+        examId: a.examId,
+        userId: a.userId,
+        totalScore: s.total,
+        status: a.status,
+        aiGradingStatus: a.aiGrading ? a.aiGrading.status : null
+      }
+    });
+  } catch {
+    /* 同步广播失败不影响评分结果 */
+  }
+}
+
+/**
+ * AI 评分自动生效（2026-12-19：取消教师确认门槛）。
+ * AI 评分进入终态（done/partial/failed/disabled）后，服务端自动生成最终成绩：
+ * graded 状态、总分/分组/双达标、准入资格、对外事件、实训成绩同步、错题本/榜单与三端实时通知一并完成。
+ * 幂等：仅处理 status === 'submitted'，重复调用或教师已确认的答卷直接跳过。
+ */
+function finalizeAttemptAfterAi(a, aiStatus) {
+  if (!a || a.status !== 'submitted') return false;
+  const st = (a.aiGrading && a.aiGrading.status) || aiStatus || AI_GRADING_STATUS.NONE;
+  if (st === AI_GRADING_STATUS.PENDING || st === AI_GRADING_STATUS.GRADING) return false;
+  const paper = paperById(a.paperId);
+  const exam = examById(a.examId);
+  if (!paper || !exam) {
+    logLine(`[AI-GRADING] 自动生效跳过 attempt=${a.id}：${!paper ? '试卷' : '考试'}数据缺失`);
+    return false;
+  }
+  /* 历史快照可能缺 group（v2 组卷用 groupId），按试卷题目归属回填后再汇总，避免分组达标误判 */
+  const groupIds = new Set((paper.groups || []).map((g) => g.id));
+  const itemGroup = new Map((paper.items || []).map((it) => [it.qid, it.groupId || it.group || null]));
+  const details = (a.details || []).map((d) => {
+    if (d && d.group && groupIds.has(d.group)) return d;
+    const g = (d && itemGroup.get(d.qid)) || (d && d.group) || null;
+    return d && g === d.group ? d : { ...d, group: g };
+  });
+  const s = summarizeAttempt(paper, details);
+  const nowStr = iso(now());
+  Object.assign(a, {
+    status: 'graded',
+    details,
+    objectiveScore: s.objective,
+    essayScore: s.essay,
+    totalScore: s.total,
+    groups: s.groups,
+    totalPassed: s.totalPassed,
+    dualPass: s.dualPass,
+    level: s.level,
+    failReason: s.failReason,
+    failType: s.failType,
+    gradedAt: nowStr,
+    gradedBy: 'system:ai-grader',
+    aiAutoGraded: true,
+    updatedAt: nowStr,
+    updatedBy: 'system:ai-grader'
+  });
+  let adm = null;
+  if (s.dualPass && exam.type !== 'chapter_quiz') {
+    try {
+      const r = issueAdmission(a, exam, { id: 'system:ai-grader' });
+      adm = r.admission;
+    } catch (e) {
+      logLine(`[AI-GRADING] 准入签发异常 attempt=${a.id} ${e.message}`);
+    }
+  }
+  try {
+    emitBusiness(s.dualPass ? 'exam.passed' : 'exam.failed', 'system:ai-grader', {
+      attemptId: a.id, examId: exam.id, examType: exam.type, userId: a.userId,
+      totalScore: s.total, dualPass: s.dualPass, admissionId: adm ? adm.id : null
+    }, {});
+  } catch (e) {
+    logLine(`[AI-GRADING] 成绩事件异常 attempt=${a.id} ${e.message}`);
+  }
+  try {
+    enqueueTrainingAutoPush(a.id);
+  } catch (e) {
+    logLine(`[TRAINING] 成绩自动推送入队异常 attempt=${a.id} ${e.message}`);
+  }
+  try {
+    peerThree.publishResult(a, Object.assign({}, exam, { maxScore: paper.totalScore }));
+  } catch (e) {
+    logLine(`[THREE] 成绩事件入队异常 attempt=${a.id} ${e.message}`);
+  }
+  save();
+  try {
+    v2Domain.syncExamWrongs(DB, a.userId);
+  } catch (e) {
+    logLine(`[V2] 自动阅卷后错题同步异常 attempt=${a.id} ${e.message}`);
+  }
+  try {
+    v2Domain.syncAttemptLeaderboard(DB, a);
+  } catch (e) {
+    logLine(`[V2] 自动阅卷后榜单同步异常 attempt=${a.id} ${e.message}`);
+  }
+  audit('AI 自动阅卷', 'system', 'AI 评分生效', a.id,
+    `AI 评分状态 ${st}，总分 ${s.total}，${s.dualPass ? '双达标通过' : '未达标'}（自动生效，无需教师确认）`);
+  try {
+    const stu = (DB.users || []).find((u) => u.id === a.userId) || {};
+    syncHub.publish('exam.graded', {
+      roles: ['teacher', 'admin'],
+      userIds: [a.userId],
+      data: {
+        attemptId: a.id,
+        examId: a.examId,
+        userId: a.userId,
+        studentName: stu.name || stu.realName || a.userId,
+        totalScore: s.total,
+        dualPass: s.dualPass,
+        status: 'graded',
+        gradedBy: 'AI 自动阅卷',
+        gradedAt: nowStr,
+        aiGradingStatus: st,
+        autoGraded: true
+      }
+    });
+  } catch (e) {
+    logLine(`[SYNC] 自动阅卷同步事件异常 attempt=${a.id} ${e.message}`);
+  }
+  logLine(`[AI-GRADING] auto-finalized attempt=${a.id} ai=${st} total=${s.total} dualPass=${s.dualPass}`);
+  return true;
+}
+
+/* ---------------- 服务端权威成绩单报告 ----------------
+ * 成绩单的所有汇总口径（总分、得分率、错题数、双达标、结论与提示）都由服务端计算；
+ * 学生端只接收本函数生成的结果，不在本地重新算分或判定通过与否。
+ * 同时对学生结果做 AI 字段脱敏：不返回评分要点、权重、命中清单、置信度、是否建议复核等内部评分规则/元数据。
+ */
+function publicAiFeedback(ai) {
+  if (!ai) return null;
+  const source = String(ai.source || '');
+  /* 仅 deepseek/blank 是正式 AI 评分结果；启发式初评只作教师阅卷基线，不向学生成绩单暴露 */
+  if (source !== 'deepseek' && source !== 'blank') return null;
+  /* 优先使用独立的学生可见扣分原因，避免把内部逐点评分原因/要点文本下发。
+     历史存量 AI 结果没有 publicDeductionReasons 时，也绝不回退到完整 deductionReasons（其中含逐点评分原因），
+     只对未作答/未掌握情况给出通用改进提示。 */
+  let reasons = Array.isArray(ai.publicDeductionReasons) ? ai.publicDeductionReasons : [];
+  if (!reasons.length && source === 'blank') {
+    reasons = Array.isArray(ai.deductionReasons) ? ai.deductionReasons : [];
+  }
+  if (!reasons.length && source === 'deepseek') {
+    const weak = (Array.isArray(ai.points) ? ai.points : []).some(
+      (p) => p && p.ratio !== null && p.ratio !== undefined && Number(p.ratio) < 0.999
+    );
+    if (weak || Number(ai.score) === 0) reasons = ['部分作答内容未完全满足题目要求，请结合评语和改进建议继续完善。'];
+  }
+  return {
+    source,
+    score: Number(ai.score) || 0,
+    deductionReasons: reasons
+      .filter((x) => x !== null && x !== undefined && String(x).trim() !== '')
+      .slice(0, 8)
+      .map((x) => String(x)),
+    comment: String(ai.comment || ''),
+    suggestions: (Array.isArray(ai.suggestions) ? ai.suggestions : [])
+      .filter((x) => x !== null && x !== undefined && String(x).trim() !== '')
+      .slice(0, 5)
+      .map((x) => String(x))
+  };
+}
+
+function attemptReportState(a) {
+  const graded = a.status === 'graded';
+  const st = (a.aiGrading && a.aiGrading.status) || 'none';
+  if (graded) return a.dualPass ? 'graded_pass' : 'graded_fail';
+  if (st === AI_GRADING_STATUS.PENDING || st === AI_GRADING_STATUS.GRADING) return 'ai_grading';
+  if (st === AI_GRADING_STATUS.DONE) return 'ai_done';
+  if (st === AI_GRADING_STATUS.PARTIAL) return 'ai_partial';
+  if (st === AI_GRADING_STATUS.FAILED) return 'ai_failed';
+  return 'pending_teacher';
+}
+
+function buildAttemptReport(a, passLine) {
+  const graded = a.status === 'graded';
+  const details = Array.isArray(a.details) ? a.details : [];
+  const fullScore = round1(details.reduce((s, d) => s + (Number(d.score) || 0), 0));
+  const totalScore = round1(Number(a.totalScore) || 0);
+  const scorePercent = fullScore > 0 ? Math.min(100, Math.max(0, Math.round((totalScore / fullScore) * 100))) : 0;
+  const wrongCount = details.filter((d) => Number(d.awarded || 0) < Number(d.score || 0)).length;
+  const groups = Array.isArray(a.groups) ? a.groups : [];
+  const notPassedGroupCount = groups.filter((g) => !g.passed).length;
+  const passed = graded && !!a.dualPass;
+  const state = attemptReportState(a);
+  const hasEssay = details.some((d) => d.type === 'essay');
+  /* 取消教师确认门槛（2026-12-19）：未出分只可能是 AI 正在评分/生成成绩，不再显示「待教师确认」 */
+  const verdict = graded ? (passed ? '双达标通过' : '未达到双达标') : (state === 'ai_grading' ? 'AI 评分中' : '评分处理中');
+
+  let verdictTip = '';
+  if (state === 'graded_pass') {
+    verdictTip = '总分与知识点组均达标，双达标通过。';
+  } else if (state === 'graded_fail') {
+    verdictTip = notPassedGroupCount > 0
+      ? `还有 ${notPassedGroupCount} 个知识点组未达标，可再次作答。`
+      : (a.failReason || '总分未达及格线，可再次作答。');
+  } else if (state === 'ai_grading') {
+    verdictTip = '主观题 AI 正在评分，完成后自动生成最终成绩；页面会自动刷新。';
+  } else if (state === 'ai_done') {
+    verdictTip = '主观题 AI 评分已完成，正在生成最终成绩。';
+  } else if (state === 'ai_partial') {
+    verdictTip = '部分主观题 AI 评分未完成，已按已有评分生成成绩。';
+  } else if (state === 'ai_failed') {
+    verdictTip = '主观题 AI 评分暂不可用，已按初评生成成绩。';
+  } else if (hasEssay) {
+    verdictTip = '答卷已提交，AI 正在评分，完成后自动生成成绩。';
+  } else {
+    verdictTip = '答卷已提交，正在生成成绩。';
+  }
+
+  return {
+    version: 1,
+    state,
+    graded,
+    passed,
+    verdict,
+    verdictTip,
+    fullScore,
+    totalScore,
+    scorePercent,
+    wrongCount,
+    notPassedGroupCount,
+    passLine: Number(passLine) || 0,
+    /* 仅当“AI 已评完且尚未经教师确认”时给出参考总分，避免学生把待确认分数当最终成绩 */
+    aiReference: state === 'ai_done' ? { totalScore, fullScore } : null,
+    generatedAt: iso(now())
+  };
+}
+
+/* ==================== 交卷核心：手动交卷与防作弊自动交卷共用 ====================
+ * - status==='answering' 守卫：同一答卷只真正提交/判分一次（重复触发返回 already:true）；
+ * - 已答内容原样保留并参与判分；提交后 status 变为 submitted/graded，PATCH /answers 返回 CONFLICT，作答状态锁定；
+ * - 自动交卷（opts.auto）额外写 submitCause='proctor_cheat_auto'、autoSubmitted/autoSubmittedAt，并审计「自动交卷」。 */
+
+/** 裁剪客户端上报的答案：只接受基本类型与合理长度，键名限 64 字符 */
+function sanitizeAnswersPayload(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const [k0, v] of Object.entries(raw).slice(0, 500)) {
+    const k = String(k0).slice(0, 64);
+    if (!k) continue;
+    if (typeof v === 'string') out[k] = v.slice(0, 20000);
+    else if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    else if (typeof v === 'boolean' || v === null) out[k] = v;
+    else if (Array.isArray(v)) out[k] = v.slice(0, 60).map((x) => String(x).slice(0, 128));
+  }
+  return out;
+}
+
+/** 合并答案到答卷：只接受试卷快照内的题号，避免脏键写入 */
+function applyAnswersToAttempt(a, raw) {
+  const safe = sanitizeAnswersPayload(raw);
+  if (!safe) return 0;
+  const qids = new Set((a.snapshot || []).map((q) => q.qid));
+  let n = 0;
+  for (const [k, v] of Object.entries(safe)) {
+    if (qids.size && !qids.has(k)) continue;
+    a.answers[k] = v;
+    n += 1;
+  }
+  if (n) {
+    a.updatedAt = iso(now());
+    a.updatedBy = a.userId;
+  }
+  return n;
+}
+
+function finalizeAttemptSubmission(a, actor, opts = {}) {
+  if (a.status !== 'answering') return { already: true, result: null, hasEssay: false };
+  const who = actor || {};
+  const auto = !!opts.auto;
+  if (opts.answers) applyAnswersToAttempt(a, opts.answers);
+  const paper = paperById(a.paperId);
+  const exam = examById(a.examId);
+  const result = gradeAttempt(paper, a.snapshot, a.answers);
+  const hasEssay = a.snapshot.some((q) => q.type === 'essay');
+  const submittedAt = iso(now());
+  Object.assign(a, {
+    status: 'submitted',
+    submittedAt,
+    submitCause: auto ? 'proctor_cheat_auto' : 'manual',
+    autoSubmitted: auto,
+    ...(auto ? { autoSubmittedAt: submittedAt } : {}),
+    objectiveScore: result.objective,
+    essayScore: result.essay,
+    totalScore: result.total,
+    groups: result.groups,
+    dualPass: result.dualPass,
+    totalPassed: result.totalPassed,
+    failReason: result.failReason,
+    failType: result.failType,
+    level: result.level,
+    details: result.details
+  });
+  /* 主观题进入 AI 评分队列（未配 Key/关闭开关时 prepare 会记录对应状态，不阻塞交卷） */
+  if (hasEssay) aiGrader.prepare(a);
+  const actorName = who.name || who.account || who.id || a.userId;
+  const actorRole = who.role || 'student';
+  audit(actorName, actorRole, auto ? '自动交卷' : '提交答卷', a.id, auto
+    ? `第 ${opts.leaveCount || 2} 次离开考试页面，系统自动提交答卷「${exam.title}」，客观题 ${result.objective} 分；已保留已答内容并锁定作答`
+    : `「${exam.title}」客观题 ${result.objective} 分`);
+  /* 交卷只记审计留痕，不产生跨平台事件：§11.3 清单里没有 exam.submitted，
+     对外联动只发 exam.passed / exam.failed（成绩生效时由下方 emitBusiness 统一发出） */
+  if (!hasEssay) {
+    a.status = 'graded';
+    a.updatedAt = iso(now());
+    a.updatedBy = who.id || a.userId;
+    let adm = null;
+    if (result.dualPass && exam.type !== 'chapter_quiz') { const r = issueAdmission(a, exam); adm = r.admission; }
+    emitBusiness(result.dualPass ? 'exam.passed' : 'exam.failed', who.id || a.userId, {
+      attemptId: a.id, examId: exam.id, examType: exam.type, userId: a.userId,
+      totalScore: result.total, dualPass: result.dualPass, admissionId: adm ? adm.id : null
+    }, opts.requestId ? { requestId: opts.requestId } : {});
+    /* 成绩同步入队（实训平台依赖考试数据）：失败只留痕，不回滚成绩（对接文档 §7.1） */
+    try {
+      enqueueTrainingAutoPush(a.id);
+    } catch (e) {
+      logLine(`[TRAINING] 成绩自动推送入队异常 attempt=${a.id} ${e.message}`);
+    }
+    /* 三平台成绩回传（E1）：与成绩落库同一段同步逻辑内写发件箱，按实训任务逐条 fan-out。 */
+    try {
+      peerThree.publishResult(a, Object.assign({}, exam, { maxScore: paper.totalScore }));
+    } catch (e) {
+      logLine(`[THREE] 成绩事件入队异常 attempt=${a.id} ${e.message}`);
+    }
+  }
+  save();
+  /* 考试交卷后立即把未得分题目同步进错题本（考试错题），错题本读取时还会做一次幂等补同步 */
+  try {
+    v2Domain.syncExamWrongs(DB, a.userId);
+  } catch (e) {
+    logLine(`[V2] 考试错题同步异常 attempt=${a.id} ${e.message}`);
+  }
+  /* 交卷成绩同步进 v2 榜单：教师端（含其他设备）成员列表 / 学员主页 / 学情总览可立即看到本次作答记录 */
+  try {
+    v2Domain.syncAttemptLeaderboard(DB, a);
+  } catch (e) {
+    logLine(`[V2] 交卷榜单同步异常 attempt=${a.id} ${e.message}`);
+  }
+  /* 异常作答兜底扫描：对最终提交答案做确定性复检（客户端离线/漏报时仍能记录并通知教师） */
+  try {
+    answerMonitor.scanAttemptAnswers(a, { channel: 'server_scan' });
+  } catch (e) {
+    logLine(`[ANSWER-MONITOR] 交卷兜底扫描异常 attempt=${a.id} ${e.message}`);
+  }
+  save();
+  /* 三端实时同步：学生交卷 → 服务端立即广播给教师端 / 管理员端（以及该学员本人其他设备），页面即时刷新无需手动刷新 */
+  try {
+    const stu = (DB.users || []).find((u) => u.id === a.userId) || {};
+    syncHub.publish('exam.submitted', {
+      roles: ['teacher', 'admin'],
+      userIds: [a.userId],
+      data: {
+        attemptId: a.id,
+        examId: a.examId,
+        examTitle: exam.title,
+        examType: exam.type,
+        userId: a.userId,
+        studentName: stu.name || stu.realName || actorName,
+        studentNo: stu.studentNo || stu.account || '',
+        totalScore: a.totalScore,
+        objectiveScore: a.objectiveScore,
+        status: a.status,
+        hasEssay,
+        pendingReview: hasEssay,
+        autoSubmitted: auto,
+        submitCause: a.submitCause || 'manual',
+        submittedAt: a.submittedAt
+      }
+    });
+  } catch (e) {
+    logLine(`[SYNC] 交卷同步事件异常 attempt=${a.id} ${e.message}`);
+  }
+  /* 交卷事务落盘后再入队，避免 AI 结果先于答卷状态写入；失败不影响交卷响应 */
+  if (hasEssay && a.aiGrading && a.aiGrading.status === AI_GRADING_STATUS.PENDING) {
+    try {
+      aiGrader.enqueue(a.id);
+    } catch (e) {
+      logLine(`[AI-GRADING] 入队异常 attempt=${a.id} ${e && e.message ? e.message : e}`);
+    }
+  } else if (hasEssay && a.status === 'submitted') {
+    /* AI 评分未配置或已关闭：没有可等待的模型结果，直接按初评基线生成最终成绩（无需教师确认） */
+    try {
+      finalizeAttemptAfterAi(a, a.aiGrading && a.aiGrading.status);
+    } catch (e) {
+      logLine(`[AI-GRADING] 自动生效异常 attempt=${a.id} ${e && e.message ? e.message : e}`);
+    }
+  }
+  return { already: false, result, hasEssay };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -2317,6 +3267,11 @@ const server = http.createServer(async (req, res) => {
   /* 全链路追踪：沿用网关注入的 X-Request-Id（§4.3），没有则本地生成 */
   res.rid = String(req.headers['x-request-id'] || '').slice(0, 32) || crypto.randomUUID().slice(0, 8);
   if (method === 'OPTIONS') return json(res, 204, {});
+  /* 请求体大小预检：声明超大 Content-Length 的请求直接拒绝，不进入业务解析 */
+  const declaredLen = Number(req.headers['content-length'] || 0);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_BODY_BYTES) {
+    return fail(res, 'PAYLOAD_TOO_LARGE', `请求体超过大小限制（上限 ${MAX_BODY_BYTES} 字节）`, 413);
+  }
 
   /* 统一 API 网关：所有 /api/v1/exam/* 入站请求先过可信身份校验（§5.5 剥离→鉴权→注入顺序）
    * 三平台对端路径例外：它走独立的四段签名（X-App-Code / X-Request-Id / X-Timestamp / X-Internal-Sign），
@@ -2788,21 +3743,51 @@ const server = http.createServer(async (req, res) => {
 
     /* ---- 统一登录（§7：OAuth 2.1 授权码模式；平台不自建账号密码体系、不保存密码） ---- */
     if (p === '/api/v1/sso/url' && method === 'GET') {
-      const rawBack = url.searchParams.get('redirect') || '/yj/hall';
+      /*
+       * P1-10：platform=app 走 App 回跳协议——redirect_uri 取 YJ_SSO_APP_REDIRECTS 白名单（自定义 scheme），
+       * state 记录来源平台与所用 redirect_uri，exchange 换票时原样复用（RFC 6749 §4.1.3 要求两次一致）。
+       */
+      const platformParam = String(url.searchParams.get('platform') || '').trim().toLowerCase();
+      const isApp = platformParam === 'app' || (platformParam !== 'web' && isAppClient(req));
+      const defBack = isApp ? '/hall' : '/yj/hall';
+      const rawBack = url.searchParams.get('redirect') || defBack;
       /* 登录后跳转只允许站内相对路径，避免被拼成外部地址 */
-      const back = rawBack.startsWith('/') && !rawBack.startsWith('//') ? rawBack : '/yj/hall';
-      const state = crypto.randomBytes(8).toString('hex');
-      ssoStates.set(state, { redirect: back, exp: Date.now() + 10 * 60000 });
-      /* M1：绝对地址，避免调用方（网关域/对端域）把它拼到自己域名下 */
+      const back = rawBack.startsWith('/') && !rawBack.startsWith('//') ? rawBack : defBack;
       const base = ssoPublicBase(req);
-      const redirectUri = `${base}/yj/sso/callback`;
+      let redirectUri = `${base}/yj/sso/callback`;
+      if (isApp) {
+        const requested = String(url.searchParams.get('redirect_uri') || '').trim();
+        if (requested) {
+          if (!CONFIG.sso.appRedirects.includes(requested)) {
+            return fail(res, 'VALIDATION_ERROR', 'App 回调地址未登记，拒绝授权', 400);
+          }
+          redirectUri = requested;
+        } else {
+          redirectUri = CONFIG.sso.appRedirects[0] || '';
+          if (!redirectUri) return fail(res, 'VALIDATION_ERROR', '未配置 App 回调地址（YJ_SSO_APP_REDIRECTS）', 400);
+        }
+      }
+      const state = crypto.randomBytes(8).toString('hex');
+      ssoStates.set(state, {
+        redirect: back,
+        exp: Date.now() + 10 * 60000,
+        platform: isApp ? 'app' : 'web',
+        redirectUri
+      });
       const qs = `response_type=code&client_id=${encodeURIComponent(CONFIG.sso.clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=openid&state=${state}`;
       /* quick=1 表示从「一键登录」进入：认证中心页面加载后立即用预置凭据提交 */
       const wantQuick = url.searchParams.get('quick') === '1' && quickLogin.status().enabled;
       const authorizeUrl = CONFIG.sso.mode === 'mock'
         ? `${base}/sso/oauth/authorize?${qs}${wantQuick ? '&quick=1' : ''}`
         : `${CONFIG.sso.baseUrl}/oauth/authorize?${qs}`;
-      return ok(res, { authorizeUrl, state, redirectUri, mode: CONFIG.sso.mode, absolute: /^https?:\/\//.test(authorizeUrl) });
+      return ok(res, {
+        authorizeUrl,
+        state,
+        redirectUri,
+        mode: CONFIG.sso.mode,
+        absolute: /^https?:\/\//.test(authorizeUrl),
+        platform: isApp ? 'app' : 'web'
+      });
     }
 
     /* ---- 谷歌账号登录（可选 IdP）：配置摘要 + 回调票据换令牌 ---- */
@@ -2810,6 +3795,7 @@ const server = http.createServer(async (req, res) => {
       return ok(res, googleAuth.publicInfo(Object.assign({}, CONFIG.google, { redirectUri: googleRedirectUri(req) })));
     }
     if (p === '/api/v1/auth/google/exchange' && method === 'POST') {
+      if (rejectInsecureApp(req, res)) return;
       const b = await body(req);
       const key = String(b.ticket || '');
       const rec = googleTickets.get(key);
@@ -2821,31 +3807,38 @@ const server = http.createServer(async (req, res) => {
       if ((u.status || 'active') !== 'active') return fail(res, 'AUTH_REQUIRED', '账号已停用，请联系管理员', 403);
       const accessToken = sign({ u: u.id, exp: Date.now() + 7200 * 1000 });
       const refreshToken = 'lj_rt_' + crypto.randomBytes(16).toString('hex');
-      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()) });
+      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()), platform: clientPlatform(req) });
       if (DB.sessions.length > 200) DB.sessions = DB.sessions.slice(-100);
       save();
-      setRefreshCookie(req, res, refreshToken);
       const back = String(rec.back || '/yj/hall');
-      return ok(res, {
+      const googlePayload = grantSession(req, res, {
         accessToken,
         expiresIn: 7200,
         user: ssoUserInfo(u),
         redirect: back.startsWith('/') && !back.startsWith('//') ? back : '/yj/hall',
         provider: 'google'
-      });
+      }, refreshToken);
+      return ok(res, googlePayload);
     }
     if (p === '/api/v1/sso/exchange' && method === 'POST') {
+      if (rejectInsecureApp(req, res)) return;
       const b = await body(req);
       if (!b.code) return fail(res, 'VALIDATION_ERROR', '缺少授权码 code');
       const st = ssoStates.get(b.state || '');
       if (!st || st.exp < Date.now()) return fail(res, 'AUTH_REQUIRED', '登录状态校验失败（state 无效或已过期）', 401);
       ssoStates.delete(b.state);
-      /* M1：与 /api/v1/sso/url 用同一基址，否则 authorize 与 token 的 redirect_uri 不一致会被认证中心拒绝 */
+      /* P1-10：state 记录 App 来源时，回跳 WebView 漏带 X-Client-Platform 也按 App 通道签发，且必须 HTTPS */
+      const isAppFlow = st.platform === 'app';
+      if (isAppFlow && !appChannelSecure(req)) {
+        return fail(res, 'INSECURE_TRANSPORT', 'App 端请通过 HTTPS 访问', 400);
+      }
+      /* M1：与 /api/v1/sso/url 用同一 redirect_uri（App 为白名单里的自定义 scheme），否则认证中心拒绝换票 */
       const host = ssoPublicBase(req);
+      const tokenRedirectUri = st.redirectUri || `${host}/yj/sso/callback`;
       const tokenResp = await httpJson('POST', `${CONFIG.sso.baseUrl}/oauth/token`, {}, {
         grant_type: 'authorization_code', code: b.code,
         client_id: CONFIG.sso.clientId, client_secret: CONFIG.sso.clientSecret,
-        redirect_uri: `${host}/yj/sso/callback`
+        redirect_uri: tokenRedirectUri
       });
       if (tokenResp.status === 0) return fail(res, 'SERVICE_UNAVAILABLE', `认证中心不可用：${tokenResp.error || '网络错误'}`);
       if (tokenResp.status !== 200 || !tokenResp.body || !tokenResp.body.access_token) {
@@ -2871,13 +3864,20 @@ const server = http.createServer(async (req, res) => {
       setUserPerms(u);
       const accessToken = sign({ u: u.id, exp: Date.now() + 7200 * 1000 });
       const refreshToken = 'lj_rt_' + crypto.randomBytes(16).toString('hex');
-      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()) });
+      /* App 流程优先记录真实终端平台（android/ios/harmony）；仅 state 标明 app 且无头时回落通用 app */
+      const effectivePlatform = isAppFlow ? (isAppClient(req) ? clientPlatform(req) : 'app') : clientPlatform(req);
+      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()), platform: effectivePlatform });
       if (DB.sessions.length > 200) DB.sessions = DB.sessions.slice(-100);
-      audit(u.name, u.role, '统一登录', u.id, `经认证中心（${CONFIG.sso.mode}）建立本地会话`);
+      audit(u.name, u.role, '统一登录', u.id, `经认证中心（${CONFIG.sso.mode}）建立本地会话${isAppFlow ? ' · App 回跳' : ''}`);
       save();
-      /* §7.2.4 长期凭证只经 httpOnly Cookie 下发给浏览器，响应体不放 refreshToken */
-      setRefreshCookie(req, res, refreshToken);
-      return ok(res, { accessToken, expiresIn: 7200, user: ssoUserInfo(u), redirect: st.redirect });
+      /* §7.2.4 长期凭证：Web 只经 httpOnly Cookie 下发；App（P1-03 / P1-10）在 HTTPS 下经响应体下发 */
+      const exchangePayload = grantSession(
+        req, res,
+        { accessToken, expiresIn: 7200, user: ssoUserInfo(u), redirect: st.redirect },
+        refreshToken,
+        isAppFlow ? effectivePlatform : undefined
+      );
+      return ok(res, exchangePayload);
     }
     /* ---- 登录页内嵌表单直登（仅联调 Mock 认证中心开放） ---- */
     /* §7.1：生产环境口令一律由论坛统一认证中心校验，本端点自动关闭，前端退回跳转式登录；
@@ -2886,6 +3886,7 @@ const server = http.createServer(async (req, res) => {
       if (CONFIG.sso.mode !== 'mock') {
         return fail(res, 'NOT_SUPPORTED', '生产环境由统一认证中心完成登录，请改用「继续使用密码」跳转认证中心', 400);
       }
+      if (rejectInsecureApp(req, res)) return;
       const b = await body(req);
       const account = String(b.account || '').trim();
       const pwd = String(b.password || '');
@@ -2894,6 +3895,10 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 'VALIDATION_ERROR', '邮箱格式不正确，请检查后重试', 400);
       }
       const ip = (req.socket && req.socket.remoteAddress) || '';
+      if (loginThrottled(ip, account)) {
+        audit(account, 'guest', '统一认证登录限流', account, '登录失败次数过多，已临时限流');
+        return fail(res, 'TOO_MANY_REQUESTS', '登录尝试过于频繁，请稍后再试', 429);
+      }
       let u = findUserByLoginId(account);
       let provisioned = false;
 
@@ -2964,49 +3969,87 @@ const server = http.createServer(async (req, res) => {
       }
       if (!verdict.ok) {
         if (u) save();
+        loginFailRecord(ip, account);
         const msg = verdict.reason === 'disabled'
           ? '账号已停用，请联系管理员'
           : '账号或密码不正确（支持用户名或邮箱登录）';
         audit(u ? u.name : account, u ? u.role : 'guest', '统一认证登录失败', u ? u.id : account, msg);
         return fail(res, 'AUTH_REQUIRED', msg, 401);
       }
+      loginFailReset(account);
       save();
-      audit(u.name, u.role, '统一认证登录', u.id, `账号 ${u.account} · 登录页内嵌口令方式 ${u.authSource === 'forum' ? '论坛统一身份（JIT 建档）' : u.passwordHash ? '独立口令（scrypt）' : '联调演示口令'}`);
+      audit(u.name, u.role, '统一认证登录', u.id, `账号 ${u.account} · 登录页内嵌口令方式 ${u.authSource === 'forum' ? '论坛统一身份（JIT 建档）' : u.passwordHash ? '独立口令（scrypt）' : '联调演示口令（显式回退）'}`);
       const accessToken = sign({ u: u.id, exp: Date.now() + 7200 * 1000 });
       const refreshToken = 'lj_rt_' + crypto.randomBytes(16).toString('hex');
-      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()) });
+      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()), platform: clientPlatform(req) });
       if (DB.sessions.length > 200) DB.sessions = DB.sessions.slice(-100);
-      /* §7.2.4 长期凭证只经 httpOnly Cookie 下发给浏览器，响应体不放 refreshToken */
-      setRefreshCookie(req, res, refreshToken);
       /* 登录后跳转只允许站内相对路径，避免被拼成外部地址 */
       const rawBack = String(b.redirect || '/yj/hall');
       const back = rawBack.startsWith('/') && !rawBack.startsWith('//') ? rawBack : '/yj/hall';
-      return ok(res, { accessToken, expiresIn: 7200, user: ssoUserInfo(u), redirect: back, provider: 'password', provisioned });
+      /* §7.2.4 长期凭证：Web 只经 httpOnly Cookie 下发；App（P1-03）在 HTTPS 下经响应体下发，由客户端存原生安全存储 */
+      const loginPayload = grantSession(req, res, { accessToken, expiresIn: 7200, user: ssoUserInfo(u), redirect: back, provider: 'password', provisioned }, refreshToken);
+      return ok(res, loginPayload);
     }
     if (p === '/api/v1/sso/refresh' && method === 'POST') {
       const b = await body(req);
-      const presented = b.refreshToken || readCookie(req, RT_COOKIE);
-      const rec = DB.sessions.find((x) => x.token === presented && !x.revoked && x.exp > Date.now());
+      const app = isAppClient(req);
+      if (rejectInsecureApp(req, res)) return;
+      /* App 只认请求体令牌（无 Cookie 可用）；Web 兼容原行为：请求体或 httpOnly Cookie */
+      const presented = app ? String(b.refreshToken || '') : (b.refreshToken || readCookie(req, RT_COOKIE));
+      const rec = presented ? DB.sessions.find((x) => x.token === presented) : null;
       if (!rec) return fail(res, 'AUTH_TOKEN_EXPIRED', '续期凭证无效或已过期', 401);
+      /* P1-03 复用检测：已轮换的旧令牌再次出现 = 疑似泄露，吊销该用户全部未吊销会话（登出 / 过期的旧令牌只按普通 401 处理） */
+      if (rec.revoked) {
+        if (rec.revokedReason === 'rotated') {
+          let revokedCount = 0;
+          DB.sessions.forEach((x) => {
+            if (x.userId === rec.userId && !x.revoked) {
+              x.revoked = true;
+              x.revokedReason = 'reuse_detected';
+              revokedCount += 1;
+            }
+          });
+          const owner = userById(rec.userId);
+          audit(owner ? owner.name : rec.userId, owner ? owner.role : 'system', '刷新令牌复用', rec.userId, `已轮换的旧刷新令牌被重复使用，吊销该用户 ${revokedCount} 个会话`);
+          save();
+        }
+        return fail(res, 'AUTH_TOKEN_EXPIRED', '续期凭证已失效，请重新登录', 401);
+      }
+      if (!(rec.exp > Date.now())) {
+        rec.revoked = true;
+        rec.revokedReason = 'expired';
+        save();
+        return fail(res, 'AUTH_TOKEN_EXPIRED', '续期凭证无效或已过期', 401);
+      }
       rec.revoked = true;
+      rec.revokedReason = 'rotated';
       const u = userById(rec.userId);
       if (!u) return fail(res, 'AUTH_TOKEN_EXPIRED', '用户不存在', 401);
       const accessToken = sign({ u: u.id, exp: Date.now() + 7200 * 1000 });
       const refreshToken = 'lj_rt_' + crypto.randomBytes(16).toString('hex');
-      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()) });
-      audit(u.name, u.role, '令牌续期', u.id, '刷新令牌轮换');
+      DB.sessions.push({ token: refreshToken, userId: u.id, exp: Date.now() + 7 * 24 * 3600 * 1000, revoked: false, createdAt: iso(now()), platform: app ? clientPlatform(req) : 'web' });
+      audit(u.name, u.role, '令牌续期', u.id, app ? `App（${clientPlatform(req)}）刷新令牌轮换` : '刷新令牌轮换');
       save();
-      setRefreshCookie(req, res, refreshToken);
-      return ok(res, { accessToken, expiresIn: 7200 });
+      const refreshPayload = grantSession(req, res, { accessToken, expiresIn: 7200 }, refreshToken);
+      return ok(res, refreshPayload);
     }
-    if (p === '/api/v1/auth/logout' && method === 'POST') {
+    if ((p === '/api/v1/auth/logout' || p === '/api/v1/sso/logout') && method === 'POST') {
       const b = await body(req);
-      const presented = b.refreshToken || readCookie(req, RT_COOKIE);
+      const app = isAppClient(req);
+      /* App 只认请求体令牌；Web 兼容原行为：请求体或 httpOnly Cookie */
+      const presented = app ? String(b.refreshToken || '') : (b.refreshToken || readCookie(req, RT_COOKIE));
       /* 只注销本次会话对应的令牌；不能因为没传 token 就把所有人的会话全清掉 */
-      if (presented) DB.sessions.forEach((x) => { if (x.token === presented) x.revoked = true; });
-      if (me) audit(me.name, me.role, '退出登录', me.id, '本地会话已清理，统一退出见 endSessionUrl');
+      if (presented) {
+        DB.sessions.forEach((x) => {
+          if (x.token === presented) {
+            x.revoked = true;
+            if (!x.revokedReason) x.revokedReason = 'logout';
+          }
+        });
+      }
+      if (me) audit(me.name, me.role, '退出登录', me.id, app ? `App（${clientPlatform(req)}）退出，刷新令牌已吊销` : '本地会话已清理，统一退出见 endSessionUrl');
       save();
-      setRefreshCookie(req, res, '', 0);
+      if (!app) setRefreshCookie(req, res, '', 0);
       const endSessionUrl = CONFIG.sso.mode === 'mock' ? '/yj/login' : `${CONFIG.sso.baseUrl}/protocol/logout`;
       return ok(res, { endSessionUrl });
     }
@@ -3137,11 +4180,11 @@ const server = http.createServer(async (req, res) => {
         groupCounts,
         passLine: round1(paper.totalScore * paper.passRate),
         rules: {
-          allowBacktrack: exam.allowBacktrack,
-          shuffleQuestion: exam.shuffleQuestion,
-          shuffleOption: exam.shuffleOption,
-          cheatLevel: exam.cheatLevel,
-          answerPolicy: exam.answerPolicy,
+          allowBacktrack: exam.allowBacktrack ?? exam.rules?.allowBacktrack ?? true,
+          shuffleQuestion: exam.shuffleQuestion ?? exam.rules?.shuffleQuestion ?? false,
+          shuffleOption: exam.shuffleOption ?? exam.rules?.shuffleOption ?? true,
+          cheatLevel: exam.cheatLevel ?? exam.rules?.cheatLevel ?? 'medium',
+          answerPolicy: exam.answerPolicy ?? 'after_grading',
           partialScore: true,
           retryLimit: '不限次数，取历次最高分'
         },
@@ -3210,7 +4253,7 @@ const server = http.createServer(async (req, res) => {
       const paper = paperById(exam.paperId);
       const seedNum = Math.floor(Math.random() * 9999) + 1;
       let snap = snapshotOf(paper, seedNum);
-      if (exam.shuffleQuestion) snap = seededShuffle(snap, seedNum);
+      if (exam.shuffleQuestion) snap = seededShuffleByType(snap, seedNum);
       const started = now();
       const att = {
         id: uid('att'),
@@ -3232,6 +4275,10 @@ const server = http.createServer(async (req, res) => {
         adminTest: tester
       };
       DB.attempts.push(att);
+      /* 开考即初始化该答卷的防作弊违规汇总（正常状态 0 次离开），后续事件都汇总到同一条记录 */
+      if (CONFIG.proctor && CONFIG.proctor.enabled !== false) {
+        try { proctoring.ensureRecord(att); } catch (e) { logLine(`[PROCTOR] 初始化违规记录失败 attempt=${att.id} ${e.message}`); }
+      }
       audit(me.name, me.role, '开始考试', att.id, tester ? `管理员测试开考：进入「${exam.title}」` : `进入「${exam.title}」`);
       save();
       return ok(res, { attemptId: att.id, deadlineAt: att.deadlineAt, resumed: false, adminTest: tester });
@@ -3250,11 +4297,24 @@ const server = http.createServer(async (req, res) => {
         examId: a.examId,
         examTitle: exam.title,
         status: a.status,
+        submitCause: a.submitCause || null,
+        autoSubmitted: !!a.autoSubmitted,
+        autoSubmittedAt: a.autoSubmittedAt || null,
+        submittedAt: a.submittedAt || null,
         deadlineAt: a.deadlineAt,
         remainSeconds: a.status === 'answering' ? remain : 0,
-        allowBacktrack: exam.allowBacktrack,
-        events: a.events,
+        /* 历史移动端周考只写了 rules.allowBacktrack，这里兼容回退，保证「上一题」与答题卡可回看已答题 */
+        allowBacktrack: exam.allowBacktrack ?? exam.rules?.allowBacktrack ?? true,
+        events: (a.events || []).filter((e) => e.type !== 'heartbeat'),
         answers: a.answers,
+        /* 防作弊当前状态（刷新/重连后用于恢复警告与常驻标识，不信任本地缓存） */
+        proctor: proctoring.summaryOf(a),
+        /* 异常作答监测：仅下发开关与可配置规则阈值，客户端据此采集识别（历史异常记录不对学生下发） */
+        answerMonitor: {
+          enabled: CONFIG.answerMonitor.enabled !== false,
+          ruleVersion: answerMonitor.config.ruleVersion,
+          rules: answerMonitor.publicRules()
+        },
         groups: (paperById(a.paperId).groups || []).map((g) => ({ id: g.id, name: g.name })),
         questions: a.snapshot.map((q) => ({
           qid: q.qid,
@@ -3275,9 +4335,8 @@ const server = http.createServer(async (req, res) => {
       if (!a || a.userId !== me.id) return fail(res, 'FORBIDDEN', '不可保存他人答卷', 403);
       if (a.status !== 'answering') return fail(res, 'CONFLICT', '答卷已提交');
       const b = await body(req);
-      Object.assign(a.answers, b.answers || {});
-      a.updatedAt = iso(now());
-      a.updatedBy = me.id;
+      if (rejectClientScoreFields(res, b)) return true;
+      applyAnswersToAttempt(a, b.answers || {});
       save();
       return ok(res, { savedAt: iso(now()), count: Object.keys(a.answers).length });
     }
@@ -3287,13 +4346,172 @@ const server = http.createServer(async (req, res) => {
       need(me, expired);
       const a = DB.attempts.find((x) => x.id === m[1]);
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
-      /* §8.2 数据范围：只能写自己的答卷 */
-      if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可写入他人答卷', 403);
+      /* §8.2 数据范围：只能写自己的答卷（教师不可代写；管理员仅测试答卷场景兼容原逻辑） */
+      if (a.userId !== me.id && me.role !== 'admin') return fail(res, 'FORBIDDEN', '不可写入他人答卷', 403);
       const b = await body(req);
+      if (rejectClientScoreFields(res, b)) return true;
+      /* 最新答案可随事件一并上报：第二次离开触发自动交卷时，确保已答内容（含尚未等到 20 秒自动保存的作答）一并保留并参与判分。
+         仅答卷本人、作答中有效；字段经白名单裁剪且只接受试卷内题号。 */
+      if (b && b.answers && a.status === 'answering' && a.userId === me.id) {
+        try { applyAnswersToAttempt(a, b.answers); } catch (e) { logLine(`[PROCTOR] 随事件合并答案失败 attempt=${a.id} ${e.message}`); }
+      }
       const list = Array.isArray(b.events) ? b.events : [b];
-      list.forEach((e) => a.events.push({ type: e.type, at: iso(now()), detail: e.detail || '' }));
+      if (!list.length) return fail(res, 'VALIDATION_ERROR', 'events 不能为空', 400);
+      if (list.length > ((CONFIG.proctor && CONFIG.proctor.maxEventsPerRequest) || 200)) {
+        return fail(res, 'VALIDATION_ERROR', '单次上报事件数量超过上限', 400);
+      }
+      /* 兼容字段校验：每条事件必须为对象且带 type；其余字段由 proctoring 白名单裁剪 */
+      const invalid = list.some((e) => !e || typeof e !== 'object' || typeof e.type !== 'string' || !e.type.trim());
+      if (invalid) return fail(res, 'VALIDATION_ERROR', '事件格式不合法（需为包含 type 的对象）', 400);
+      const handled = proctoring.handleEvents(a, me, list);
+      if (handled.error) return fail(res, handled.error.code, handled.error.message, handled.error.http || 400);
       save();
-      return ok(res, { count: a.events.length });
+      /* 三端实时同步：学生考试中离开页面 / 触发作弊嫌疑等异常 → 服务端立即广播给教师端、管理员端 */
+      try {
+        const results = Array.isArray(handled.results) ? handled.results : [];
+        const leaveRelated = results.some(
+          (r) => r && (r.counted || r.cheatNewlyTriggered || r.action === 'warned' || r.action === 'cheat_suspect')
+        );
+        const proctor = handled.proctor || {};
+        if (leaveRelated || proctor.cheatTriggered || (proctor.effectiveLeaveCount || 0) > 0) {
+          const stu = (DB.users || []).find((u) => u.id === a.userId) || {};
+          const ex = examById(a.examId) || {};
+          syncHub.publish('exam.proctor_event', {
+            roles: ['teacher', 'admin'],
+            data: {
+              attemptId: a.id,
+              examId: a.examId,
+              examTitle: ex.title || proctor.examTitle || '',
+              userId: a.userId,
+              studentName: stu.name || stu.realName || proctor.studentName || a.userId,
+              studentNo: stu.studentNo || stu.account || proctor.studentNo || '',
+              leaveCount: proctor.effectiveLeaveCount || 0,
+              overlayCount: proctor.overlayCount || 0,
+              cheatTriggerMethod: proctor.cheatTriggerMethod || null,
+              status: proctor.status || 'normal',
+              cheatTriggered: !!proctor.cheatTriggered,
+              autoSubmitted: !!proctor.autoSubmitted,
+              occurredAt: iso(now())
+            }
+          });
+        }
+      } catch (e) {
+        logLine(`[SYNC] 监考异常同步事件异常 attempt=${a.id} ${e.message}`);
+      }
+      /* 原返回 count 字段保留兼容旧客户端；新增 results（按事件顺序的判定结果）与 proctor（当前状态摘要） */
+      return ok(res, { count: a.events.length, results: handled.results, proctor: handled.proctor });
+    }
+
+    /* ---------- 异常作答监测：学生端埋点采集上报（单事件或批量打包） ---------- */
+    m = p.match(/^\/api\/v1\/attempts\/([\w-]+)\/answer-events$/);
+    if (m && method === 'POST') {
+      need(me, expired);
+      const a = DB.attempts.find((x) => x.id === m[1]);
+      if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
+      /* 数据范围：只能写自己的答卷（管理员测试答卷兼容） */
+      if (a.userId !== me.id && me.role !== 'admin') return fail(res, 'FORBIDDEN', '不可写入他人答卷异常作答事件', 403);
+      const b = await body(req);
+      if (rejectClientScoreFields(res, b)) return true;
+      const list = Array.isArray(b && b.events) ? b.events : [b];
+      if (!list.length || list.some((e) => !e || typeof e !== 'object')) {
+        return fail(res, 'VALIDATION_ERROR', 'events 不能为空且每条须为对象', 400);
+      }
+      const handled = answerMonitor.handleEvents(a, me, list, {
+        batchId: b && b.batchId ? b.batchId : '',
+        /* 保留客户端上报方式（批量/单条/交卷前补发/卸载兜底），非法值回退为 batch/single */
+        channel: ['batch', 'single', 'final_flush', 'keepalive'].includes(b && b.channel)
+          ? b.channel
+          : (Array.isArray(b && b.events) ? 'batch' : 'single')
+      });
+      if (handled.error) return fail(res, handled.error.code, handled.error.message, handled.error.http || 400);
+      save();
+      /* 三端实时同步：学生作答异常事件入库 → 服务端广播教师端、管理员端刷新异常提醒 */
+      try {
+        if ((handled.created || 0) + (handled.updated || 0) > 0) {
+          const stu = (DB.users || []).find((u) => u.id === a.userId) || {};
+          const ex = examById(a.examId) || {};
+          syncHub.publish('exam.answer_anomaly', {
+            roles: ['teacher', 'admin'],
+            data: {
+              attemptId: a.id,
+              examId: a.examId,
+              examTitle: ex.title || '',
+              userId: a.userId,
+              studentName: stu.name || stu.realName || a.userId,
+              studentNo: stu.studentNo || stu.account || '',
+              created: handled.created || 0,
+              updated: handled.updated || 0,
+              receivedAt: iso(now())
+            }
+          });
+        }
+      } catch (e) {
+        logLine(`[SYNC] 异常作答同步事件异常 attempt=${a.id} ${e.message}`);
+      }
+      return ok(res, handled);
+    }
+
+    /* ---------- 异常作答监测：规则查询（客户端也可从答卷接口获取） ---------- */
+    if (p === '/api/v1/answer-monitor/rules' && method === 'GET') {
+      need(me, expired);
+      return ok(res, {
+        enabled: CONFIG.answerMonitor.enabled !== false,
+        ruleVersion: answerMonitor.config.ruleVersion,
+        rules: answerMonitor.publicRules()
+      });
+    }
+
+    /* ---------- 异常作答监测：教师/管理员查询异常明细列表 ---------- */
+    if (p === '/api/v1/answer-monitor/records' && method === 'GET') {
+      need(me, expired);
+      if (me.role !== 'teacher' && me.role !== 'admin') return fail(res, 'FORBIDDEN', '仅教师或管理员可查看异常作答记录', 403);
+      return ok(res, answerMonitor.listRecords({
+        examId: url.searchParams.get('examId') || 'ALL',
+        attemptId: url.searchParams.get('attemptId') || '',
+        studentId: url.searchParams.get('studentId') || '',
+        anomalyType: url.searchParams.get('anomalyType') || ''
+      }));
+    }
+
+    /* ---------- 异常作答监测：单份答卷异常汇总（教师/管理员/本人） ---------- */
+    m = p.match(/^\/api\/v1\/answer-monitor\/attempts\/([\w-]+)$/);
+    if (m && method === 'GET') {
+      need(me, expired);
+      const a = DB.attempts.find((x) => x.id === m[1]);
+      if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
+      if (me.role === 'student' && a.userId !== me.id) return fail(res, 'FORBIDDEN', '不可查看他人异常作答记录', 403);
+      return ok(res, answerMonitor.summaryOf(a));
+    }
+
+    /* ---------- 防作弊：违规汇总查询与复核（教师/管理员/本人） ---------- */
+    m = p.match(/^\/api\/v1\/proctor\/attempts\/([\w-]+)$/);
+    if (m && method === 'GET') {
+      need(me, expired);
+      const a = DB.attempts.find((x) => x.id === m[1]);
+      if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
+      if (me.role === 'student' && a.userId !== me.id) return fail(res, 'FORBIDDEN', '不可查看他人防作弊记录', 403);
+      return ok(res, proctoring.summaryOf(a));
+    }
+
+    if (p === '/api/v1/proctor/records' && method === 'GET') {
+      need(me, expired);
+      if (me.role !== 'teacher' && me.role !== 'admin') return fail(res, 'FORBIDDEN', '仅教师或管理员可查看防作弊记录', 403);
+      const examId = url.searchParams.get('examId') || 'ALL';
+      return ok(res, proctoring.listRecords({ examId }));
+    }
+
+    m = p.match(/^\/api\/v1\/proctor\/records\/([\w-]+)\/review$/);
+    if (m && method === 'POST') {
+      need(me, expired);
+      if (me.role !== 'teacher' && me.role !== 'admin') return fail(res, 'FORBIDDEN', '仅教师或管理员可复核作弊记录', 403);
+      const b = await body(req);
+      const action = String(b.action || '');
+      if (action !== 'confirm_cheat' && action !== 'dismiss') {
+        return fail(res, 'VALIDATION_ERROR', 'action 仅支持 confirm_cheat / dismiss', 400);
+      }
+      const r = proctoring.review(m[1], action, me, b.note);
+      if (!r.ok) return fail(res, r.code || 'BAD_REQUEST', r.message || '复核失败', r.http || 400);
+      return ok(res, r.data);
     }
 
     m = p.match(/^\/api\/v1\/attempts\/([\w-]+)\/submit$/);
@@ -3303,59 +4521,55 @@ const server = http.createServer(async (req, res) => {
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
       /* §8.2 数据范围：只能交自己的答卷 */
       if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可提交他人答卷', 403);
-      if (a.status !== 'answering') return ok(res, { alreadySubmitted: true, attemptId: a.id });
+      /* 提交幂等：已交卷（含第二次离开触发自动交卷后）再次提交直接返回，不改写成绩与作答内容 */
+      if (a.status !== 'answering') {
+        return ok(res, {
+          alreadySubmitted: true,
+          attemptId: a.id,
+          status: a.status,
+          submittedAt: a.submittedAt,
+          submitCause: a.submitCause || null,
+          autoSubmitted: !!a.autoSubmitted,
+          message: a.submitCause === 'proctor_cheat_auto'
+            ? '检测到再次离开考试页面，答卷已由系统自动提交并锁定，不可重复交卷'
+            : '答卷已提交，无需重复交卷'
+        });
+      }
       const b = await body(req);
-      if (b && b.answers) Object.assign(a.answers, b.answers);
-      const paper = paperById(a.paperId);
-      const exam = examById(a.examId);
-      const result = gradeAttempt(paper, a.snapshot, a.answers);
-      Object.assign(a, {
-        status: 'submitted',
-        submittedAt: iso(now()),
-        objectiveScore: result.objective,
-        essayScore: result.essay,
-        totalScore: result.total,
-        groups: result.groups,
-        dualPass: result.dualPass,
-        totalPassed: result.totalPassed,
-        failReason: result.failReason,
-        failType: result.failType,
-        level: result.level,
-        details: result.details
+      if (rejectClientScoreFields(res, b)) return true;
+      const out = finalizeAttemptSubmission(a, me, {
+        answers: b && b.answers,
+        requestId: res.rid
       });
-      /* 交卷只记审计留痕，不产生跨平台事件：§11.3 清单里没有 exam.submitted，
-         对外联动只发 exam.passed / exam.failed（成绩生效时由下方 emitBusiness 统一发出） */
-      audit(me.name, me.role, '提交答卷', a.id, `「${exam.title}」客观题 ${result.objective} 分`);
-      // 无简答题则直接生效
-      const hasEssay = a.snapshot.some((q) => q.type === 'essay');
-      if (!hasEssay) {
-        a.status = 'graded';
-        a.updatedAt = iso(now());
-        a.updatedBy = me.id;
-        let adm = null;
-        if (result.dualPass && exam.type !== 'chapter_quiz') { const r = issueAdmission(a, exam); adm = r.admission; }
-        emitBusiness(result.dualPass ? 'exam.passed' : 'exam.failed', me.id, {
-          attemptId: a.id, examId: exam.id, examType: exam.type, userId: a.userId,
-          totalScore: result.total, dualPass: result.dualPass, admissionId: adm ? adm.id : null
-        }, { requestId: res.rid });
-        /* 成绩同步入队（实训平台依赖考试数据）：失败只留痕，不回滚成绩（对接文档 §7.1） */
-        enqueueTrainingAutoPush(a.id);
-        /* 三平台成绩回传（E1）：与成绩落库同一段同步逻辑内写发件箱，按实训任务逐条 fan-out。
-           写发件箱失败不回滚成绩——成绩是 exam 的权威数据，由每日对账补写（H3）。 */
-        try {
-          peerThree.publishResult(a, Object.assign({}, exam, { maxScore: paper.totalScore }));
-        } catch (e) {
-          logLine(`[THREE] 成绩事件入队异常 attempt=${a.id} ${e.message}`);
+      if (out.already) {
+        return ok(res, { alreadySubmitted: true, attemptId: a.id, status: a.status, message: '答卷已提交，无需重复交卷' });
+      }
+      const result = out.result;
+      const hasEssay = out.hasEssay;
+      const ag = a.aiGrading || null;
+      let message = hasEssay ? '简答题已进入 AI 评分' : '成绩已生效';
+      if (hasEssay && a.status === 'graded') {
+        const st = ag && ag.status;
+        message = st === AI_GRADING_STATUS.DONE || st === AI_GRADING_STATUS.PARTIAL
+          ? '主观题 AI 评分已完成，成绩已生效'
+          : '成绩已生效（AI 评分不可用，按初评计分）';
+      } else if (hasEssay && ag) {
+        if (ag.status === AI_GRADING_STATUS.PENDING || ag.status === AI_GRADING_STATUS.GRADING) {
+          message = '主观题已提交，AI 正在评分，完成后自动生成成绩';
+        } else if (ag.status === AI_GRADING_STATUS.DONE || ag.status === AI_GRADING_STATUS.PARTIAL) {
+          message = '主观题 AI 评分已完成，成绩已生效';
+        } else if (ag.status === AI_GRADING_STATUS.FAILED) {
+          message = '主观题已提交，AI 评分暂不可用，已按初评计分';
         }
       }
-      save();
       return ok(res, {
         attemptId: a.id,
         objectiveScore: result.objective,
-        totalScore: result.total,
+        totalScore: a.status === 'graded' ? a.totalScore : result.total,
         status: a.status,
-        needReview: hasEssay,
-        message: hasEssay ? '简答题已进入 AI 初评与教师确认队列' : '成绩已生效'
+        needReview: hasEssay && a.status !== 'graded',
+        aiGrading: publicAiGrading(a),
+        message
       });
     }
 
@@ -3366,12 +4580,28 @@ const server = http.createServer(async (req, res) => {
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
       /* §8.2 数据范围：成绩单只对本人开放，教师/管理员可查（阅卷与统计需要） */
       if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可查看他人成绩单', 403);
+      ensureLegacyAiGrading(a);
       const exam = examById(a.examId);
       const paper = paperById(a.paperId);
       const graded = a.status === 'graded';
       const policy = exam.answerPolicy;
       const canSeeAnswer = graded || policy === 'after_submit';
       const admission = DB.admissions.find((x) => x.attemptId === a.id);
+      const aiGrading = publicAiGrading(a);
+      const passLine = round1(paper.totalScore * paper.passRate);
+      const report = buildAttemptReport(a, passLine);
+      let pendingReason = graded ? a.failReason : '成绩正在生成';
+      if (!graded) {
+        if (aiGrading.status === AI_GRADING_STATUS.PENDING || aiGrading.status === AI_GRADING_STATUS.GRADING) {
+          pendingReason = '主观题 AI 正在评分，完成后自动生成成绩';
+        } else if (aiGrading.status === AI_GRADING_STATUS.DONE) {
+          pendingReason = '主观题 AI 评分已完成，正在生成成绩';
+        } else if (aiGrading.status === AI_GRADING_STATUS.PARTIAL) {
+          pendingReason = '部分主观题 AI 未完成，已按已有评分生成成绩';
+        } else if (aiGrading.status === AI_GRADING_STATUS.FAILED) {
+          pendingReason = '主观题 AI 评分暂不可用，已按初评生成成绩';
+        }
+      }
       return ok(res, {
         id: a.id,
         examId: a.examId,
@@ -3380,22 +4610,29 @@ const server = http.createServer(async (req, res) => {
         paperTitle: paper.title,
         status: a.status,
         submittedAt: a.submittedAt,
+        submitCause: a.submitCause || null,
+        autoSubmitted: !!a.autoSubmitted,
+        autoSubmittedAt: a.autoSubmittedAt || null,
         totalScore: a.totalScore,
         objectiveScore: a.objectiveScore,
         essayScore: a.essayScore,
-        passLine: round1(paper.totalScore * paper.passRate),
+        passLine,
         totalPassed: a.totalPassed,
         dualPass: graded ? a.dualPass : null,
         estimateDualPass: a.dualPass,
-        failReason: graded ? a.failReason : '简答题待教师确认，成绩尚未生效',
+        failReason: pendingReason,
+        report,
+        aiGrading,
         failType: a.failType,
         level: a.level,
         groups: a.groups,
-        events: a.events,
+        events: (a.events || []).filter((e) => e.type !== 'heartbeat'),
+        /* 防作弊复核状态：作弊嫌疑答卷成绩显示"待复核"，最终认定归教师 */
+        proctor: proctoring.summaryOf(a),
         admission: admission || null,
         canSeeAnswer,
         answersLocked: !canSeeAnswer,
-        details: a.details.map((d) => {
+        details: (a.details || []).map((d) => {
           const snap = a.snapshot.find((s) => s.qid === d.qid);
           return {
             qid: d.qid,
@@ -3409,7 +4646,10 @@ const server = http.createServer(async (req, res) => {
             answer: canSeeAnswer ? snap.answer : null,
             analysis: canSeeAnswer ? snap.analysis : null,
             myAnswer: d.answer,
-            ai: d.ai || null,
+            wrong: Number(d.awarded || 0) < Number(d.score || 0),
+            /* 学生成绩单只下发 AI 反馈文本，不下发评分要点/权重/命中清单等评分规则 */
+            ai: publicAiFeedback(d.ai),
+            aiGradingError: d.aiGradingError ? { message: String(d.aiGradingError.message || 'AI 评分未完成') } : null,
             review: (a.reviews || []).find((r) => r.qid === d.qid) || null,
             chapterId: snap.chapterId,
             kp: snap.kp
@@ -3422,7 +4662,72 @@ const server = http.createServer(async (req, res) => {
       need(me, expired);
       const rows = attemptsOf(me.id).slice()
         .sort((a, b) => ((a.submittedAt || a.startedAt) < (b.submittedAt || b.startedAt) ? 1 : -1))
-        .map(attemptBrief);
+        .map((a) => {
+          const brief = attemptBrief(a);
+          const exam = examById(a.examId);
+          const paper = paperById(a.paperId);
+          const passLine = paper ? round1(paper.totalScore * paper.passRate) : brief.passLine;
+          const report = buildAttemptReport(a, passLine);
+
+          /* 排名同样由服务端按本场考试已确认成绩计算；待教师确认的答卷不参与排名 */
+          let rank = null;
+          let beatPercent = null;
+          let totalParticipants = 0;
+          if (report.graded) {
+            const bestByUser = new Map();
+            for (const x of DB.attempts.filter((y) => y.examId === a.examId && y.status === 'graded')) {
+              const prev = bestByUser.get(x.userId);
+              if (
+                !prev ||
+                Number(x.totalScore || 0) > Number(prev.totalScore || 0) ||
+                (Number(x.totalScore || 0) === Number(prev.totalScore || 0) &&
+                  String(x.submittedAt || '') < String(prev.submittedAt || ''))
+              ) {
+                bestByUser.set(x.userId, x);
+              }
+            }
+            const ranked = Array.from(bestByUser.values()).sort((x, y) => {
+              const diff = Number(y.totalScore || 0) - Number(x.totalScore || 0);
+              return diff || String(x.submittedAt || '').localeCompare(String(y.submittedAt || ''));
+            });
+            totalParticipants = ranked.length;
+            const myBest = ranked.find((x) => x.userId === me.id);
+            const idx = myBest && myBest.id === a.id ? ranked.findIndex((x) => x.userId === me.id) : -1;
+            if (idx >= 0) {
+              rank = idx + 1;
+              beatPercent = ranked.length > 1 ? Math.round(((ranked.length - rank) / (ranked.length - 1)) * 100) : 100;
+            }
+          }
+
+          const started = a.startedAt ? new Date(a.startedAt).getTime() : 0;
+          const submitted = a.submittedAt ? new Date(a.submittedAt).getTime() : 0;
+          const durationSec = started && submitted && submitted >= started ? Math.round((submitted - started) / 1000) : 0;
+          const chapterName =
+            (a.snapshot && a.snapshot.length
+              ? (DB.chapters.find((c) => c.id === a.snapshot[0].chapterId) || {}).name
+              : '') || '';
+
+          return {
+            ...brief,
+            /* 老答卷所属考试已被删除时仍给出可读标题，避免历史报告卡片空白 */
+            examTitle: brief.examTitle || brief.paperTitle || '历史考试',
+            attemptId: a.id,
+            report,
+            aiGrading: publicAiGrading(a),
+            score: a.totalScore,
+            passed: report.passed,
+            rank,
+            beatPercent,
+            totalParticipants,
+            durationSec,
+            wrongCount: report.wrongCount,
+            chapterName,
+            /* 成绩单/报告页均可查看；标准答案是否可见仍由成绩单的 answerPolicy/answersLocked 控制 */
+            answerReleased: a.status !== 'answering',
+            canViewReport: a.status !== 'answering',
+            status: a.status
+          };
+        });
       return ok(res, paginate(rows, url));
     }
 
@@ -3489,7 +4794,7 @@ const server = http.createServer(async (req, res) => {
 
     /* ---- V2 三端移动端领域接口（题库刷题 / 错题重写 / 排行榜 / 学习方案 / AI出题与融合错题组卷 / 异常检测与埋点 / 教师学情与通知） ---- */
     if (p.startsWith('/api/v1/v2/')) {
-      const handled = await v2Domain.handle({ p, method, req, res, url, me, expired, body, ok, fail, DB, save });
+      const handled = await v2Domain.handle({ p, method, req, res, url, me, expired, body, ok, fail, DB, save, audit });
       if (handled) return;
     }
 
@@ -4249,6 +5554,15 @@ const server = http.createServer(async (req, res) => {
       d.updatedBy = me.id;
       audit(me.name, me.role, '发布考试', exam.id, `「${title}」由文档《${d.title}》发布，${d.questionCount} 题 / ${d.totalScore} 分 / ${duration} 分钟`);
       save();
+      /* 三端实时同步：管理员发布新考试 → 学生端题库/考试大厅、教师端、管理员端其他设备实时刷新 */
+      try {
+        syncHub.publish('exam.published', {
+          roles: ['student', 'teacher', 'admin'],
+          data: { examId: exam.id, title, status: 'published', source: 'doclib', publishedAt: exam.publishedAt }
+        });
+      } catch {
+        /* 同步广播失败不影响发布结果 */
+      }
       return ok(res, { examId: exam.id, paperId: paper.id, title, status: exam.status, startAt, endAt, document: pubDocRow(d) });
     }
 
@@ -4327,6 +5641,141 @@ const server = http.createServer(async (req, res) => {
       return ok(res, { id: exam.id, deleted: true });
     }
 
+    /* ---- 主观题 AI 评分接口（单题同步评分，供服务端 / 可信系统集成）----
+     * 提交「题目 + 学生答案 + 评分标准」→ 返回分数、评分理由、改进建议。
+     * 与交卷后的异步批量评分共用同一评分内核（ai-grader.js），但不写答卷、不改变任何考试状态。
+     * 请求/响应/错误码/鉴权/安全规范见 docs/ai-grading-api.md。 */
+    if (p === '/api/v1/ai/grade-essay' && method === 'POST') {
+      const expectedKey = String(process.env.YJ_AI_GRADE_API_KEY || CONFIG.platformKey || '');
+      const presentedKey = String(req.headers['x-ai-grade-key'] || req.headers['x-platform-key'] || '');
+      let actorType = '';
+      let actorLabel = '';
+      if (expectedKey && presentedKey && timingSafeEqualStr(presentedKey, expectedKey)) {
+        actorType = 'service';
+        actorLabel = 'service:api-key';
+      } else {
+        need(me, expired, 'grading:manage');
+        actorType = 'user';
+        actorLabel = `${me.role}:${me.id}`;
+      }
+      const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+      const rateKey = actorType === 'service' ? `svc:${clientIp}` : `u:${me.id}`;
+      if (!aiGradeApiRateOk(rateKey)) {
+        res.setHeader('Retry-After', '5');
+        return fail(res, 'AI_RATE_LIMITED', `评分请求过于频繁，请稍后重试（每分钟上限 ${AI_GRADE_API_RPM} 次）`, 429);
+      }
+      const startedAt = Date.now();
+      const b = await body(req);
+      const parsed = parseGradeApiRequest(b);
+      if (!parsed.ok) return fail(res, 'VALIDATION_ERROR', parsed.error, 400);
+      if (!AI_GRADING_ENABLED) return fail(res, 'AI_NOT_CONFIGURED', 'AI 评分功能已关闭（YJ_AI_GRADING_ENABLED=0）', 503);
+      if (!AI_GRADING_CONFIG.apiKey) return fail(res, 'AI_NOT_CONFIGURED', API_FAILURE_MESSAGES.ai_not_configured, 503);
+      if (aiGradeApiActive >= AI_GRADE_API_CONCURRENCY) {
+        res.setHeader('Retry-After', '2');
+        return fail(res, 'AI_BUSY', '评分服务繁忙，请稍后重试', 429);
+      }
+      aiGradeApiActive += 1;
+      try {
+        let grade;
+        if (!String(parsed.studentAnswer || '').trim()) {
+          /* 空白作答直接判 0，不调用模型（与交卷批量评分口径一致） */
+          const points = normalizeWeights(scorePointsOf(parsed.question));
+          grade = { ...blankAnswerGrade(points, parsed.fullScore), model: '' };
+        } else {
+          grade = await gradeQuestionWithAI({
+            question: parsed.question,
+            detail: { answer: parsed.studentAnswer },
+            fullScore: parsed.fullScore,
+            config: AI_GRADING_CONFIG,
+            client: deepseekClient,
+            timeoutMs: AI_GRADE_API_TIMEOUT_MS
+          });
+          grade = { ...grade, source: 'deepseek', model: grade.model || AI_GRADING_CONFIG.model };
+        }
+        const data = {
+          score: grade.score,
+          fullScore: parsed.fullScore,
+          reason: grade.comment,
+          comment: grade.comment,
+          deductionReasons: Array.isArray(grade.deductionReasons) ? grade.deductionReasons : [],
+          suggestions: Array.isArray(grade.suggestions) ? grade.suggestions : [],
+          confidence: grade.confidence,
+          needReview: grade.needReview === true,
+          points: Array.isArray(grade.points)
+            ? grade.points.map((pt) => ({
+                index: pt.index,
+                text: pt.text,
+                weight: pt.weight,
+                ratio: pt.ratio,
+                hit: pt.hit === true,
+                evidence: pt.evidence || '',
+                reason: pt.reason || '',
+                score: pt.score,
+                maxScore: pt.maxScore
+              }))
+            : [],
+          source: grade.source || 'deepseek',
+          model: grade.model || AI_GRADING_CONFIG.model,
+          usage: grade.usage || null,
+          gradedAt: iso(now())
+        };
+        /* 日志与审计只记录元数据（状态码/分值/耗时/token），不记录题目、学生答案、评分标准与密钥 */
+        logLine(`[AI-GRADE-API] ok actor=${actorLabel} rid=${res.rid} score=${data.score}/${data.fullScore} needReview=${data.needReview} tokens=${data.usage ? data.usage.total_tokens : 0} ms=${Date.now() - startedAt}`);
+        if (actorType === 'user') {
+          audit(me.name, me.role, 'AI 主观题评分', `单题评分 ${res.rid}`,
+            `得分 ${data.score}/${data.fullScore}，置信度 ${data.confidence}，改进建议 ${data.suggestions.length} 条`);
+        }
+        return ok(res, data);
+      } catch (err) {
+        const info = gradeApiErrorInfo(err);
+        logLine(`[AI-GRADE-API] fail actor=${actorLabel} rid=${res.rid} code=${info.code} ms=${Date.now() - startedAt}`);
+        if (info.retryable) res.setHeader('Retry-After', '2');
+        return fail(res, info.code, info.message, info.httpStatus);
+      } finally {
+        aiGradeApiActive = Math.max(0, aiGradeApiActive - 1);
+      }
+    }
+
+    /* ---- 阅卷中心 · AI 评分运行状态与人工重试 ---- */
+    if (p === '/api/v1/grading/ai/status' && method === 'GET') {
+      need(me, expired, 'grading:manage');
+      return ok(res, {
+        ...aiGrader.status(),
+        apiKeyConfigured: Boolean(AI_GRADING_CONFIG.apiKey),
+        timeoutMs: Math.max(5000, Number(process.env.YJ_AI_GRADING_TIMEOUT_MS) || 60000),
+        upstream: AI_GRADING_CONFIG.baseUrl,
+        apiRpm: AI_GRADE_API_RPM,
+        apiConcurrency: AI_GRADE_API_CONCURRENCY
+      });
+    }
+    m = p.match(/^\/api\/v1\/grading\/([\w-]+)\/ai-retry$/);
+    if (m && method === 'POST') {
+      need(me, expired, 'grading:manage');
+      const a = DB.attempts.find((x) => x.id === m[1]);
+      if (!a) return fail(res, 'NOT_FOUND', '答卷不存在', 404);
+      const b = (await body(req)) || {};
+      const force = b.force === true;
+      const r = aiGrader.retry(a, { force });
+      if (!r.ok) {
+        const httpStatus = r.reason === 'IN_PROGRESS' ? 409 : (r.reason === 'NOT_CONFIGURED' || r.reason === 'DISABLED') ? 503 : 400;
+        const code = r.reason === 'IN_PROGRESS'
+          ? 'CONFLICT'
+          : (r.reason === 'NOT_CONFIGURED' || r.reason === 'DISABLED')
+            ? 'AI_NOT_CONFIGURED'
+            : 'BUSINESS_ERROR';
+        return fail(res, code, r.message || 'AI 评分重试失败', httpStatus);
+      }
+      audit(me.name, me.role, 'AI 评分重试', a.id, `模式 ${force ? '全部重评' : '失败/未评题目'}，重试 ${r.retried} 题`);
+      save();
+      return ok(res, {
+        attemptId: a.id,
+        status: a.aiGrading.status,
+        retried: r.retried,
+        enqueued: r.enqueued,
+        aiGrading: publicAiGrading(a)
+      });
+    }
+
     /* ---- 阅卷中心 ---- */
     if (p === '/api/v1/grading/queue') {
       need(me, expired, 'grading:manage');
@@ -4349,7 +5798,8 @@ const server = http.createServer(async (req, res) => {
           confidence: minConf,
           needReview: minConf < 0.75,
           eventCount: (a.events || []).length,
-          estimatedTotal: a.totalScore
+          estimatedTotal: a.totalScore,
+          aiGradingStatus: (a.aiGrading && a.aiGrading.status) || 'none'
         };
       }).sort((x, y) => x.confidence - y.confidence));
     }
@@ -4362,6 +5812,7 @@ const server = http.createServer(async (req, res) => {
       const u = userById(a.userId);
       /* 试卷/考生数据不存在时返回明确的业务错误，而不是抛 500，前端据此退出加载态 */
       if (!exam || !u) return fail(res, 'DATA_MISSING', '答卷关联的考试或考生数据缺失，无法阅卷，请联系管理员核查数据', 410);
+      ensureLegacyAiGrading(a);
       return ok(res, {
         attemptId: a.id,
         examTitle: exam.title,
@@ -4371,6 +5822,7 @@ const server = http.createServer(async (req, res) => {
         totalScore: a.totalScore,
         groups: a.groups,
         status: a.status,
+        aiGrading: publicAiGrading(a),
         items: a.details.filter((d) => d.type === 'essay').map((d) => {
           /* 题目快照缺失时降级占位，不让单题缺数据拖垮整份答卷 */
           const snap = a.snapshot.find((s) => s.qid === d.qid) || {};
@@ -4391,52 +5843,89 @@ const server = http.createServer(async (req, res) => {
     m = p.match(/^\/api\/v1\/grading\/([\w-]+)\/confirm$/);
     if (m && method === 'POST') {
       need(me, expired, 'grading:manage');
-      const a = DB.attempts.find((x) => x.id === m[1]);
-      if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
+      let a = DB.attempts.find((x) => x.id === m[1]);
+      if (!a) return fail(res, 'NOT_FOUND', '答卷不存在', 404);
       if (a.status === 'graded') return ok(res, { alreadyGraded: true });
-      const b = await body(req);
-      const items = b.items || [];
-      a.reviews = items.map((it) => ({
+      if (a.status !== 'submitted') return fail(res, 'CONFLICT', '答卷当前状态不允许阅卷确认', 409);
+
+      const b = (await body(req)) || {};
+      /* 并发保护（安全加固 2026-12-19）：await 请求体期间可能已被其他阅卷人确认，必须重新读取并复查状态 */
+      a = DB.attempts.find((x) => x.id === m[1]);
+      if (!a) return fail(res, 'NOT_FOUND', '答卷不存在', 404);
+      if (a.status === 'graded') return ok(res, { alreadyGraded: true });
+      if (a.status !== 'submitted') return fail(res, 'CONFLICT', '答卷当前状态不允许阅卷确认', 409);
+
+      /* 输入校验（F-02 修复）：只允许对本答卷的主观题评分，必须覆盖全部主观题、不得重复；
+         分值必须为有限数字且落在 [0, 该题满分] 内，不允许修改客观题或写入越界/非数值 */
+      if (!Array.isArray(b.items)) return fail(res, 'VALIDATION_ERROR', 'items 必须为数组', 400);
+      const essayDetails = (a.details || []).filter((d) => d.type === 'essay');
+      const essayMap = new Map(essayDetails.map((d) => [d.qid, d]));
+      if (b.items.length !== essayDetails.length) {
+        return fail(res, 'VALIDATION_ERROR', `需提交全部 ${essayDetails.length} 道主观题的评分，不能增删题目`, 400);
+      }
+      const validated = [];
+      const seenQids = new Set();
+      for (const it of b.items) {
+        if (!it || typeof it !== 'object' || Array.isArray(it)) {
+          return fail(res, 'VALIDATION_ERROR', 'items 元素格式不正确', 400);
+        }
+        const qid = typeof it.qid === 'string' ? it.qid.trim() : '';
+        const d = qid ? essayMap.get(qid) : null;
+        if (!d) return fail(res, 'VALIDATION_ERROR', `题号 ${qid || '(空)'} 不属于本答卷的主观题`, 400);
+        if (seenQids.has(qid)) return fail(res, 'VALIDATION_ERROR', `题号 ${qid} 重复提交`, 400);
+        seenQids.add(qid);
+        let num = NaN;
+        if (typeof it.score === 'number') num = it.score;
+        else if (typeof it.score === 'string' && /^-?\d+(?:\.\d+)?$/.test(it.score.trim())) num = Number(it.score.trim());
+        if (!Number.isFinite(num)) return fail(res, 'VALIDATION_ERROR', `题号 ${qid} 的评分必须为有限数字`, 400);
+        const maxScore = Number(d.score) || 0;
+        if (num < 0 || num > maxScore) {
+          return fail(res, 'VALIDATION_ERROR', `题号 ${qid} 的评分必须在 0–${maxScore} 之间`, 400);
+        }
+        const score = Math.min(maxScore, round1(num));
+        const comment = typeof it.comment === 'string' ? it.comment.slice(0, 500) : '';
+        validated.push({ qid, score, comment, previous: Number(d.awarded) || 0 });
+      }
+
+      /* 教师确认后成绩立即生效，AI 评分仍在途的结果必须作废，避免回写覆盖教师最终分 */
+      if (a.aiGrading && (a.aiGrading.status === AI_GRADING_STATUS.PENDING || a.aiGrading.status === AI_GRADING_STATUS.GRADING)) {
+        a.aiGrading.status = AI_GRADING_STATUS.SUPERSEDED;
+        a.aiGrading.finishedAt = iso(now());
+        a.aiGrading.failureCode = '';
+        a.aiGrading.failureMessage = '';
+      }
+      a.reviews = validated.map((it) => ({
         qid: it.qid,
-        score: Number(it.score) || 0,
-        comment: it.comment || '',
+        score: it.score,
+        comment: it.comment,
         confirmedBy: me.id,
         confirmedByName: me.name,
         confirmedAt: iso(now())
       }));
-      // 用教师确认分重算
+      // 用教师确认分重算；总分/分组/双达标/等级统一复用 engine.summarizeAttempt，与自动判分保持同一口径
+      const reviewByQid = new Map(a.reviews.map((r) => [r.qid, r]));
       const details = a.details.map((d) => {
-        const r = a.reviews.find((x) => x.qid === d.qid);
+        const r = reviewByQid.get(d.qid);
         return r ? { ...d, awarded: r.score } : d;
       });
-      const objective = details.filter((d) => d.type !== 'essay').reduce((s, d) => s + d.awarded, 0);
-      const essay = details.filter((d) => d.type === 'essay').reduce((s, d) => s + d.awarded, 0);
-      const total = round1(objective + essay);
       const paper = paperById(a.paperId);
-      const passLine = round1(paper.totalScore * paper.passRate);
-      const groups = (paper.groups || []).map((g) => {
-        const list = details.filter((d) => d.group === g.id);
-        const full = list.reduce((s, d) => s + d.score, 0);
-        const got = round1(list.reduce((s, d) => s + d.awarded, 0));
-        const rate = full ? Number((got / full).toFixed(3)) : 1;
-        return { id: g.id, name: g.name, weight: g.weight, threshold: g.threshold, full, score: got, rate, passed: rate >= g.threshold };
-      });
-      const weak = groups.filter((g) => !g.passed);
-      const totalPassed = total >= passLine;
-      const dualPass = totalPassed && weak.length === 0;
+      if (!paper) return fail(res, 'DATA_MISSING', '答卷关联的试卷数据缺失，无法确认成绩，请联系管理员核查数据', 410);
       const exam = examById(a.examId);
+      if (!exam) return fail(res, 'DATA_MISSING', '答卷关联的考试数据缺失，无法确认成绩，请联系管理员核查数据', 410);
+      const summary = summarizeAttempt(paper, details);
+      const { objective, essay, total, groups, passLine, totalPassed, dualPass, weak, failReason, failType, level } = summary;
       Object.assign(a, {
         status: 'graded',
         details,
-        objectiveScore: round1(objective),
-        essayScore: round1(essay),
+        objectiveScore: objective,
+        essayScore: essay,
         totalScore: total,
         groups,
         totalPassed,
         dualPass,
-        level: total >= 85 ? 'excellent' : dualPass ? 'qualified' : 'none',
-        failReason: dualPass ? '' : !totalPassed ? `总分 ${total} 分低于及格线 ${passLine} 分` : `${weak.map((g) => `${g.name}得分率 ${Math.round(g.rate * 100)}%`).join('、')}，低于达标线`,
-        failType: dualPass ? '' : !totalPassed ? (weak.length ? 'both' : 'total') : 'group'
+        level,
+        failReason,
+        failType
       });
       let adm = null;
       if (dualPass && exam.type !== 'chapter_quiz') { const r = issueAdmission(a, exam, me); adm = r.admission; }
@@ -4446,7 +5935,9 @@ const server = http.createServer(async (req, res) => {
         attemptId: a.id, examId: exam.id, examType: exam.type, userId: a.userId,
         totalScore: total, dualPass, admissionId: adm ? adm.id : null
       }, { requestId: res.rid });
-      audit(me.name, me.role, '阅卷确认', a.id, `确认 ${items.length} 道简答题，总分 ${total}，${dualPass ? '双达标通过' : '未达标'}`);
+      /* 审计记录每道题的修改前后分值，便于追溯（截断避免日志过长） */
+      const changes = validated.map((v) => `${v.qid}:${v.previous}→${v.score}`).join('、').slice(0, 400);
+      audit(me.name, me.role, '阅卷确认', a.id, `确认 ${validated.length} 道简答题，总分 ${total}，${dualPass ? '双达标通过' : '未达标'}；评分变更 ${changes}`);
       /* E1：判分成功后写成绩发件箱（同一段同步逻辑内），补考每次尝试独立 eventId（E6） */
       try {
         peerThree.publishResult(a, Object.assign({}, exam, { maxScore: paper.totalScore }));
@@ -4454,6 +5945,39 @@ const server = http.createServer(async (req, res) => {
         logLine(`[THREE] 成绩事件入队异常 attempt=${a.id} ${e.message}`);
       }
       save();
+      /* 阅卷确认后补同步简答题错题，确保成绩生效即进入错题本 */
+      try {
+        v2Domain.syncExamWrongs(DB, a.userId);
+      } catch (e) {
+        logLine(`[V2] 阅卷后错题同步异常 attempt=${a.id} ${e.message}`);
+      }
+      /* 阅卷确认后把最终成绩同步进 v2 榜单（覆盖交卷时的 pendingReview 记录） */
+      try {
+        v2Domain.syncAttemptLeaderboard(DB, a);
+      } catch (e) {
+        logLine(`[V2] 阅卷后榜单同步异常 attempt=${a.id} ${e.message}`);
+      }
+      /* 三端实时同步：教师/管理员确认最终成绩 → 学员成绩页、教师端学情/榜单、管理员端实时刷新 */
+      try {
+        const stu = (DB.users || []).find((u) => u.id === a.userId) || {};
+        syncHub.publish('exam.graded', {
+          roles: ['teacher', 'admin'],
+          userIds: [a.userId],
+          data: {
+            attemptId: a.id,
+            examId: a.examId,
+            userId: a.userId,
+            studentName: stu.name || stu.realName || a.userId,
+            totalScore: total,
+            dualPass,
+            status: 'graded',
+            gradedBy: me.name || me.account || '',
+            gradedAt: iso(now())
+          }
+        });
+      } catch (e) {
+        logLine(`[SYNC] 阅卷确认同步事件异常 attempt=${a.id} ${e.message}`);
+      }
       return ok(res, { totalScore: total, dualPass, groups, admission: adm });
     }
 
@@ -4575,6 +6099,14 @@ const server = http.createServer(async (req, res) => {
       if (b.status === 'published' && !exam.publishedAt) exam.publishedAt = iso(now());
       audit(me ? me.name : '管理员', me ? me.role : 'admin', b.status === 'published' ? '发布考试' : '下架考试', exam.id, exam.title);
       save();
+      try {
+        syncHub.publish('exam.status', {
+          roles: ['student', 'teacher', 'admin'],
+          data: { examId: exam.id, title: exam.title, status: exam.status, updatedAt: exam.updatedAt }
+        });
+      } catch {
+        /* 同步广播失败不影响状态变更结果 */
+      }
       return ok(res, { id: exam.id, status: exam.status });
     }
     if (p === '/api/v1/audit') {
@@ -4851,7 +6383,7 @@ const server = http.createServer(async (req, res) => {
 
     /* ---- 跨平台事件入站（§11.3，统一信封 + eventId 幂等消费） ---- */
     if (p === '/api/v1/events' && method === 'POST') {
-      if ((req.headers['x-platform-key'] || '') !== CONFIG.platformKey) return fail(res, 'FORBIDDEN', '平台密钥校验失败', 403);
+      if (!platformKeyOk(req.headers['x-platform-key'])) return fail(res, 'FORBIDDEN', '平台密钥校验失败', 403);
       const b = await body(req);
       if (!b.eventId || !b.eventType) return fail(res, 'VALIDATION_ERROR', '缺少 eventId 或 eventType');
       if (DB.inbox.some((x) => x.eventId === b.eventId)) return ok(res, { duplicate: true, eventId: b.eventId });
@@ -4903,7 +6435,7 @@ const server = http.createServer(async (req, res) => {
 
     /* ---- 对外公开查询：考试通过状态（§11.2.3，供实训工坊判断项目准入） ---- */
     if (p === '/api/v1/public/exam-pass' && method === 'GET') {
-      if ((req.headers['x-platform-key'] || '') !== CONFIG.platformKey) return fail(res, 'FORBIDDEN', '平台密钥校验失败', 403);
+      if (!platformKeyOk(req.headers['x-platform-key'])) return fail(res, 'FORBIDDEN', '平台密钥校验失败', 403);
       const targetUser = url.searchParams.get('userId');
       if (!targetUser) return fail(res, 'VALIDATION_ERROR', '缺少 userId 参数');
       const u = userById(targetUser);
@@ -4993,6 +6525,36 @@ function listen(port, retry) {
     logLine(`listening on http://127.0.0.1:${port}  (LAN: http://<本机IP>:${port})`);
     logLine(`static -> ${DIST}`);
     logLine(`data   -> ${DB_FILE}`);
+    /* 安全自检（2026-12-15，2026-12-19 加固）：
+       - 生产环境禁止默认启用内置 mock 认证中心（须切 real 或显式 YJ_ALLOW_MOCK_IDP=1）；
+       - 启用账号必须写入 scrypt 口令哈希；mock 模式下发现无哈希账号默认拒绝启动（除非显式开启非生产回退）。 */
+    if (process.env.NODE_ENV === 'production' && CONFIG.sso.mode === 'mock' && process.env.YJ_ALLOW_MOCK_IDP !== '1') {
+      logLine('[SEC][ERROR] 生产环境（NODE_ENV=production）禁止启用内置 mock 认证中心：请设置 YJ_SSO_MODE=real，'
+        + '或确需联调时显式设置 YJ_ALLOW_MOCK_IDP=1');
+      process.exit(1);
+    }
+    if (!CONFIG.platformKey) {
+      logLine('[SEC] 未配置 YJ_PLATFORM_KEY：平台密钥直连（X-Platform-Key）已关闭，服务态接口只能经网关调用');
+    }
+    const noHash = (DB.users || []).filter((u) => (u.status || 'active') !== 'disabled' && !u.passwordHash);
+    if (noHash.length) {
+      const names = `${noHash.slice(0, 5).map((u) => u.account).join(',')}${noHash.length > 5 ? '…' : ''}`;
+      if (LEGACY_DEMO_LOGIN) {
+        logLine(`[SEC][WARN] ${noHash.length} 个启用账号未设置口令哈希，正以 YJ_ALLOW_LEGACY_DEMO_LOGIN=1 显式回退联调演示口令`
+          + `（仅限非生产联调，生产禁止）：${names}`);
+        if (MOCK_PASSWORD === '123456' || MOCK_PASSWORD.length < 12) {
+          logLine('[SEC][WARN] YJ_MOCK_PASSWORD 为弱口令或默认值，请立即更换为强随机值，并尽快为账号写入 scrypt 哈希');
+        }
+      } else {
+        logLine(`[SEC][ERROR] ${noHash.length} 个启用账号未设置 scrypt 口令哈希（${names}），mock 模式下拒绝启动。`
+          + '请停止服务后执行 `node scripts/harden-credentials.js` 为缺失账号生成并写入独立强口令（仅显示一次），'
+          + '或在非生产联调环境显式设置 YJ_ALLOW_LEGACY_DEMO_LOGIN=1 + 强随机 YJ_MOCK_PASSWORD');
+        process.exit(1);
+      }
+    }
+    if (CONFIG.sso.mode === 'mock') {
+      logLine('[SEC] 当前启用内置 mock 认证中心：登录口令均为账号独立 scrypt 哈希；生产环境请设置 YJ_SSO_MODE=real');
+    }
     logLine(quickLogin.describe());
     logLine(googleAuth.configured(CONFIG.google)
       ? `谷歌登录：已启用 client_id=${String(CONFIG.google.clientId).slice(0, 12)}…`
@@ -5044,7 +6606,30 @@ function listen(port, retry) {
     }
     logLine(`[TRAINING] 成绩同步 enabled=${CONFIG.training.enabled} autoPush=${CONFIG.training.autoPush} `
       + `retry=${CONFIG.training.retryEnabled} target=${CONFIG.training.baseUrl || '(未配置→只留痕)'}`);
+    /* 主观题 AI 评分自检：不输出 Key，仅说明是否可用与模型；启动时恢复未完成队列 */
+    const ags = aiGrader.status();
+    logLine(`[AI-GRADING] enabled=${ags.enabled} available=${ags.available} model=${ags.model} baseUrl=${ags.baseUrl} `
+      + `jsonMode=${ags.jsonMode} temperature=${ags.temperature} concurrency=${ags.concurrency}`
+      + `${ags.available ? '' : ' (未配置 DeepSeek API Key 或已关闭，考试仍可由教师人工阅卷)'}`);
+    try {
+      /* 启动兜底：历史「待确认」答卷按新规则自动生效，未评分的补入队 */
+      autoFinalizeLegacySubmissions();
+      aiGrader.resumePending();
+    } catch (e) {
+      logLine(`[AI-GRADING][ERROR] 恢复队列异常 ${e && e.message ? e.message : e}`);
+    }
     startIntegrationTimers();
+    /* 防作弊：心跳兜底巡检（仅扫描作答中且已启动监测的答卷，失联超阈值记一次疑似离开） */
+    const pc = CONFIG.proctor || {};
+    logLine(`[PROCTOR] 页面切换检测 enabled=${pc.enabled !== false} 警告阈值=${pc.warnThreshold || 1} 作弊阈值=${pc.cheatThreshold || 2} `
+      + `归并=${pc.mergeWindowMs ?? 0}ms 失焦确认=${pc.blurConfirmMs ?? 0}ms 心跳=${pc.heartbeatIntervalMs || 10000}ms/超时${pc.heartbeatTimeoutMs || 25000}ms `
+      + `限频=${pc.rateLimitPerMinute || 120}次/分钟`);
+    if (pc.enabled !== false) {
+      const sweep = setInterval(() => {
+        try { proctoring.sweepHeartbeats(); } catch (e) { logLine(`[PROCTOR] 心跳巡检异常 ${e.message}`); }
+      }, Math.max(1000, Number(pc.heartbeatSweepMs) || 5000));
+      if (sweep.unref) sweep.unref();
+    }
   });
 }
 

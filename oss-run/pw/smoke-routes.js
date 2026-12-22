@@ -5,7 +5,7 @@ const fs = require('fs');
 
 const BASE = (process.argv[2] || 'http://8.134.60.240').replace(/\/$/, '');
 const WHO = process.argv[3] || '陈立群';
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/deploy';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/deploy';
 fs.mkdirSync(OUT, { recursive: true });
 
 const ROUTES = ['/hall', '/wrong', '/admission', '/workbench', '/ai-bank', '/doclib', '/publish', '/grading', '/manage', '/audit'];

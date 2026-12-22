@@ -1,0 +1,6 @@
+{
+  "_readme": "复制为 deepseek.json 并填入 apiKey。该文件仅由服务端读取，已在 .gitignore 中忽略；不要提交、不要放进前端或发布包。apiKey 优先级：环境变量 YJ_DEEPSEEK_API_KEY > YJ_SECRETS_FILE.deepseek > 本文件。",
+  "apiKey": "",
+  "baseUrl": "",
+  "model": ""
+}

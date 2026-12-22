@@ -151,7 +151,7 @@ export default function AppShell() {
         closable={false}
         styles={{ body: { padding: 0, background: 'linear-gradient(180deg,#0c1d33 0%,#0a1729 62%,#081320 100%)' } }}
       >
-        <div className="yj-side" style={{ position: 'static', width: '100%', height: '100vh', boxSizing: 'border-box' }}>
+        <div className="yj-side yj-drawer-side" style={{ position: 'static', width: '100%', boxSizing: 'border-box' }}>
           <div className="yj-brand">
             <div className="yj-brand-mark">
               <SafetyCertificateFilled />

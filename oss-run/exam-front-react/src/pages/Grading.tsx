@@ -12,6 +12,7 @@ import {
   UserOutlined
 } from '@ant-design/icons';
 import { endpoints } from '../api';
+import { useSyncRefresh } from '../contexts/sync';
 import { formatPercent, formatScore } from '../utils/format';
 import { PageContainer, PageLoading, PageEmpty } from '../components';
 
@@ -44,6 +45,9 @@ export default function Grading() {
     loadQueue(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* 服务端实时同步：学员交卷、AI 评分完成 → 阅卷队列自动刷新 */
+  useSyncRefresh(['exam.submitted', 'exam.ai_scored', 'exam.graded'], () => loadQueue(false), 500);
 
   const loadDetail = (id: string) => {
     setD(null);
@@ -101,10 +105,10 @@ export default function Grading() {
   return (
     <PageContainer
       title="阅卷中心"
-      description="AI 初评 + 教师确认：置信度低的答卷自动排在队首，确认后成绩立即生效。"
+      description="主观题由 AI 自动评分并生成成绩；队列中为 AI 暂不可用时需人工兜底的答卷，确认后成绩立即生效。"
       extra={
         <span className="yj-badge pri">
-          待确认 {queue.length} 份
+          待处理 {queue.length} 份
         </span>
       }
     >
@@ -113,9 +117,9 @@ export default function Grading() {
         <div className="yj-grade-queue">
           <div className="yj-queue-head">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600 }}>
-              <UserOutlined style={{ color: '#1657D6' }} /> 待确认答卷
+              <UserOutlined style={{ color: '#1657D6' }} /> 待人工处理答卷
             </div>
-            <div style={{ fontSize: 10.5, color: '#8A97A8', marginTop: 3 }}>按 AI 置信度升序，低置信度优先复核</div>
+            <div style={{ fontSize: 10.5, color: '#8A97A8', marginTop: 3 }}>AI 自动评分已生效；此处为 AI 暂不可用时的人工兜底队列</div>
           </div>
           <div className="yj-queue-list">
             {!loaded && <PageLoading tip="加载队列…" minHeight={120} />}
@@ -147,7 +151,7 @@ export default function Grading() {
         <div className="yj-grade-body">
           {/* 三态：加载中 / 未选择 / 加载失败或数据缺失——任何分支都会终止加载态，不再永久转圈 */}
           {dLoading && <PageLoading tip="正在加载答卷…" />}
-          {!dLoading && !d && !cur && <PageEmpty description="从左侧选择一份待确认答卷" />}
+          {!dLoading && !d && !cur && <PageEmpty description="从左侧选择一份待处理答卷" />}
           {!dLoading && !d && cur && (
             <PageEmpty
               description={dErr || '未找到答卷数据'}

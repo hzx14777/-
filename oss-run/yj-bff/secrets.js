@@ -115,6 +115,8 @@ function load(opts = {}) {
     /* 自学平台对端层四行签名密钥（learning_peer）：与 gateway_sign / l2_app 各自独立，禁止复用 */
     learningPeer: { signSecret: '', signSecretPrevious: '', since: '', previousSince: '', retiredAt: '', digest: '', previousDigest: '' },
     l2: { key: '', secret: '', digest: '' },
+    /* DeepSeek 智能体（可选）：YJ_SECRETS_FILE 的 deepseek 节 { apiKey, baseUrl?, model? } */
+    deepseek: { apiKey: '', baseUrl: '', model: '' },
     session: '',
     issues: [], warnings: []
   };
@@ -152,6 +154,12 @@ function load(opts = {}) {
           const issue = keyStrengthIssue(doc.session, 'session');
           if (issue) result.warnings.push(`secrets 文件 session 被忽略：${issue}`);
           else result.session = doc.session;
+        }
+        /* DeepSeek 智能体密钥（可选）：仅校验字段类型，格式由 ai-agent/config.js 读取 */
+        if (doc.deepseek && typeof doc.deepseek === 'object') {
+          result.deepseek.apiKey = String(doc.deepseek.apiKey || '').trim();
+          result.deepseek.baseUrl = String(doc.deepseek.baseUrl || '').trim();
+          result.deepseek.model = String(doc.deepseek.model || '').trim();
         }
       }
     }

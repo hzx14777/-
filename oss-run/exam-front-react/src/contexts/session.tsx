@@ -4,7 +4,9 @@
  */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, getAccess, getStoredUser, setStoredUser, clearSession, refreshSession } from '../api/request';
-import { appPath } from '../env';
+import { appPath, config } from '../env';
+import { clearRefreshToken, readRefreshToken } from '../native/tokenStore';
+import { clearAiSession } from '../api/aiChannel';
 import type { SessionUser } from '../types/api';
 
 interface SessionCtx {
@@ -54,17 +56,38 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const hasPerm = (perm: string) => !!user && (user.permissions || []).includes(perm);
 
   const signOut = async () => {
+    const shell = config.shell;
+    const toLogin = () => {
+      window.location.href = appPath('/login');
+    };
     try {
-      /* 刷新令牌在 httpOnly Cookie 里，前端无需（也无法）传参，服务端读到即注销并下发清除指令 */
-      const r: any = await api('/api/v1/auth/logout', { method: 'POST', body: {} });
+      /*
+       * Web 形态：刷新令牌在 httpOnly Cookie 里，前端无需（也无法）传参，服务端读到即注销并下发清除指令；
+       * 壳形态（P1-04）：刷新令牌在原生安全存储，这里放进请求体吊销，并清掉本地存储。
+       * 壳内不跟随 endSessionUrl 跳转（那是认证中心域名，会把 WebView 导航出应用），只回应用内登录页。
+       */
+      const refreshToken = shell ? await readRefreshToken() : '';
+      const r: any = await api(shell ? '/api/v1/sso/logout' : '/api/v1/auth/logout', {
+        method: 'POST',
+        body: shell ? { refreshToken } : {}
+      });
+      await clearRefreshToken();
+      await clearAiSession();
       clearSession();
       setUser(null);
+      if (shell) {
+        toLogin();
+        return;
+      }
       // §7.2.6 退出时按统一规则退出认证中心
       if (r?.endSessionUrl) window.location.href = r.endSessionUrl;
-      else window.location.href = appPath('/login');
+      else toLogin();
     } catch {
+      await clearRefreshToken();
+      await clearAiSession();
       clearSession();
-      window.location.href = appPath('/login');
+      setUser(null);
+      toLogin();
     }
   };
 

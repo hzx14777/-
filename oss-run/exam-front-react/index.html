@@ -6,6 +6,14 @@
     <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#ffffff" />
     <title>警院智慧考试平台</title>
+    <!-- PWA（P1-08）：仅 Web 形态生效；App 壳内这些资源同样随包存在但不注册 Service Worker -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="警院考试" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <script>
       /* 首帧设备判定（方案 D）：在 React 挂载前把结果写到 <html>，避免「先桌面后移动」的跳动。
        *

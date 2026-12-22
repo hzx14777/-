@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 
 const BASE = (process.argv[2] || process.env.YJ_BASE || 'http://8.134.60.240').replace(/\/$/, '');
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/deploy';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/deploy';
 fs.mkdirSync(OUT, { recursive: true });
 
 (async () => {

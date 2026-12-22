@@ -4,9 +4,9 @@
 set -u
 unset HTTP_PROXY http_proxy HTTPS_PROXY https_proxy ALL_PROXY all_proxy SERVER__PORT
 
-ROOT="C:/Users/24243/Desktop/考试平台2/oss-run/exam-platform-master/exam-back"
+ROOT="C:/Users/24243/Desktop/考试项目/oss-run/exam-platform-master/exam-back"
 JAVA="C:/yk-runtime/jdk-17.0.20.1+1/bin/java.exe"
-LOGS="C:/Users/24243/Desktop/考试平台2/oss-run/run-logs"
+LOGS="C:/Users/24243/Desktop/考试项目/oss-run/run-logs"
 mkdir -p "$LOGS"
 
 MODE="${1:-core}"

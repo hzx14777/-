@@ -4,8 +4,20 @@ node_modules/
 
 # ===== 构建产物 =====
 dist/
+dist-app/
 build/
 *.tgz
+
+# ===== 移动壳产物与签名材料（P1-09：一律不入库）=====
+oss-run/exam-front-react/dist-app/
+oss-run/exam-front-react/android/keystore.properties
+oss-run/exam-front-react/output/mobile-release/
+oss-run/exam-front-react/ios/App/build/
+oss-run/exam-front-react/ios/App/App/public/
+oss-run/exam-front-react/harmony/**/build/
+oss-run/exam-front-react/harmony/**/.hvigor/
+oss-run/exam-front-react/harmony/**/oh_modules/
+*.jks
 
 # ===== 运行日志 =====
 *.log
@@ -52,6 +64,8 @@ id_rsa*
 oss-run/yj-bff/data/.session-secret
 # 预置凭据绑定（记录某个账号口令哈希的指纹，属敏感运行配置，不入库、不随发布包下发）
 oss-run/yj-bff/config/quick-login.json
+# DeepSeek API Key（教师端 AI 助手，仅服务端本地读取；绝不进入前端或版本库）
+oss-run/yj-bff/config/deepseek.json
 # 谷歌登录客户端密钥（本地联调用，生产走环境变量）
 oss-run/yj-bff/config.json
 # 网关真实密钥（四平台 AppSecret + 内部签名密钥 + 出站 L2 密钥，严禁入库；示例文件除外）
@@ -80,3 +94,19 @@ oss-run/exam-front-react/android/local.properties
 oss-run/exam-front-react/android/keystore.properties
 oss-run/exam-front-react/android/app/*.jks
 
+
+# ===== 教师端 AI 智能体运行时数据（待确认动作与审计日志，按环境生成，不入库）=====
+oss-run/yj-bff/data/ai-agent-actions.json
+oss-run/yj-bff/data/ai-agent-audit.jsonl
+oss-run/yj-bff/data/ai-agent-audit.jsonl.1
+
+# ===== 本地构建缓存 / 备份（不入库）=====
+.tmpbuild/
+oss-run/exam-front-react/.workbuddy-old-dist*/
+oss-run/exam-front-react/output/
+oss-run/exam-front-react/mobile-build.json
+
+# ===== 内测环境文件（含服务账号口令 / 内网地址，不入库）=====
+oss-run/exam-front-react/.env.app-hybrid
+oss-run/exam-front-react/.env.app-prod
+oss-run/exam-front-react/.env.app-staging

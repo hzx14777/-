@@ -5,7 +5,7 @@ const fs = require('fs');
 
 const BASE = (process.argv[2] || 'http://127.0.0.1:8092').replace(/\/$/, '');
 const WHO = process.argv[3] || '张予安';
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/deploy';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/deploy';
 fs.mkdirSync(OUT, { recursive: true });
 
 const step = (n, s) => console.log(`[${n}] ${s}`);

@@ -17,5 +17,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\yk-runtime\ykctl.ps1
 
 echo.
 echo 访问地址: http://127.0.0.1/    账号 admin / admin123
-echo 日志目录: C:\Users\24243\Desktop\考试平台2\oss-run\run-logs
+echo 日志目录: C:\Users\24243\Desktop\考试项目\oss-run\run-logs
 pause

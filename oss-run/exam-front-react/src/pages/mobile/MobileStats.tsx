@@ -9,9 +9,11 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import { formatPercent, formatScore } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
+import PageError from '../../components/PageError';
 
 const PAGE = 10;
 
@@ -22,9 +24,28 @@ export default function MobileStats() {
   const [qLimit, setQLimit] = useState(PAGE);
   const [uLimit, setULimit] = useState(PAGE);
 
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
   useEffect(() => {
-    if (examId) endpoints.stats(examId).then(setD).catch(() => {});
-  }, [examId]);
+    if (!examId) return;
+    let alive = true;
+    setLoadError(false);
+    endpoints
+      .stats(examId)
+      .then((r) => {
+        if (alive) setD(r);
+      })
+      .catch(() => {
+        if (alive) setLoadError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [examId, reloadKey]);
+
+  /* 服务端实时同步：学员交卷 / 阅卷确认 → 成绩分布与统计自动刷新 */
+  useSyncRefresh(['exam.submitted', 'exam.graded', 'exam.ai_scored'], () => setReloadKey((k) => k + 1));
 
   const buckets = d?.buckets || [];
   const passLine = Number(d?.summary?.passLine ?? 0);
@@ -37,7 +58,21 @@ export default function MobileStats() {
 
   const maxCount = Math.max(1, ...buckets.map((b: any) => b.count));
 
-  if (!d) return <PageLoading tip="正在统计成绩…" minHeight={320} />;
+  if (!d) {
+    if (loadError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="成绩统计加载失败"
+            description="请检查网络连接后重试"
+            onRetry={() => setReloadKey((k) => k + 1)}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在统计成绩…" minHeight={320} />;
+  }
 
   const s = d.summary || {};
   const groups = d.groups || [];

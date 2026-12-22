@@ -47,6 +47,20 @@ export function formatDuration(min?: number | null): string {
 }
 
 /**
+ * 作答用时（秒）→ `mm:ss`（整分显示为 `17:00`，不再出现「17分0秒」）；超过 1 小时用 `h:mm:ss`。
+ * 排行榜、历史评分报告、成绩单共用同一口径。
+ */
+export function formatSeconds(sec?: number | null): string {
+  if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return '-';
+  const total = Math.max(0, Math.round(Number(sec)));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+/**
  * 作答内容统一格式化：判断题 T/F → 正确/错误，多空答案用 `｜` 分隔。
  * 成绩单、错题本、题库详情共用，避免三处各写一份。
  */

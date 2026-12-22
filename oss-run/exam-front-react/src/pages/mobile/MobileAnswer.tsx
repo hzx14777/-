@@ -30,6 +30,11 @@ import { endpoints } from '../../api';
 import { optionsOf } from '../../utils/paper';
 import { dict } from '../../constants/dictionary';
 import PageLoading from '../../components/PageLoading';
+import PageError from '../../components/PageError';
+import { ProctorNotice } from '../../components';
+import { createProctorMonitor, type ProctorMonitor, type ProctorSummary } from '../../utils/proctor';
+import { createAnswerMonitor, type AnswerMonitor } from '../../utils/answerMonitor';
+import { getExamGuardStatus, onExamGuard, startExamGuard, stopExamGuard } from '../../native/bridge';
 
 const CN_NUM = ['一', '二', '三', '四', '五'];
 
@@ -57,23 +62,49 @@ export default function MobileAnswer() {
   const eventsBuf = useRef<any[]>([]);
   const answersRef = useRef(answers);
   answersRef.current = answers;
+  /* 防作弊当前状态（服务端权威）：与 PC 共用同一套监测逻辑与提示口径 */
+  const [proctor, setProctor] = useState<ProctorSummary | null>(null);
+  const monitorRef = useRef<ProctorMonitor | null>(null);
+  /* 异常作答监测（埋点采集）：与服务端 answer-monitor.js 同一套规则口径 */
+  const answerMonitorRef = useRef<AnswerMonitor | null>(null);
+  const answerRulesRef = useRef<any>(null);
+  const warningOpenRef = useRef(false);
+  const cheatShownRef = useRef(false);
+  const autoModalShownRef = useRef(false);
+  /* 防小窗守护状态与弹窗去重（首次警告单独确认，不与切屏警告混用） */
+  const overlayWarnOpenRef = useRef(false);
+  const smallWindowBlurRef = useRef(false);
+  const multiWindowRef = useRef(false);
   /** 服务端下发的绝对截止时刻（毫秒），存在时优先用它算剩余时间 */
   const deadlineRef = useRef<number | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
   /* ---- 加载答卷 ---- */
+  const [attemptError, setAttemptError] = useState(false);
+  const [attemptReload, setAttemptReload] = useState(0);
+
   useEffect(() => {
     if (!attemptId) return;
+    let alive = true;
+    setAttemptError(false);
     endpoints
       .attempt(attemptId)
       .then((r: any) => {
+        if (!alive) return;
         setA(r);
         setAnswers(r.answers || {});
         setRemain(r.remainSeconds || 0);
         deadlineRef.current = r.deadlineAt ? new Date(r.deadlineAt).getTime() : null;
+        if (r.proctor) setProctor(r.proctor);
+        answerRulesRef.current = r.answerMonitor?.rules || null;
       })
-      .catch(() => {});
-  }, [attemptId]);
+      .catch(() => {
+        if (alive) setAttemptError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [attemptId, attemptReload]);
 
   /* ---- 草稿纸：与 PC 共用同一个 localStorage 键 ---- */
   useEffect(() => {
@@ -147,8 +178,7 @@ export default function MobileAnswer() {
     };
     const onVis = () => {
       if (document.hidden) {
-        track('blur', '切出页面');
-        /* 手机端离开页面风险更高：先落一次答案，再埋点，切回时读服务端最新进度 */
+        /* 手机端离开页面风险更高：先落一次答案；切屏事件由下方切屏监测模块统一即时上报 */
         save();
         flush();
       }
@@ -179,7 +209,254 @@ export default function MobileAnswer() {
     };
   }, [attemptId, a?.id, a?.status, track, save]);
 
-  const setAnswer = (qid: string, val: any) => setAnswers((prev) => ({ ...prev, [qid]: val }));
+  /* ---- 防作弊：切屏监测（与 PC 共用 utils/proctor，移动端切后台记 mobile_background） ---- */
+  useEffect(() => {
+    if (!attemptId || !a || a.status !== 'answering') return;
+    const mon = createProctorMonitor({
+      attemptId,
+      source: 'mobile_web',
+      onState: (s) => setProctor(s),
+      onSuperseded: () => message.warning('当前答卷已在其他窗口打开，本窗口不再记录切屏行为'),
+      /* 离开类事件附带最新答案快照：第二次离开触发自动交卷时保留最新作答 */
+      getAnswers: () => answersRef.current
+    });
+    monitorRef.current = mon;
+    mon.start();
+    return () => {
+      mon.stop();
+      monitorRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attemptId, a?.id, a?.status]);
+
+  /* ---- 防作弊：防小窗守护（Android 原生检测悬浮小窗/小窗/分屏；首次警告、第二次自动交卷） ---- */
+  useEffect(() => {
+    if (!attemptId || !a || a.status !== 'answering') return;
+    let alive = true;
+    smallWindowBlurRef.current = false;
+    multiWindowRef.current = false;
+
+    const reportOverlay = (detail: string) => {
+      monitorRef.current?.reportSmallWindow(detail);
+    };
+
+    const off = onExamGuard((ev) => {
+      if (!alive) return;
+      if (ev.type === 'guard_state') return;
+      if (ev.type === 'overlay') {
+        /* 无障碍精确检测：每一轮小窗（出现 → 关闭）只上报一次，closed 表示是否已自动关闭 */
+        reportOverlay(
+          `source=${ev.source || 'accessibility'}${ev.packageName ? ` pkg=${ev.packageName}` : ''} closed=${ev.closed ? '1' : '0'}`
+        );
+        return;
+      }
+      if (ev.type === 'window_blur') {
+        /* 未开启无障碍时的失焦兜底：一次失焦只记一轮，焦点回来后重新布防 */
+        if (smallWindowBlurRef.current) return;
+        smallWindowBlurRef.current = true;
+        reportOverlay('source=window_focus');
+        return;
+      }
+      if (ev.type === 'window_focus') {
+        smallWindowBlurRef.current = false;
+        return;
+      }
+      if (ev.type === 'multi_window') {
+        if (multiWindowRef.current) return;
+        multiWindowRef.current = true;
+        reportOverlay(`source=${ev.source || 'app_multi_window'}${ev.detail ? ` detail=${ev.detail}` : ''}`);
+        return;
+      }
+      if (ev.type === 'multi_window_end') {
+        multiWindowRef.current = false;
+      }
+    });
+
+    startExamGuard()
+      .then((st) => {
+        if (!alive || !st) return;
+        /* 进入答题页时本应用已处于分屏/小窗/画中画：立即按一次小窗违规上报 */
+        getExamGuardStatus()
+          .then((cur) => {
+            if (!alive) return;
+            if (cur.supported && cur.appMultiWindow && !multiWindowRef.current) {
+              multiWindowRef.current = true;
+              reportOverlay('source=app_multi_window detail=already_in_multi_window');
+            }
+          })
+          .catch(() => undefined);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      alive = false;
+      off();
+      smallWindowBlurRef.current = false;
+      multiWindowRef.current = false;
+      void stopExamGuard();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attemptId, a?.id, a?.status]);
+
+  /* ---- 异常作答监测：记录作答变化，识别连续同选/长时间同选/无意义重复/答非所问并批量上报 ---- */
+  useEffect(() => {
+    if (!attemptId || !a || a.status !== 'answering') return;
+    const mon = createAnswerMonitor({
+      attemptId,
+      source: 'mobile_web',
+      questions: a.questions || [],
+      rules: answerRulesRef.current,
+      getAnswers: () => answersRef.current
+    });
+    answerMonitorRef.current = mon;
+    mon.start();
+    mon.notifyQuestionFocus(a.questions?.[cur]?.qid || null);
+    return () => {
+      mon.stop();
+      answerMonitorRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attemptId, a?.id, a?.status]);
+
+  /* 切题时重置「同题长时间保持同一选项」计时 */
+  useEffect(() => {
+    answerMonitorRef.current?.notifyQuestionFocus(a?.questions?.[cur]?.qid || null);
+  }, [cur, a?.questions]);
+
+  /* ---- 防作弊提示：首次警告 / 第二次已记录（不暂停计时、不阻断作答） ---- */
+  useEffect(() => {
+    if (!proctor) return;
+    if (proctor.warningAckRequired && !warningOpenRef.current) {
+      warningOpenRef.current = true;
+      modal.warning({
+        title: '警告：请勿离开考试页面',
+        width: 360,
+        centered: true,
+        closable: false,
+        maskClosable: false,
+        keyboard: false,
+        okText: '我知道了，继续作答',
+        okButtonProps: { size: 'large' },
+        content: <ProctorNotice kind="warning" count={proctor.effectiveLeaveCount} mobile />,
+        onOk: () => {
+          warningOpenRef.current = false;
+          setProctor((p) => (p ? { ...p, warningAckRequired: false, warningAckAt: p.warningAckAt || new Date().toISOString() } : p));
+          monitorRef.current?.ackWarning();
+        }
+      });
+    } else if (proctor.status !== 'warned' && !proctor.warningAckRequired) {
+      warningOpenRef.current = false;
+    }
+  }, [proctor, modal]);
+
+  /* ---- 防作弊提示：首次检测到小窗/悬浮窗仅警告（独立于切屏计数）；第二次由服务端自动交卷 ---- */
+  useEffect(() => {
+    if (!proctor) return;
+    if (proctor.autoSubmitted) {
+      /* 自动交卷弹窗优先，不再叠加小窗首次警告 */
+      overlayWarnOpenRef.current = false;
+      return;
+    }
+    if (proctor.overlayWarningRequired && !overlayWarnOpenRef.current) {
+      overlayWarnOpenRef.current = true;
+      modal.warning({
+        title: '警告：检测到开启小窗',
+        width: 360,
+        centered: true,
+        closable: false,
+        maskClosable: false,
+        keyboard: false,
+        okText: '我已关闭小窗，继续作答',
+        okButtonProps: { size: 'large' },
+        content: (
+          <ProctorNotice kind="warning" count={proctor.overlayCount || 1} reason="floating_window" mobile />
+        ),
+        onOk: () => {
+          overlayWarnOpenRef.current = false;
+          setProctor((p) =>
+            p
+              ? {
+                  ...p,
+                  overlayWarningRequired: false,
+                  overlayWarningAckAt: p.overlayWarningAckAt || new Date().toISOString()
+                }
+              : p
+          );
+          monitorRef.current?.ackSmallWindowWarning();
+        }
+      });
+    } else if (!proctor.overlayWarningRequired) {
+      overlayWarnOpenRef.current = false;
+    }
+  }, [proctor, modal]);
+
+  /* ---- 防作弊提示：首次警告；第二次离开或再次开启小窗，由服务端立即自动交卷并锁定作答 ---- */
+  useEffect(() => {
+    if (!proctor) return;
+    const bySmallWindow = proctor.cheatTriggerMethod === 'floating_window';
+    if (proctor.autoSubmitted) {
+      if (autoModalShownRef.current) return;
+      autoModalShownRef.current = true;
+      /* 停止本地监测与心跳，切换为已提交视图（服务端答卷状态已锁定，后续保存/提交均不会改写答案） */
+      monitorRef.current?.stop();
+      answerMonitorRef.current?.stop();
+      setA((prev: any) =>
+        prev && prev.status === 'answering'
+          ? { ...prev, status: proctor.submission?.attemptStatus || 'submitted', submitCause: 'proctor_cheat_auto' }
+          : prev
+      );
+      modal.warning({
+        title: bySmallWindow ? '已自动交卷：再次检测到开启小窗' : '已自动交卷：检测到再次离开考试页面',
+        width: 360,
+        centered: true,
+        closable: false,
+        maskClosable: false,
+        keyboard: false,
+        okText: '查看成绩单',
+        okButtonProps: { size: 'large', danger: true },
+        content: (
+          <ProctorNotice
+            kind="auto_submitted"
+            count={bySmallWindow ? proctor.overlayCount || 2 : proctor.effectiveLeaveCount}
+            reason={bySmallWindow ? 'floating_window' : 'leave'}
+            mobile
+          />
+        ),
+        onOk: () => {
+          nav(`/result/${attemptId}`);
+        }
+      });
+      return;
+    }
+    if (proctor.status === 'cheat_suspect' && !cheatShownRef.current) {
+      cheatShownRef.current = true;
+      modal.warning({
+        title: bySmallWindow ? '已记录：再次检测到开启小窗' : '已记录：检测到再次离开考试页面',
+        width: 360,
+        centered: true,
+        closable: false,
+        maskClosable: false,
+        keyboard: false,
+        okText: '我知道了，继续作答',
+        okButtonProps: { size: 'large' },
+        content: (
+          <ProctorNotice
+            kind="recorded"
+            count={bySmallWindow ? proctor.overlayCount || 2 : proctor.effectiveLeaveCount}
+            reason={bySmallWindow ? 'floating_window' : 'leave'}
+            mobile
+          />
+        )
+      });
+    }
+  }, [proctor, modal, nav, attemptId]);
+
+  const setAnswer = (qid: string, val: any) => {
+    /* 已自动交卷后锁定作答：后续输入一律忽略 */
+    if (autoModalShownRef.current) return;
+    setAnswers((prev) => ({ ...prev, [qid]: val }));
+    answerMonitorRef.current?.notifyAnswerChange(qid, val);
+  };
 
   const writeDraft = (qid: string, v: string) => {
     const next = { ...drafts };
@@ -199,6 +476,11 @@ export default function MobileAnswer() {
   );
 
   const doSubmit = useCallback(() => {
+    /* 已因第二次离开被自动交卷：直接进入成绩单，不再重复提交 */
+    if (autoModalShownRef.current) {
+      nav(`/result/${attemptId}`);
+      return;
+    }
     const total = a?.questions?.length || 0;
     const blank = total - answeredCount;
     modal.confirm({
@@ -213,6 +495,8 @@ export default function MobileAnswer() {
       onOk: async () => {
         setSubmitting(true);
         try {
+          /* 交卷前立即评估并上报剩余异常作答事件（失败不阻断交卷，服务端交卷兜底扫描会补齐） */
+          await answerMonitorRef.current?.flushBeforeSubmit().catch(() => {});
           await save();
           const r = await endpoints.submitAttempt(attemptId!, answersRef.current);
           message.success(r.message || '已交卷');
@@ -255,14 +539,37 @@ export default function MobileAnswer() {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [cur]);
 
-  if (!a) return <PageLoading tip="正在加载答卷…" minHeight={320} />;
+  if (!a) {
+    if (attemptError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="答卷加载失败"
+            description="作答进度保存在服务端，重试即可继续考试"
+            onRetry={() => setAttemptReload((k) => k + 1)}
+            retryText="重新加载"
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载答卷…" minHeight={320} />;
+  }
 
   if (a.status !== 'answering') {
+    const auto = a.submitCause === 'proctor_cheat_auto' || !!proctor?.autoSubmitted;
+    const autoBySmallWindow = auto && proctor?.cheatTriggerMethod === 'floating_window';
     return (
       <div className="m-exam-done">
-        <CheckCircleFilled style={{ fontSize: 42, color: 'var(--yj-ok)' }} />
-        <h2>该答卷已提交</h2>
-        <p>客观题已判分，简答题确认后可查看完整成绩。</p>
+        <CheckCircleFilled style={{ fontSize: 42, color: auto ? '#D4380D' : 'var(--yj-ok)' }} />
+        <h2>{auto ? '已自动交卷' : '该答卷已提交'}</h2>
+        <p>
+          {auto
+            ? autoBySmallWindow
+              ? '因再次检测到开启小窗/悬浮窗，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
+              : '因再次离开考试页面，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
+            : '客观题已判分，简答题确认后可查看完整成绩。'}
+        </p>
         <Button type="primary" size="large" block onClick={() => nav(`/result/${a.id}`)}>
           查看成绩单
         </Button>
@@ -373,7 +680,6 @@ export default function MobileAnswer() {
           style={{ fontSize: 16, lineHeight: 1.7 }}
           value={ans || ''}
           onChange={(e) => setAnswer(q.qid, e.target.value)}
-          placeholder="按采分点分条作答：先给结论，再写依据。系统将先由 AI 初评，再由教师确认。"
         />
         <div className="m-essay-count">{(ans || '').length} 字</div>
       </div>
@@ -407,6 +713,13 @@ export default function MobileAnswer() {
             <i style={{ width: `${progress}%` }} />
           </div>
           <span className="m-exam-pct">{progress}%</span>
+          {proctor && proctor.effectiveLeaveCount > 0 && (
+            <span className={`m-badge ${proctor.status === 'cheat_suspect' ? 'bad' : 'gold'}`} style={{ marginLeft: 6 }}>
+              {proctor.status === 'cheat_suspect'
+                ? `作弊嫌疑待复核 · ${proctor.effectiveLeaveCount} 次`
+                : `已警告 · ${proctor.effectiveLeaveCount} 次`}
+            </span>
+          )}
         </div>
         {(timeUp || remain === 0) && (
           <div className="m-exam-alert">考试时间已到，请立即交卷（已作答内容不会丢失）。</div>
@@ -450,6 +763,7 @@ export default function MobileAnswer() {
 
         <div className="m-qfoot-tip">
           {a.allowBacktrack ? '本场允许回查修改，答案每 20 秒自动保存。' : '本场禁止回查，提交前请确认当前题。'}
+          {' '}切屏首次警告，再次离开将立即自动交卷并锁定作答；开启小窗/悬浮窗首次警告，再次开启将立即自动交卷。
           {saveState === 'saved' && ` 已保存 ${savedAt}`}
           {saveState === 'saving' && ' 正在保存…'}
         </div>

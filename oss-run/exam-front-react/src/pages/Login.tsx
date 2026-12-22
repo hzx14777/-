@@ -15,11 +15,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { message } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { setAccess, setStoredUser } from '../api/request';
-import { offlineLogin } from '../api/offlineDemo';
+import { applySessionPayload, clientCredentials, clientHeaders } from '../api/request';
+import { endpoints } from '../api';
 import { useSession } from '../contexts/session';
 import { pageIn } from '../utils/motion';
-import { config, stripBase } from '../env';
+import { openExternal } from '../native/bridge';
+import { config, aiReady, stripBase } from '../env';
+import { offlineLogin } from 'virtual:offline-bridge';
+import { startAiLogin } from '../api/aiChannel';
 
 /** 邮箱通道识别：含 @ 即按邮箱校验；用户名通道保持原有宽松规则（学号 / 工号 / 管理员账号均可） */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -50,6 +53,7 @@ export default function Login() {
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ssoBusy, setSsoBusy] = useState(false);
   const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -58,7 +62,9 @@ export default function Login() {
   }, []);
 
   /**
-   * 表单直登：口令校验在服务端（联调模式），前端只接收短期凭证；长期凭证经 httpOnly Cookie 下发（§7.2.4）。
+   * 表单直登：口令校验在服务端（联调模式），前端只接收短期凭证。
+   * 长期凭证：Web 形态经 httpOnly Cookie 下发（§7.2.4）；App 壳形态由服务端在响应体返回 refreshToken，
+   * 经 applySessionPayload 存入原生安全存储（P1-03 / P1-04）。
    * 这里刻意不走 api() 封装：凭据错误会返回 AUTH_REQUIRED，全局拦截器会把它当成「会话失效」
    * 触发回统一登录的重定向，而登录页需要的是就地显示错误提示，不是刷新页面。
    */
@@ -84,12 +90,14 @@ export default function Login() {
     try {
       let j: any;
       if (config.offlineDemo) {
+        /* 离线演示模式：账号校验与令牌签发全部在本地完成（内置演示账号，无需联网） */
         j = await offlineLogin(loginId, password, redirect);
       } else {
+        /* 登录与后续判分、报告均以服务端为准 */
         const res = await fetch(`${config.apiBaseUrl}/api/v1/auth/password/login`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
+          headers: clientHeaders({ 'Content-Type': 'application/json' }),
+          credentials: clientCredentials(),
           body: JSON.stringify({ account: loginId, password, redirect })
         });
         j = await res.json();
@@ -100,20 +108,59 @@ export default function Login() {
         return;
       }
       const r = j.data;
-      setAccess(r.accessToken);
-      setStoredUser(r.user);
+      await applySessionPayload(r);
+      const roles: string[] = r.user?.roles || [];
+      /*
+       * 混合模式（离线数据 + 在线 AI / 在线数据同步）：离线登录成功后，后台用同一账号口令静默换一份
+       * 在线令牌（只写入 AI 专属存储，不影响离线会话）。学生账号开启 VITE_DATA_SYNC 时同样需要换票，
+       * 以便刷题/交卷写入在线 BFF 并让教师端其他设备立即看到。超时/失败静默忽略，自动回退离线数据。
+       */
+      if (
+        config.offlineDemo &&
+        aiReady &&
+        (config.dataSync || roles.includes('teacher') || roles.includes('admin'))
+      ) {
+        /* 后台静默换票（不 await，避免无网络时拖慢离线登录）；在线接口请求会自动等待该任务完成 */
+        void startAiLogin(loginId, password, String(r.redirect || '/hall'));
+      }
       await reload();
       /* 登录前的地址可能带 basename 前缀（Web 为 /yj，App 为 /），统一剥掉，避免 /yj/yj/xxx */
       let target = stripBase(String(r.redirect || '/hall')) || '/hall';
       /* 教师端已收敛为「查看学生考试情况 + 成绩」：默认大厅对其不可见，
          若落点是大厅（默认或无显式深链），改到考试管理；显式深链仍尊重用户去向。 */
-      const roles: string[] = r.user?.roles || [];
       if (roles.includes('admin') && (target === '/hall' || target === '/wrong')) target = '/publish';
       else if (roles.includes('teacher') && (target === '/hall' || target === '/wrong')) target = '/teacher-overview';
       nav(target, { replace: true });
     } catch (ex: unknown) {
       setErr((ex as Error)?.message || '登录失败，请稍后重试');
       setBusy(false);
+    }
+  };
+
+  /**
+   * 统一认证登录（P1-10 App 回跳协议）
+   * 壳形态：向 BFF 取 platform=app 的授权地址（redirect_uri 为 YJ_SSO_APP_REDIRECTS 白名单内的自定义 scheme），
+   * 用系统浏览器打开（桥 openExternal）——学校认证中心 / 谷歌等 IdP 都需要系统级浏览器，WebView 内不可完成；
+   * 授权完成后认证中心 302 到 cn.edu.jy.exam://sso/callback?code&state，原生壳回传 openUrl 事件，
+   * 由 App 的 useNativeDeepLink 落到 /sso/callback 完成换票（见 SsoCallback.tsx）。
+   * Web 形态不渲染本入口（保持现有账号登录基线，避免 Web UI 回归）。
+   */
+  const goSso = async () => {
+    if (ssoBusy || busy) return;
+    setErr('');
+    setSsoBusy(true);
+    try {
+      const r: any = await endpoints.ssoUrl(redirect || '/hall', false, 'app');
+      const url = String(r?.authorizeUrl || '');
+      if (!/^https?:\/\//i.test(url)) throw new Error('未获取到统一认证地址，请稍后重试');
+      const opened = await openExternal(url);
+      if (!opened) {
+        setErr('无法打开系统浏览器完成统一认证，请检查系统设置后重试，或使用账号密码登录');
+      }
+    } catch (ex: unknown) {
+      setErr((ex as Error)?.message || '统一认证登录失败，请稍后重试');
+    } finally {
+      setSsoBusy(false);
     }
   };
 
@@ -156,10 +203,22 @@ export default function Login() {
             onChange={(e) => setPassword(e.target.value)}
             placeholder="请输入登录密码"
           />
-          <button type="submit" className="gh-signin" disabled={busy}>
+          <button type="submit" className="gh-signin" disabled={busy || ssoBusy}>
             {busy ? '正在登录…' : '登 录'}
           </button>
         </form>
+
+        {config.shell && !config.offlineDemo && (
+          <>
+            <div className="gh-or" aria-hidden="true">
+              <span>或</span>
+            </div>
+            <button type="button" className="gh-sso" onClick={goSso} disabled={ssoBusy || busy}>
+              {ssoBusy ? '正在打开系统浏览器…' : '统一认证登录'}
+            </button>
+            <p className="gh-sso-tip">将打开系统浏览器完成学校统一身份认证，完成后自动返回应用</p>
+          </>
+        )}
 
         <p className="gh-foot">
           {config.offlineDemo ? (

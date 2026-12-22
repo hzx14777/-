@@ -23,6 +23,7 @@ export type DictKind =
   | 'examStatus'
   | 'recordStatus'
   | 'reviewStatus'
+  | 'admissionStatus'
   | 'cheatLevel'
   | 'level'
   | 'jobStatus'
@@ -87,6 +88,13 @@ export const REVIEW_STATUS: Record<string, DictEntry> = {
   rejected: { label: '已驳回', color: 'red' }
 };
 
+/** 准入资格状态 */
+export const ADMISSION_STATUS: Record<string, DictEntry> = {
+  active: { label: '生效中', color: 'success' },
+  expired: { label: '已过期', color: 'default' },
+  revoked: { label: '已撤销', color: 'error' }
+};
+
 /** 成绩等级 */
 export const LEVEL: Record<string, DictEntry> = {
   excellent: { label: '优秀', color: 'gold' },
@@ -125,6 +133,7 @@ const DICTS: Record<DictKind, Record<string, DictEntry>> = {
   examStatus: EXAM_STATUS,
   recordStatus: RECORD_STATUS,
   reviewStatus: REVIEW_STATUS,
+  admissionStatus: ADMISSION_STATUS,
   cheatLevel: CHEAT_LEVEL,
   level: LEVEL,
   jobStatus: JOB_STATUS,

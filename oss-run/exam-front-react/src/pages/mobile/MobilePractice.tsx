@@ -12,22 +12,15 @@ import {
   CheckCircleFilled,
   CloseCircleFilled,
   LeftOutlined,
+  LoadingOutlined,
   RightOutlined
 } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../../api';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
+import PageError from '../../components/PageError';
 import { StatusTag } from '../../components';
-
-function isAnswerEqual(userAns: any, stdAns: any): boolean {
-  if (Array.isArray(stdAns)) {
-    const a = Array.isArray(userAns) ? [...userAns].sort().join(',') : String(userAns || '');
-    const b = [...stdAns].sort().join(',');
-    return a === b;
-  }
-  return String(userAns || '').trim().toUpperCase() === String(stdAns || '').trim().toUpperCase();
-}
 
 export default function MobilePractice() {
   const { bankId } = useParams();
@@ -39,27 +32,53 @@ export default function MobilePractice() {
   const [answers, setAnswers] = useState<Record<string, any>>({});
   /** 仅记录每道题第一次提交的官方判定结果（用于错题与成绩口径，同时缓存参考答案） */
   const [firstResults, setFirstResults] = useState<Record<string, any>>({});
-  /** 当前最新一次选择是否答对（用于多次重选时的单色边框实时反馈） */
+  /** 当前最新一次选择是否答对（用于多次重选时的单色边框反馈；只使用服务端返回的判定） */
   const [latestCorrect, setLatestCorrect] = useState<Record<string, boolean>>({});
+  /** 重选后正在等待服务端核对 */
+  const [checking, setChecking] = useState<Record<string, boolean>>({});
   const [shakeKey, setShakeKey] = useState<string>('');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!bankId) return;
+    let alive = true;
+    setLoadError(false);
     endpoints
       .v2BankQuestions(bankId, 50)
       .then((r: any) => {
+        if (!alive) return;
         setData(r);
         setIdx(0);
         setAnswers({});
         setFirstResults({});
         setLatestCorrect({});
       })
-      .catch(() => {});
-  }, [bankId]);
+      .catch(() => {
+        if (alive) setLoadError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [bankId, reloadKey]);
 
-  if (!data) return <PageLoading tip="正在加载题库题目…" minHeight={280} />;
+  if (!data) {
+    if (loadError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="题库题目加载失败"
+            description="请检查网络连接后重试"
+            onRetry={() => setReloadKey((k) => k + 1)}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载题库题目…" minHeight={280} />;
+  }
 
   const list: any[] = data.questions || [];
   if (!list.length) {
@@ -99,6 +118,24 @@ export default function MobilePractice() {
     }
   };
 
+  /** 重选后的判定只向服务端请求，客户端不保存正确答案、不本地比对 */
+  const checkAnswer = async (ans: any, optForShake = '') => {
+    setChecking((prev) => ({ ...prev, [cur.id]: true }));
+    try {
+      const r = await endpoints.v2PracticeSubmit(bankId!, {
+        questionId: cur.id,
+        answer: ans,
+        checkOnly: true
+      });
+      setLatestCorrect((prev) => ({ ...prev, [cur.id]: !!r.correct }));
+      if (!r.correct) triggerWrongShake(optForShake);
+    } catch {
+      /* 判定失败时保留上一次服务端结果，不本地推断正确与否 */
+    } finally {
+      setChecking((prev) => ({ ...prev, [cur.id]: false }));
+    }
+  };
+
   const evaluateOrSubmit = async (ans: any, optForShake = '') => {
     const hasAns = Array.isArray(ans) ? ans.length > 0 : String(ans || '').trim().length > 0;
     if (!hasAns) return;
@@ -111,17 +148,15 @@ export default function MobilePractice() {
         setFirstResults((prev) => ({ ...prev, [cur.id]: r }));
         setLatestCorrect((prev) => ({ ...prev, [cur.id]: !!r.correct }));
         if (!r.correct) triggerWrongShake(optForShake);
-        endpoints.v2TrackEvent({ type: 'bank_practice', bankId, questionId: cur.id, correct: r.correct }).catch(() => {});
+        endpoints.v2TrackEvent({ type: 'bank_practice', bankId, questionId: cur.id }).catch(() => {});
       } finally {
         setBusy(false);
       }
       return;
     }
 
-    // 后续多次重选：仅前端实时比对并高亮反馈，不再重复记错题或改写首次成绩
-    const okNow = isEssay ? String(ans || '').trim().length >= 10 : isAnswerEqual(ans, firstRes.answer);
-    setLatestCorrect((prev) => ({ ...prev, [cur.id]: okNow }));
-    if (!okNow) triggerWrongShake(optForShake);
+    // 后续多次重选：仅向服务端核对，不再重复记错题或改写首次成绩
+    await checkAnswer(ans, optForShake);
   };
 
   const pickOption = async (optId: string) => {
@@ -129,11 +164,7 @@ export default function MobilePractice() {
       const arr: string[] = Array.isArray(selected) ? [...selected] : [];
       const next = arr.includes(optId) ? arr.filter((x) => x !== optId) : [...arr, optId].sort();
       setAnswers((prev) => ({ ...prev, [cur.id]: next }));
-      if (firstRes && next.length > 0) {
-        const okNow = isAnswerEqual(next, firstRes.answer);
-        setLatestCorrect((prev) => ({ ...prev, [cur.id]: okNow }));
-        if (!okNow) triggerWrongShake(optId);
-      }
+      if (firstRes && next.length > 0) await checkAnswer(next, optId);
     } else {
       setAnswers((prev) => ({ ...prev, [cur.id]: optId }));
       await evaluateOrSubmit(optId, optId);
@@ -197,7 +228,7 @@ export default function MobilePractice() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {opts.map((o: any) => {
               const chosen = isMulti ? Array.isArray(selected) && selected.includes(o.id) : selected === o.id;
-              const judged = firstRes !== undefined && chosen;
+              const judged = firstRes !== undefined && chosen && !checking[cur.id];
               const isGreen = judged && curIsRight === true;
               const isRed = judged && curIsRight === false;
               const shouldShake = isRed && shakeKey.startsWith(`${cur.id}:${o.id}:`);
@@ -256,19 +287,27 @@ export default function MobilePractice() {
                 justifyContent: 'space-between',
                 padding: '10px 12px',
                 borderRadius: 10,
-                background: curIsRight ? '#ecfdf5' : '#fef2f2',
-                color: curIsRight ? '#059669' : '#dc2626',
+                background: checking[cur.id] ? '#eef4ff' : curIsRight ? '#ecfdf5' : '#fef2f2',
+                color: checking[cur.id] ? '#1657d6' : curIsRight ? '#059669' : '#dc2626',
                 fontWeight: 700,
                 fontSize: 13
               }}
             >
               <span>
-                {curIsRight ? <CheckCircleFilled style={{ marginRight: 6 }} /> : <CloseCircleFilled style={{ marginRight: 6 }} />}
-                {curIsRight
-                  ? firstRes.correct
-                    ? '回答正确'
-                    : '重选正确（首次答错已计入错题本）'
-                  : '回答有误，首次作答已计入题库错题'}
+                {checking[cur.id] ? (
+                  <LoadingOutlined style={{ marginRight: 6 }} />
+                ) : curIsRight ? (
+                  <CheckCircleFilled style={{ marginRight: 6 }} />
+                ) : (
+                  <CloseCircleFilled style={{ marginRight: 6 }} />
+                )}
+                {checking[cur.id]
+                  ? '正在向服务器核对作答…'
+                  : curIsRight
+                    ? firstRes.correct
+                      ? '回答正确'
+                      : '重选正确（首次答错已计入错题本）'
+                    : '回答有误，首次作答已计入题库错题'}
               </span>
             </div>
             <div className="m-analysis" style={{ marginTop: 10 }}>
@@ -328,7 +367,7 @@ export default function MobilePractice() {
             borderRadius: 10,
             padding: '5px 12px',
             color: '#4b5563',
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 700,
             cursor: 'pointer'
           }}

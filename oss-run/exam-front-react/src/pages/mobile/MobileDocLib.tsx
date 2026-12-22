@@ -13,7 +13,7 @@
  * 题目仍按 PC 口径：默认只看已上架题，未上架题不可勾选；组卷参数、默认分值、校验规则全部沿用 PC。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App as AntApp, Button, Drawer, Input, Select } from 'antd';
+import { App as AntApp, Button, Drawer, Input } from 'antd';
 import {
   DownloadOutlined,
   FileTextOutlined,
@@ -29,6 +29,8 @@ import { PAPER_CSS, paperBody, fullPaperHtml, downloadFile, printPaper } from '.
 import { formatDateTime, formatDuration, formatScore } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
+import PageError from '../../components/PageError';
+import MobileSelectSheet from '../../components/MobileSelectSheet';
 import StatusBadge from './MobileBadge';
 
 const PAGE_SIZE = 10;
@@ -113,17 +115,23 @@ export default function MobileDocLib() {
   /* ---------- 题目维护（管理员） ---------- */
   const [qForm, setQForm] = useState<any>(null);
   const [qSaving, setQSaving] = useState(false);
+  const [qError, setQError] = useState(false);
+  const [docError, setDocError] = useState(false);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogReload, setCatalogReload] = useState(0);
+  const [retryTick, setRetryTick] = useState(0);
 
   const loadCatalog = useCallback(() => {
+    setCatalogError(false);
     endpoints
       .catalog()
       .then((r: any) => setCatalog(r.courses || []))
-      .catch(() => {});
+      .catch(() => setCatalogError(true));
   }, []);
 
   useEffect(() => {
     loadCatalog();
-  }, [loadCatalog]);
+  }, [loadCatalog, catalogReload]);
 
   const questionQuery = useMemo(() => {
     const p = new URLSearchParams();
@@ -141,19 +149,20 @@ export default function MobileDocLib() {
 
   const loadQuestions = useCallback(() => {
     setLoading(true);
+    setQError(false);
     endpoints
       .aiBankQuestions(questionQuery)
       .then((r: any) => {
         setRows((prev) => (page > 1 ? [...prev, ...(r.items || [])] : r.items || []));
         setTotal(r.total || 0);
       })
-      .catch(() => {})
+      .catch(() => setQError(true))
       .finally(() => setLoading(false));
   }, [questionQuery, page]);
 
   useEffect(() => {
     loadQuestions();
-  }, [loadQuestions]);
+  }, [loadQuestions, retryTick]);
 
   const docQuery = useMemo(() => {
     const p = new URLSearchParams({ page: String(docPage), pageSize: String(PAGE_SIZE) });
@@ -164,6 +173,7 @@ export default function MobileDocLib() {
 
   const loadDocs = useCallback(() => {
     setDocLoading(true);
+    setDocError(false);
     endpoints
       .documents(docQuery)
       .then((r: any) => {
@@ -171,13 +181,13 @@ export default function MobileDocLib() {
         setDocTotal(r.total || 0);
         if (r.stats) setDocStats(r.stats);
       })
-      .catch(() => {})
+      .catch(() => setDocError(true))
       .finally(() => setDocLoading(false));
   }, [docQuery, docPage]);
 
   useEffect(() => {
     if (tab === 'docs') loadDocs();
-  }, [tab, loadDocs]);
+  }, [tab, loadDocs, retryTick]);
 
   /* ---------- 分类逐级筛选：点已选项即取消，换上级清空下级（与 PC 树联动一致） ---------- */
   const pickCourse = (id?: string) => {
@@ -565,9 +575,28 @@ export default function MobileDocLib() {
         </button>
       )}
 
+      {catalogError && (
+        <PageError
+          compact
+          title="分类目录加载失败"
+          description="章节与知识点筛选暂不可用，重试可恢复"
+          onRetry={() => setCatalogReload((k) => k + 1)}
+          style={{ marginBottom: 10 }}
+        />
+      )}
+
       {loading && rows.length === 0 && <PageLoading tip="正在加载题目…" minHeight={220} />}
 
-      {!loading && rows.length === 0 && (
+      {qError && rows.length === 0 && (
+        <PageError
+          title="题目列表加载失败"
+          description="请检查网络后重试，当前筛选条件不会丢失"
+          onRetry={() => setRetryTick((k) => k + 1)}
+          style={{ marginBottom: 0 }}
+        />
+      )}
+
+      {!loading && !qError && rows.length === 0 && (
         <PageEmpty description="当前分类下没有题目，可在 AI 题库入库或调整筛选条件" />
       )}
 
@@ -703,7 +732,17 @@ export default function MobileDocLib() {
       </div>
 
       {docLoading && docs.length === 0 && <PageLoading tip="正在加载文档…" minHeight={200} />}
-      {!docLoading && docs.length === 0 && <PageEmpty description="还没有生成任何试卷或练习，去「选题组卷」勾题生成" />}
+      {docError && docs.length === 0 && (
+        <PageError
+          title="试卷与练习加载失败"
+          description="请检查网络后重试"
+          onRetry={() => setRetryTick((k) => k + 1)}
+          style={{ marginBottom: 0 }}
+        />
+      )}
+      {!docLoading && !docError && docs.length === 0 && (
+        <PageEmpty description="还没有生成任何试卷或练习，去「选题组卷」勾题生成" />
+      )}
 
       {docs.map((d: any) => (
         <article className="m-mg-card" key={d.id}>
@@ -1176,11 +1215,11 @@ export default function MobileDocLib() {
             <div className="m-ai-form">
               <label>
                 <span>章节</span>
-                <Select
-                  showSearch
-                  optionFilterProp="label"
-                  style={{ width: '100%' }}
+                <MobileSelectSheet
+                  searchable
                   placeholder="选择章节"
+                  title="选择章节"
+                  ariaLabel="选择章节"
                   value={qForm.data.chapterId}
                   options={chapterOptions.map((c) => ({ value: c.value, label: c.label }))}
                   onChange={(v) => patchQ({ chapterId: v, kp: [] })}
@@ -1189,10 +1228,14 @@ export default function MobileDocLib() {
               <div className="m-pb-two">
                 <label>
                   <span>题型</span>
-                  <Select
-                    style={{ width: '100%' }}
+                  <MobileSelectSheet
+                    placeholder="选择题型"
+                    title="题型"
+                    ariaLabel="题型"
                     value={qForm.data.type}
-                    options={dictOptions('questionType').filter((o) => o.value !== 'multiple')}
+                    options={dictOptions('questionType')
+                      .filter((o) => o.value !== 'multiple')
+                      .map((o) => ({ value: o.value, label: o.label }))}
                     onChange={(v) =>
                       patchQ({
                         type: v,
@@ -1203,10 +1246,12 @@ export default function MobileDocLib() {
                 </label>
                 <label>
                   <span>难度</span>
-                  <Select
-                    style={{ width: '100%' }}
+                  <MobileSelectSheet
+                    placeholder="选择难度"
+                    title="难度"
+                    ariaLabel="难度"
                     value={qForm.data.difficulty}
-                    options={dictOptions('difficulty')}
+                    options={dictOptions('difficulty').map((o) => ({ value: o.value, label: o.label }))}
                     onChange={(v) => patchQ({ difficulty: v })}
                   />
                 </label>
@@ -1302,12 +1347,13 @@ export default function MobileDocLib() {
 
               <label>
                 <span>知识点</span>
-                <Select
-                  mode="multiple"
-                  style={{ width: '100%' }}
-                  value={qForm.data.kp}
+                <MobileSelectSheet
+                  multiple
+                  value={qForm.data.kp || []}
                   onChange={(v) => patchQ({ kp: v })}
                   placeholder={qForm.data.chapterId ? '选择知识点（可多选）' : '请先选择章节'}
+                  title="选择知识点"
+                  ariaLabel="知识点（可多选）"
                   options={kpOptionsFor(qForm.data.chapterId)}
                   disabled={!qForm.data.chapterId}
                 />

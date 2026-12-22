@@ -6,6 +6,7 @@ import { Button } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../api';
+import { useSyncRefresh } from '../contexts/sync';
 import { formatPercent, formatScore } from '../utils/format';
 import { PageContainer, PageLoading, Section, StatCard, DataTable } from '../components';
 
@@ -19,6 +20,11 @@ export default function Stats() {
   useEffect(() => {
     if (examId) endpoints.stats(examId).then(setD).catch(() => {});
   }, [examId]);
+
+  /* 服务端实时同步：学员交卷 / 阅卷确认 → 统计自动刷新 */
+  useSyncRefresh(['exam.submitted', 'exam.graded', 'exam.ai_scored'], () => {
+    if (examId) endpoints.stats(examId).then(setD).catch(() => {});
+  });
 
   /* 及格线所在桶：用于在分布图上画一条参考线 */
   const passIdx = useMemo(() => {

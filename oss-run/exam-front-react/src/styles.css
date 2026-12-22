@@ -38,7 +38,7 @@ a { text-decoration: none; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* ============================ 外壳 ============================ */
-.yj-shell { display: flex; min-height: 100vh; background: var(--yj-bg); }
+.yj-shell { display: flex; min-height: 100vh; min-height: 100dvh; background: var(--yj-bg); }
 
 .yj-side {
   position: fixed;
@@ -94,7 +94,7 @@ a { text-decoration: none; }
 .yj-side-note { font-size: 11px; color: #6e809a; }
 .yj-side-ver { font-size: 10px; color: #4d5f78; margin-top: 3px; letter-spacing: 0.3px; }
 
-.yj-main { margin-left: 228px; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+.yj-main { margin-left: 228px; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
 .yj-topbar {
   height: 56px; flex: none; position: sticky; top: 0; z-index: 30;
   background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(8px);
@@ -276,7 +276,7 @@ a { text-decoration: none; }
 .yj-section h4 { margin: 0 0 12px; font-size: 14.5px; color: var(--yj-text); }
 
 /* ============================ 答题页 ============================ */
-.yj-exam-shell { min-height: 100vh; background: #f1f4f9; display: flex; flex-direction: column; }
+.yj-exam-shell { min-height: 100vh; min-height: 100dvh; background: #f1f4f9; display: flex; flex-direction: column; }
 .yj-exam-bar {
   height: 56px; flex: none; position: sticky; top: 0; z-index: 20;
   background: #0a1729; color: #fff; display: flex; align-items: center; gap: 16px; padding: 0 20px;
@@ -486,8 +486,10 @@ a { text-decoration: none; }
 
 /* ============================ 登录页（参照 GitHub 式深色居中版式） ============================ */
 .gh-login {
-  min-height: 100vh; display: flex; justify-content: center; align-items: flex-start;
-  padding: 7vh 16px 48px; background: #0d1117; box-sizing: border-box;
+  min-height: 100vh; min-height: 100dvh; display: flex; justify-content: center; align-items: flex-start;
+  /* 壳形态（P1-07）：顶部避开刘海 / 状态栏，底部避开 Home 条；Web 桌面端 safe-area 为 0 时与原先一致 */
+  padding: calc(7vh + env(safe-area-inset-top, 0px)) 16px calc(48px + env(safe-area-inset-bottom, 0px));
+  background: #0d1117; box-sizing: border-box;
 }
 .gh-box { width: 100%; max-width: 340px; }
 .gh-box > svg { display: block; margin: 0 auto; }
@@ -506,10 +508,11 @@ a { text-decoration: none; }
 .gh-pwd-row label { margin: 0; }
 .gh-link { color: #4493f8; font-size: 12.5px; text-decoration: none; cursor: pointer; }
 .gh-link:hover { text-decoration: underline; }
+/* 16px 起（P1-07）：iOS WKWebView 聚焦字号小于 16px 的输入框会自动放大页面 */
 .gh-box input {
   width: 100%; box-sizing: border-box; background: #0d1117; color: #e6edf3;
   border: 1px solid #30363d; border-radius: 6px; padding: 10px 12px;
-  font-size: 14px; line-height: 1.5; outline: none; transition: border-color 0.15s;
+  font-size: 16px; line-height: 1.5; outline: none; transition: border-color 0.15s;
 }
 .gh-box input:focus { border-color: #1f6feb; }
 .gh-box input::placeholder { color: #6e7681; }
@@ -521,6 +524,23 @@ a { text-decoration: none; }
 }
 .gh-signin:hover { background: #29903b; }
 .gh-signin:disabled { opacity: 0.6; cursor: not-allowed; }
+/* P1-10 壳形态统一认证入口（仅 config.shell 渲染；Web 登录页保持原样） */
+.gh-or {
+  display: flex; align-items: center; gap: 10px; margin: 18px 0 0;
+  color: #6e7681; font-size: 12px; line-height: 1;
+}
+.gh-or::before, .gh-or::after { content: ""; flex: 1; height: 1px; background: #30363d; }
+.gh-sso {
+  width: 100%; min-height: 44px; margin-top: 12px; box-sizing: border-box;
+  background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px;
+  padding: 11px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.gh-sso:hover { background: #1f2630; border-color: #4493f8; }
+.gh-sso:disabled { opacity: 0.6; cursor: not-allowed; }
+.gh-sso-tip {
+  margin: 8px 0 0; font-size: 12px; color: #8b949e; line-height: 1.6; text-align: center;
+}
 .gh-foot {
   text-align: center; font-size: 13.5px; color: #e6edf3; margin: 26px 0 0;
   border-top: 1px solid #30363d; padding-top: 20px; line-height: 1.6;
@@ -528,7 +548,7 @@ a { text-decoration: none; }
 .gh-foot .gh-link { font-size: 13.5px; margin-left: 4px; }
 
 @media (max-width: 520px) {
-  .gh-login { padding-top: 24px; }
+  .gh-login { padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
   .gh-box h1 { font-size: 19px; }
 }
 
@@ -791,3 +811,55 @@ a { text-decoration: none; }
   .yj-flow-strip .state { margin-left: 0; }
   .yj-sc-mini-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ============================ P1-07 壳形态基线 / P1-08 PWA 安装引导 ============================ */
+/* 登录态回调 / 错误页居中容器：100vh 给老 WebView 兜底，100dvh 适配移动端地址栏与壳内安全区 */
+.yj-center-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
+}
+.yj-center-page.is-column { flex-direction: column; gap: 12px; text-align: center; }
+
+/* 桌面外壳的移动端导航抽屉（AppShell）：高度跟随动态视口 */
+.yj-drawer-side { height: 100vh; height: 100dvh; }
+
+/* PWA 安装引导（仅 Web 形态且未安装时由 PwaInstallPrompt 渲染） */
+.yj-pwa-tip {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1200;
+  width: min(420px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #0a1729;
+  color: #e6edf3;
+  box-shadow: 0 10px 28px rgba(10, 23, 41, 0.32);
+  box-sizing: border-box;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.yj-pwa-tip-icon {
+  flex: none; width: 32px; height: 32px; border-radius: 8px;
+  background: linear-gradient(140deg, #4c86f5, #1450c8);
+  display: grid; place-items: center;
+}
+.yj-pwa-tip-text { flex: 1; min-width: 0; }
+.yj-pwa-tip-text b { display: block; font-size: 13.5px; font-weight: 600; }
+.yj-pwa-tip-text span { color: #9fb0c8; font-size: 12px; }
+.yj-pwa-tip-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+.yj-pwa-tip-btn {
+  border: 0; border-radius: 8px; padding: 7px 11px; min-height: 36px;
+  font-size: 12.5px; font-weight: 600; cursor: pointer; background: #1657d6; color: #fff;
+}
+.yj-pwa-tip-btn:hover { background: #2f6ee6; }
+.yj-pwa-tip-btn.ghost { background: transparent; color: #9fb0c8; font-weight: 500; padding: 7px 6px; }

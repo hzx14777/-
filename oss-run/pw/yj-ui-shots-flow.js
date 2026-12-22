@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const OUT = 'C:/Users/24243/Desktop/考试平台2/output/ui-redesign/after';
+const OUT = 'C:/Users/24243/Desktop/考试项目/output/ui-redesign/after';
 const MOBILE = path.join(OUT, '_mobile');
 const BASE = 'http://127.0.0.1';
 

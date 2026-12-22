@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/yj';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/yj';
 fs.mkdirSync(OUT, { recursive: true });
 
 (async () => {

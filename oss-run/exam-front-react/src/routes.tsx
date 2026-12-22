@@ -19,7 +19,6 @@ import {
   TeamOutlined,
   TrophyOutlined,
   AlertOutlined,
-  BellOutlined,
   BarChartOutlined
 } from '@ant-design/icons';
 

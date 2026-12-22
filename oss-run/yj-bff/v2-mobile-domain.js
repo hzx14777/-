@@ -15,9 +15,69 @@ const crypto = require('node:crypto');
 const { createRedisCache } = require('./middleware/redis-cache');
 const { createNoticeMQ } = require('./middleware/notice-mq');
 const { parseUploadedPackage } = require('./zip-plan-parser');
+const { createAiAgent } = require('./ai-agent');
+const { allocatePaperScoreTable } = require('./paper-score');
+const { classifyByDifficulty } = require('./paper-difficulty');
+const { createAiDifficulty, OBJECTIVE_TYPES: DIFF_OBJECTIVE_TYPES, normalizeTypes: normalizeDiffTypes } = require('./ai-difficulty');
+const { openSse } = require('./ai-agent/sse');
+const { checkScope, isTeacherDomainQuestion, buildOffScopeReport } = require('./ai-agent/scope-guard');
+/* 学生答案上传前的防篡改校验：拒绝客户端提交本地分数/报告/通过结论等字段 */
+const { findClientScoreFields } = require('./score-guard');
 
 function makeId(prefix) {
   return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+/**
+ * 混合包（离线 App + 在线同步）「反馈问题」身份委派
+ *
+ * 离线混合包的教师/管理员会话在后台只读服务账号（默认 ai_tutor）换取在线令牌，
+ * 若在线请求直接用该令牌：教师反馈会被记到服务账号名下，管理员端调用管理员接口会 403，
+ * 导致发布试卷只写进管理员手机本地、学生端在线数据看不到。
+ * 因此允许指定服务账号通过 `X-YJ-Actor`（base64url JSON：id/role/account/realName/studentNo）
+ * 声明当前离线登录用户的真实身份；管理员身份仅放行数据同步所需的管理接口白名单（含发布/组卷/
+ * 预览/通知/异常/反馈），真实用户令牌不受影响。
+ */
+const HYBRID_ACTOR_ACCOUNTS = new Set(
+  String(process.env.YJ_HYBRID_ACTOR_ACCOUNTS || 'ai_tutor')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+const FEEDBACK_ACTOR_ROLES = new Set(['student', 'teacher', 'admin']);
+/**
+ * 允许混合包离线管理员（X-YJ-Actor.role=admin）经服务账号访问的在线同步接口白名单：
+ * 发布中心/组卷发布/题库发放/预览/AI 难度评估/通知/异常核实/反馈收件箱。
+ * 不包含重置数据、上传方案、AI 生成题库等高风险管理接口，避免扩大代理解释范围。
+ */
+const HYBRID_ADMIN_DELEGATE_RE =
+  /^\/api\/v1\/v2\/admin\/(?:feedback(?:\/|$)|publish-hub$|ai\/difficulty$|ai-compose-exam$|notices(?:\/|$)|anomalies(?:\/|$)|exams(?:\/|$)|banks\/(?:[\w-]+\/(?:publish|preview))$)/;
+
+function decodeHybridActor(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 600) return null;
+  try {
+    const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+    const a = JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
+    if (!a || typeof a !== 'object') return null;
+    const id = String(a.id || a.userId || '').trim().slice(0, 48);
+    const role = String(a.role || '').trim();
+    if (!id || !FEEDBACK_ACTOR_ROLES.has(role)) return null;
+    const account = String(a.account || '').trim().slice(0, 64);
+    const realName = String(a.realName || a.name || account || '').trim().slice(0, 64);
+    return {
+      id,
+      userId: id,
+      role,
+      roles: [role],
+      account,
+      name: realName,
+      realName,
+      studentNo: String(a.studentNo || '').trim().slice(0, 32)
+    };
+  } catch {
+    return null;
+  }
 }
 
 function hoursFromNow(h) {
@@ -44,6 +104,14 @@ function createInitialStore() {
     leaderboard: [],
     anomalies: [],
     teacherNotices: [],
+    /** 管理员端通知收件箱（页面切换作弊告警等系统自动通知，与教师端各自独立已读状态） */
+    adminNotices: [],
+    /** 试卷库：管理员「生成试卷」后移交入库的试卷（待发布 / 已发布），可预览后发布到学生端 */
+    paperLibrary: [],
+    /** 反馈问题记录（学生/教师提交，管理员端首页反馈问题收件箱接收并回复） */
+    feedback: [],
+    /** 教师给学员的学习提醒（AI 智能体 send_student_reminder 写操作落地记录） */
+    studentReminders: [],
     teacherFollows: ['u_stu3'],
     userProfiles: {},
     telemetryEvents: [],
@@ -57,7 +125,7 @@ function createInitialStore() {
   };
 }
 
-function createV2Domain({ dataDir }) {
+function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub = null }) {
   const file = path.join(dataDir, 'v2-domain.json');
   const banksDir = path.join(dataDir, 'v2-banks');
   const poolsDir = path.join(dataDir, 'v2-plan-pools');
@@ -66,6 +134,30 @@ function createV2Domain({ dataDir }) {
 
   const cache = createRedisCache();
   const mq = createNoticeMQ({ dataDir });
+  /* 教师端 AI 智能体（方案 A：BFF 内置轻量 Agent 内核；未配 Key/异常时自动降级为下方规则引擎） */
+  const teacherAiAgent = createAiAgent({ dataDir, secrets });
+  /* 题目难度 AI 评估：服务端用自带 Key 调 DeepSeek 打分，按内容哈希缓存，失败回退；仅服务端持有 Key */
+  const aiDifficulty = createAiDifficulty({ dataDir, secrets });
+  const aiDiffRate = new Map();
+  const aiDiffInflight = new Map();
+  function allowAiDifficultyCall(userKey) {
+    const now = Date.now();
+    const limit = Math.max(1, Number(process.env.YJ_AI_DIFFICULTY_RPM) || 10);
+    const key = String(userKey || 'admin');
+    let rec = aiDiffRate.get(key);
+    if (!rec || now - rec.start >= 60000) {
+      rec = { start: now, count: 0 };
+      aiDiffRate.set(key, rec);
+    }
+    if (rec.count >= limit) return false;
+    rec.count += 1;
+    if (aiDiffRate.size > 500) {
+      for (const [k, v] of aiDiffRate) {
+        if (now - v.start >= 60000) aiDiffRate.delete(k);
+      }
+    }
+    return true;
+  }
   let store = null;
 
   function load() {
@@ -74,6 +166,11 @@ function createV2Domain({ dataDir }) {
       if (fs.existsSync(file)) {
         store = JSON.parse(fs.readFileSync(file, 'utf8'));
         if (!Array.isArray(store.teacherFollows)) store.teacherFollows = ['u_stu3'];
+        if (!Array.isArray(store.teacherNotices)) store.teacherNotices = [];
+        if (!Array.isArray(store.adminNotices)) store.adminNotices = [];
+        if (!Array.isArray(store.paperLibrary)) store.paperLibrary = [];
+        if (!Array.isArray(store.feedback)) store.feedback = [];
+        if (!Array.isArray(store.studentReminders)) store.studentReminders = [];
         if (!store.userProfiles || typeof store.userProfiles !== 'object') store.userProfiles = {};
         if (!Array.isArray(store.studentsMeta)) store.studentsMeta = createInitialStore().studentsMeta;
         return store;
@@ -125,6 +222,16 @@ function createV2Domain({ dataDir }) {
     }
   }
 
+  /** 发布实时同步事件（三端 SSE 广播）：未注入同步中心时静默忽略，不影响业务写入 */
+  function publishSync(topic, payload) {
+    try {
+      if (syncHub && typeof syncHub.publish === 'function') return syncHub.publish(topic, payload);
+    } catch {
+      /* 同步广播失败不影响接口响应 */
+    }
+    return null;
+  }
+
   function hasRole(me, roles) {
     if (!me) return false;
     const list = Array.isArray(me.roles) && me.roles.length ? me.roles : [me.role];
@@ -136,47 +243,607 @@ function createV2Domain({ dataDir }) {
     return String(v ?? '').trim().toUpperCase();
   }
 
+  /**
+   * 考试错题自动同步：把已交卷（graded / 待阅卷但客观题已判分）的答卷中未得满分的题目
+   * 自动写入错题本（sourceType='exam'），同一场考试同一题只保留一条记录。
+   * - 幂等：同一答卷重复调用不会重复添加，也不会覆盖学员已重写的状态/截止时间
+   * - 补考再次做错：累加 wrongCount 并重新置为待重写
+   * - 简答题仅在教师确认（status='graded'）后参与同步，避免 AI 初评分误生成错题
+   */
+  function syncExamWrongsFromAttempts(DB, userId) {
+    if (!DB || !Array.isArray(DB.attempts) || !Array.isArray(DB.exams)) return 0;
+    const s = load();
+    if (!Array.isArray(s.wrongRewrites)) s.wrongRewrites = [];
+    let changed = 0;
+    const examById = new Map(DB.exams.map((e) => [e.id, e]));
+    const boundById = new Map((s.boundExams || []).map((e) => [e.id, e]));
+
+    DB.attempts.forEach((a) => {
+      if (!a || (userId && a.userId !== userId)) return;
+      if (a.status !== 'graded' && a.status !== 'submitted') return;
+      if (!Array.isArray(a.details) || !a.details.length) return;
+      const exam = examById.get(a.examId) || boundById.get(a.examId);
+      if (!exam) return;
+      const bound = boundById.get(a.examId);
+      const snapList = Array.isArray(a.snapshot) ? a.snapshot : [];
+
+      a.details.forEach((d) => {
+        if (!d || !d.qid) return;
+        const full = Number(d.score) || 0;
+        const awarded = Number(d.awarded) || 0;
+        /* 得满分不算错题 */
+        if (full > 0 && awarded >= full) return;
+        /* 简答题未确认前成绩未生效，暂不写入错题本 */
+        if (a.status !== 'graded' && (d.type === 'essay' || d.type === 'short')) return;
+        const snap = snapList.find((x) => x.qid === d.qid);
+        if (!snap) return;
+
+        const qid = String(d.qid);
+        const safeExamId = String(a.examId).replace(/[^\w-]/g, '_');
+        const safeQid = qid.replace(/[^\w-]/g, '_');
+        const id = `wr_exam_${safeExamId}_${safeQid}`;
+        const title = exam.title || `${exam.courseName || ''}考试`;
+        const content = {
+          id,
+          userId: a.userId,
+          qid,
+          bankId: (bound && bound.bankId) || exam.bankId || '',
+          examId: a.examId,
+          sourceId: a.examId,
+          attemptId: a.id,
+          sourceType: 'exam',
+          sourceTitle: title,
+          courseName: exam.courseName || (bound && bound.courseName) || '',
+          chapterName: (bound && bound.chapterName) || exam.chapterName || '',
+          type: snap.type || d.type,
+          stem: snap.stem || '',
+          options: Array.isArray(snap.options) ? snap.options : [],
+          myLastAnswer: d.answer ?? null,
+          answer: snap.answer,
+          analysis: snap.analysis || '',
+          wrongCount: 1,
+          rewriteDeadline: daysFromNow(3),
+          rewriteStatus: 'pending',
+          overdueNotified: false
+        };
+
+        let w = s.wrongRewrites.find((x) => x.id === id);
+        if (!w) {
+          w = s.wrongRewrites.find(
+            (x) => x.userId === a.userId && x.sourceType === 'exam' && x.qid === qid && (x.examId || x.sourceId) === a.examId
+          );
+        }
+        if (!w) {
+          s.wrongRewrites.unshift(content);
+          changed += 1;
+          return;
+        }
+        /* 已存在：内容字段始终对齐最新题目快照，但状态/截止时间/次数只在补考再次做错时重置 */
+        const isNewAttempt = !!w.attemptId && w.attemptId !== a.id;
+        const prevStatus = w.rewriteStatus;
+        const prevDeadline = w.rewriteDeadline;
+        const prevNotified = w.overdueNotified;
+        const prevCount = Number(w.wrongCount) || 1;
+        w.id = w.id || id;
+        w.bankId = content.bankId;
+        w.examId = content.examId;
+        w.sourceId = content.sourceId;
+        w.sourceTitle = content.sourceTitle;
+        w.courseName = content.courseName;
+        w.chapterName = content.chapterName;
+        w.type = content.type;
+        w.stem = content.stem;
+        w.options = content.options;
+        w.answer = content.answer;
+        w.analysis = content.analysis;
+        if (isNewAttempt) {
+          w.attemptId = a.id;
+          w.myLastAnswer = content.myLastAnswer;
+          w.wrongCount = prevCount + 1;
+          w.rewriteStatus = 'pending';
+          w.rewriteDeadline = content.rewriteDeadline;
+          w.overdueNotified = false;
+          changed += 1;
+        } else {
+          w.myLastAnswer = content.myLastAnswer;
+          if (!w.rewriteDeadline) w.rewriteDeadline = content.rewriteDeadline;
+          w.rewriteStatus = prevStatus || 'pending';
+          w.overdueNotified = prevNotified;
+          if (!w.attemptId) w.attemptId = a.id;
+        }
+      });
+    });
+
+    if (changed > 0) {
+      persist();
+      try {
+        cache.del('teacher:overview');
+      } catch {
+        /* 忽略缓存清理失败 */
+      }
+    }
+    return changed;
+  }
+
   /* 订阅异步通知消息队列 */
   mq.subscribe('notice.exam_anomaly', async (payload) => {
     const s = load();
-    s.teacherNotices.unshift({
+    const nt = {
       id: makeId('nt'),
       type: 'exam_anomaly',
       title: payload.title,
-      content: payload.content,
+      content: payload.feedbackNote ? `${payload.content || ''}（管理员反馈：${payload.feedbackNote}）` : `${payload.content || ''}`,
       studentId: payload.studentId,
       studentName: payload.studentName,
       examId: payload.examId || null,
-      sourceLabel: '管理员审核推送（MQ 异步送达）',
+      /** 管理员反馈说明（向教师反馈学生异常情况时填写，随通知一起送达教师端） */
+      feedbackNote: String(payload.feedbackNote || ''),
+      sourceLabel: payload.sourceLabel || '管理员审核反馈（实时同步送达）',
       read: false,
       createdAt: new Date().toISOString()
-    });
+    };
+    s.teacherNotices.unshift(nt);
     persist();
     await cache.del('teacher:overview');
+    publishSync('notice.created', {
+      roles: ['teacher'],
+      data: {
+        type: 'exam_anomaly',
+        noticeId: nt.id,
+        title: nt.title,
+        content: nt.content,
+        feedbackNote: nt.feedbackNote,
+        studentId: nt.studentId,
+        studentName: nt.studentName,
+        examId: nt.examId
+      }
+    });
   });
 
   mq.subscribe('notice.wrong_overdue', async (payload) => {
     const s = load();
-    s.teacherNotices.unshift({
+    const nt = {
       id: makeId('nt'),
       type: 'wrong_overdue',
       title: payload.title,
       content: payload.content,
       studentId: payload.studentId,
       studentName: payload.studentName,
-      sourceLabel: '错题逾期提醒（MQ 异步送达）',
+      sourceLabel: '错题逾期提醒（服务端实时送达）',
       read: false,
       createdAt: new Date().toISOString()
-    });
+    };
+    s.teacherNotices.unshift(nt);
     persist();
     await cache.del('teacher:overview');
+    publishSync('notice.created', {
+      roles: ['teacher'],
+      data: { type: 'wrong_overdue', noticeId: nt.id, title: nt.title, studentId: nt.studentId, studentName: nt.studentName }
+    });
   });
 
-  /** 同步标准 22 题考卷到主库 DB.exams，使正式答题页 /exam/:id 与 /answer/:id 无缝可用 */
+  /* 页面切换作弊告警：服务端状态机判定作弊嫌疑后发布，一次订阅分别写入管理员端与教师端收件箱（各自独立已读）。
+     幂等键为 cheat:{attemptId}，消费端再按 attemptId 校验一次，MQ 重试/重放不会生成第二条通知。 */
+  mq.subscribe('notice.exam_cheat', async (payload) => {
+    const s = load();
+    const nowIso = new Date().toISOString();
+    const attemptId = payload.attemptId || '';
+    if (!attemptId) return;
+    const base = {
+      type: 'exam_cheat',
+      title: payload.title || '考试作弊告警',
+      content: payload.content || '',
+      studentId: payload.studentId || '',
+      studentName: payload.studentName || '',
+      studentNo: payload.studentNo || '',
+      dept: payload.dept || '',
+      examId: payload.examId || null,
+      examTitle: payload.examTitle || '',
+      attemptId,
+      leaveCount: Number(payload.leaveCount) || 2,
+      firstLeaveAt: payload.firstLeaveAt || null,
+      cheatDetectedAt: payload.cheatDetectedAt || null,
+      triggerMethod: payload.triggerMethod || '',
+      triggerMethodLabel: payload.triggerMethodLabel || '',
+      riskLevel: 'high',
+      source: payload.source || 'system_page_switch',
+      sourceLabel: payload.sourceLabel || '系统自动检测（页面切换）',
+      /* 第二次离开触发自动交卷的结果：两端通知卡片展示"已自动交卷"与锁定状态 */
+      autoSubmitted: !!payload.autoSubmitted,
+      autoSubmittedAt: payload.autoSubmittedAt || null,
+      autoSubmitDone: !!payload.autoSubmitDone,
+      answersLocked: !!payload.answersLocked,
+      attemptStatus: payload.attemptStatus || null,
+      submittedAt: payload.submittedAt || null,
+      objectiveScore: payload.objectiveScore !== undefined ? payload.objectiveScore : null,
+      totalScore: payload.totalScore !== undefined ? payload.totalScore : null,
+      submitCause: payload.submitCause || null,
+      reviewStatus: 'pending_review',
+      revoked: false
+    };
+    /* 教师端收件箱（复用 /teacher-notices 通知中心，新增 exam_cheat 类型） */
+    let t = s.teacherNotices.find((n) => n.type === 'exam_cheat' && n.attemptId === attemptId);
+    if (!t) {
+      t = Object.assign({ id: makeId('nt'), read: false, readAt: null, createdAt: nowIso }, base);
+      s.teacherNotices.unshift(t);
+    } else {
+      t.leaveCount = Math.max(t.leaveCount || 0, base.leaveCount);
+      t.updatedAt = nowIso;
+    }
+    /* 管理员端收件箱（新增极简通知收件箱） */
+    let a = s.adminNotices.find((n) => n.type === 'exam_cheat' && n.attemptId === attemptId);
+    if (!a) {
+      a = Object.assign({ id: makeId('an'), read: false, readAt: null, createdAt: nowIso }, base);
+      s.adminNotices.unshift(a);
+    } else {
+      a.leaveCount = Math.max(a.leaveCount || 0, base.leaveCount);
+      a.updatedAt = nowIso;
+    }
+    persist();
+    await cache.del('teacher:overview');
+    publishSync('notice.created', {
+      roles: ['teacher', 'admin'],
+      data: {
+        type: 'exam_cheat',
+        attemptId,
+        leaveCount: base.leaveCount,
+        studentId: base.studentId,
+        studentName: base.studentName,
+        studentNo: base.studentNo,
+        examId: base.examId,
+        examTitle: base.examTitle,
+        autoSubmitted: base.autoSubmitted,
+        riskLevel: 'high',
+        title: base.title
+      }
+    });
+  });
+
+  /* 异常作答监测：服务端按规则校验并落库后发布，同一答卷合并为一条教师端通知，内部维护 anomalies 明细。
+     MQ 幂等键按“答卷+题目+异常类型+规则”生成，重复消费不会生成重复明细；新异常到达时重新置为未读提醒跟进。 */
+  mq.subscribe('notice.answer_anomaly', async (payload) => {
+    const s = load();
+    const attemptId = payload && payload.attemptId ? String(payload.attemptId) : '';
+    const anomaly = payload && payload.anomaly && typeof payload.anomaly === 'object' ? payload.anomaly : null;
+    if (!attemptId || !anomaly) return;
+    const nowIso = new Date().toISOString();
+    let n = s.teacherNotices.find((x) => x.type === 'answer_anomaly' && x.attemptId === attemptId);
+    if (!n) {
+      n = {
+        id: makeId('nt'),
+        type: 'answer_anomaly',
+        title: payload.title || '异常作答提醒',
+        content: payload.content || '',
+        studentId: payload.studentId || anomaly.studentId || '',
+        studentName: payload.studentName || anomaly.studentName || '',
+        studentNo: payload.studentNo || anomaly.studentNo || '',
+        dept: payload.dept || anomaly.dept || '',
+        examId: payload.examId || anomaly.examId || null,
+        examTitle: payload.examTitle || anomaly.examTitle || '',
+        attemptId,
+        anomalies: [],
+        anomalyCount: 0,
+        anomalyTypes: [],
+        latestAnomalyAt: null,
+        riskLevel: payload.riskLevel || anomaly.riskLevel || 'medium',
+        source: 'system_answer_monitor',
+        sourceLabel: payload.sourceLabel || '系统自动检测（异常作答监测）',
+        read: false,
+        readAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      s.teacherNotices.unshift(n);
+    }
+    const record = Object.assign({}, anomaly);
+    const keyOf = (x) => `${x.questionId || ''}:${x.anomalyType || ''}:${x.ruleId || x.anomalyType || ''}`;
+    const list = Array.isArray(n.anomalies) ? n.anomalies.slice() : [];
+    const idx = list.findIndex((x) => x && keyOf(x) === keyOf(record));
+    if (idx >= 0) list[idx] = Object.assign({}, list[idx], record);
+    else list.unshift(record);
+    n.anomalies = list.slice(0, 50);
+    n.anomalyCount = Math.max(Number(payload.anomalyCountForAttempt) || 0, n.anomalies.length);
+    n.anomalyTypes = Array.from(new Set(n.anomalies.map((x) => x.anomalyLabel || x.anomalyType).filter(Boolean)));
+    n.latestAnomalyAt = record.answerAt || record.occurredAt || nowIso;
+    n.riskLevel = n.anomalies.some((x) => x.riskLevel === 'high') ? 'high' : 'medium';
+    n.title = `【异常作答提醒】${n.studentName}（${n.studentNo || '-'}）在「${n.examTitle || '-'}」检测到 ${n.anomalyCount} 项异常作答`;
+    n.content = `${payload.content || ''}${n.anomalyTypes.length ? `（累计 ${n.anomalyCount} 项：${n.anomalyTypes.join('、')}）` : ''}`;
+    n.updatedAt = nowIso;
+    /* 新异常到达时重新置为未读，提醒教师查看；幂等重放（同明细）不重复打扰 */
+    if (idx < 0) {
+      n.read = false;
+      n.readAt = null;
+    }
+    persist();
+    await cache.del('teacher:overview');
+    publishSync('notice.created', {
+      roles: ['teacher', 'admin'],
+      data: {
+        type: 'answer_anomaly',
+        attemptId,
+        studentId: n.studentId,
+        studentName: n.studentName,
+        studentNo: n.studentNo,
+        examId: n.examId,
+        examTitle: n.examTitle,
+        anomalyCount: n.anomalyCount,
+        anomalyTypes: n.anomalyTypes,
+        riskLevel: n.riskLevel,
+        title: n.title
+      }
+    });
+  });
+
+  /** 发布异常作答提醒到消息队列（幂等键按答卷+题目+异常类型+规则生成） */
+  function publishAnswerAnomaly(payload) {
+    const attemptId = payload && payload.attemptId ? payload.attemptId : '';
+    return mq.publish('notice.answer_anomaly', payload, { idempotencyKey: payload.dedupeKey || `answer-anomaly:${attemptId}` });
+  }
+
+  /** 发布页面切换作弊告警到消息队列（幂等键按答卷生成） */
+  function publishCheatAlert(payload) {
+    const attemptId = payload && payload.attemptId ? payload.attemptId : '';
+    return mq.publish('notice.exam_cheat', payload, { idempotencyKey: payload.dedupeKey || `cheat:${attemptId}` });
+  }
+
+  /** 第 3 次及以后离开：只更新两端通知中的累计次数，不新发通知 */
+  function syncCheatCount(attemptId, leaveCount) {
+    const s = load();
+    let changed = false;
+    [s.teacherNotices, s.adminNotices].forEach((list) => {
+      const n = list.find((x) => x.type === 'exam_cheat' && x.attemptId === attemptId);
+      if (n && Number(n.leaveCount) !== Number(leaveCount)) {
+        n.leaveCount = Number(leaveCount);
+        n.updatedAt = new Date().toISOString();
+        changed = true;
+      }
+    });
+    if (changed) persist();
+    if (changed) publishSync('anomaly.updated', { roles: ['teacher', 'admin'], data: { attemptId, leaveCount } });
+    return changed;
+  }
+
+  /** 复核状态同步到两端通知（教师确认作弊 / 管理员撤销误报） */
+  function syncCheatReview(attemptId, review) {
+    const s = load();
+    const at = review && review.at ? review.at : new Date().toISOString();
+    let changed = false;
+    [s.teacherNotices, s.adminNotices].forEach((list, idx) => {
+      const n = list.find((x) => x.type === 'exam_cheat' && x.attemptId === attemptId);
+      if (!n) return;
+      n.reviewStatus = review.status;
+      n.revoked = review.status === 'dismissed_false_positive';
+      n.reviewedAt = at;
+      n.reviewedBy = review.byName || review.by || '';
+      n.reviewNote = review.note || '';
+      /* 管理员撤销误报后，其收件箱对应通知自动标记已读，避免继续显示未读红点 */
+      if (idx === 1 && review.status === 'dismissed_false_positive' && !n.read) {
+        n.read = true;
+        n.readAt = at;
+      }
+      n.updatedAt = at;
+      changed = true;
+    });
+    if (changed) persist();
+    if (changed) {
+      publishSync('anomaly.reviewed', {
+        roles: ['teacher', 'admin'],
+        data: { attemptId, status: review.status, byName: review.byName || review.by || '', note: review.note || '', at }
+      });
+    }
+    return changed;
+  }
+
+  /** 查询某份答卷在两端收件箱的送达/已读状态（供违规汇总记录补充投递字段） */
+  function getCheatNoticeState(attemptId) {
+    const s = load();
+    const a = s.adminNotices.find((n) => n.type === 'exam_cheat' && n.attemptId === attemptId);
+    const t = s.teacherNotices.find((n) => n.type === 'exam_cheat' && n.attemptId === attemptId);
+    if (!a && !t) return null;
+    return {
+      admin: a ? { id: a.id, read: !!a.read, readAt: a.readAt || null, createdAt: a.createdAt } : null,
+      teacher: t ? { id: t.id, read: !!t.read, readAt: t.readAt || null, createdAt: t.createdAt } : null,
+      reviewStatus: (a && a.reviewStatus) || (t && t.reviewStatus) || null
+    };
+  }
+
+  /**
+   * 标准周考默认题型结构：单选5题(4分/题) + 多选5题(6分/题) + 判断10题(2分/题) + 论述2题(15分/题) = 100 分 / 20 分钟
+   * 题量可由管理员在发布组卷页按题型自由调整（0~50 题，整卷 ≤100 题），每题分值固定，总分按实际题量累计。
+   */
+  const STANDARD_PAPER_STRUCTURE = [
+    { type: 'single', need: 5, score: 4 },
+    { type: 'multiple', need: 5, score: 6 },
+    { type: 'judge', need: 10, score: 2 },
+    { type: 'essay', need: 2, score: 15 }
+  ];
+  const PAPER_TYPE_ORDER = ['single', 'multiple', 'judge', 'essay'];
+  const PAPER_TYPE_LABEL = { single: '单选', multiple: '多选', judge: '判断', essay: '论述' };
+  const PAPER_TYPE_RANK = { single: 0, multiple: 1, judge: 2, essay: 3 };
+  const MAX_PAPER_COUNT_PER_TYPE = 50;
+  const MAX_PAPER_TOTAL_QUESTIONS = 100;
+
+  function round1(n) {
+    return Math.round(Number(n) * 10) / 10;
+  }
+
+  /**
+   * 单题分值：
+   * - 新试卷 unitScores[type] 为数字（同题型所有题目统一分值），直接使用；
+   * - 旧试卷 unitScores[type] 为 { easy, medium, hard } 时兼容旧口径，按 questionDifficulty[qid] 取分；
+   * - 都没有时回退标准结构 4/6/2/15。
+   */
+  function scoreOfQuestion(q, unitScores, questionDifficulty) {
+    const type = q && q.type;
+    const conf = unitScores && type != null ? unitScores[type] : null;
+    if (typeof conf === 'number' && conf > 0) return conf;
+    if (conf && typeof conf === 'object') {
+      const level = (questionDifficulty && q && questionDifficulty[String(q.id)]) || 'medium';
+      let v = conf[level];
+      if (v == null) {
+        if (conf.medium != null) v = conf.medium;
+        else v = Object.values(conf).find((x) => Number(x) > 0);
+      }
+      if (Number(v) > 0) return Number(v);
+    }
+    const hit = STANDARD_PAPER_STRUCTURE.find((x) => x.type === type);
+    return hit ? hit.score : 15;
+  }
+
+  /** 统计题库 / 题目集合中各题型数量（用于题量上限与发布中心展示） */
+  function countQuestionTypes(questions) {
+    const out = { single: 0, multiple: 0, judge: 0, essay: 0 };
+    (Array.isArray(questions) ? questions : []).forEach((q) => {
+      if (q && out[q.type] != null) out[q.type] += 1;
+    });
+    return out;
+  }
+
+  /** Fisher–Yates 洗牌（只打乱传入数组的副本，不改变题型归属） */
+  function shuffleList(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  /**
+   * 解析管理员提交的题量配置：缺省按标准结构（不足时取题库实际题量）；
+   * 显式传入则逐项校验（整数、≥0、不超过题库该题型总数、单题型 ≤50、整卷 ≤100）。
+   */
+  function resolvePaperCounts(allQuestions, input) {
+    const available = countQuestionTypes(allQuestions);
+    const counts = {};
+    const explicit = input && typeof input === 'object' ? input : null;
+    for (const { type, need } of STANDARD_PAPER_STRUCTURE) {
+      const label = PAPER_TYPE_LABEL[type];
+      const hasInput = explicit && explicit[type] !== undefined && explicit[type] !== null && explicit[type] !== '';
+      const raw = hasInput ? Number(explicit[type]) : Math.min(need, available[type]);
+      if (!Number.isInteger(raw) || raw < 0) {
+        return { error: `${label}题数量必须为不小于 0 的整数`, available };
+      }
+      if (raw > available[type]) {
+        return { error: `${label}题最多可选 ${available[type]} 道（题库现有 ${available[type]} 道）`, available };
+      }
+      if (raw > MAX_PAPER_COUNT_PER_TYPE) {
+        return { error: `${label}题单卷最多 ${MAX_PAPER_COUNT_PER_TYPE} 道`, available };
+      }
+      counts[type] = raw;
+    }
+    const total = PAPER_TYPE_ORDER.reduce((sum, t) => sum + counts[t], 0);
+    if (total <= 0) return { error: '试卷至少需要 1 道题', available };
+    if (total > MAX_PAPER_TOTAL_QUESTIONS) {
+      return { error: `试卷总题量不能超过 ${MAX_PAPER_TOTAL_QUESTIONS} 道`, available };
+    }
+    return { counts, available, total };
+  }
+
+  /** 某题库的高频错题频次表：key=qid, value=累计错误次数 */
+  function wrongFreqMapOf(wrongRewrites, bankId) {
+    const freq = new Map();
+    (Array.isArray(wrongRewrites) ? wrongRewrites : [])
+      .filter((w) => w && w.bankId === bankId)
+      .forEach((w) => freq.set(w.qid, (freq.get(w.qid) || 0) + (w.wrongCount || 1)));
+    return freq;
+  }
+
+  /**
+   * 按题型结构从题库抽题（整卷顺序固定：单选 → 多选 → 判断 → 论述，同题型内可随机）
+   * - countsInput 可指定各题型题量；缺省按标准结构 5/5/10/2
+   * - totalScoreInput 可指定整卷总分；确定后各题型统一单题分值按总分自动规划（见 paper-score.js）
+   * - 不再接收难度配比；同题型所有题目分值一致，不随难度或具体题目变化
+   * - 每题难度标签由 AI 评分（无评分时按复杂度兜底）标识，仅用于展示，不影响抽题与计分
+   * 仅负责「生成试卷草稿」，不写库、不发布；最终题序由管理员在前端同题型内调整后随发布接口提交。
+   */
+  function composeStandardPaper(allQuestions, wrongRewrites, bankId, countsInput, totalScoreInput, _ratiosInput, aiScoresInput) {
+    const wrongFreq = wrongFreqMapOf(wrongRewrites, bankId);
+    const resolved = resolvePaperCounts(allQuestions, countsInput);
+    if (resolved.error) return { error: resolved.error, available: resolved.available };
+    const { counts, available } = resolved;
+    /** 优先用调用方传入的 AI 评分表（管理端评估后透传），否则读服务端缓存；仅用于标识每题难度标签 */
+    const aiScores = aiScoresInput && typeof aiScoresInput === 'object' && Object.keys(aiScoresInput).length
+      ? aiScoresInput
+      : aiDifficulty.getScores(allQuestions.map((q) => q.id));
+    const classified = classifyByDifficulty(allQuestions, aiScores);
+    const difficultySource = classified.source;
+    const plan = allocatePaperScoreTable(counts, totalScoreInput);
+    if (plan.error) return { error: plan.error, available };
+    const picked = [];
+    const expected = { single: 0, multiple: 0, judge: 0, essay: 0 };
+    const questionDifficulty = {};
+    STANDARD_PAPER_STRUCTURE.forEach(({ type }) => {
+      const need = counts[type] || 0;
+      const chosen = shuffleList(
+        allQuestions
+          .filter((q) => q.type === type)
+          .slice()
+          .sort((a, c) => (wrongFreq.get(c.id) || 0) - (wrongFreq.get(a.id) || 0))
+          .slice(0, need)
+      );
+      chosen.forEach((q) => {
+        questionDifficulty[String(q.id)] = classified.map.get(String(q.id)) || 'medium';
+      });
+      expected[type] = chosen.length;
+      picked.push(...chosen);
+    });
+    const unitScores = plan.unitScores;
+    const totalScore = picked.reduce((sum, q) => sum + scoreOfQuestion(q, unitScores), 0);
+    return {
+      picked,
+      expected,
+      counts: expected,
+      available,
+      unitScores,
+      totalScore,
+      scoreParity: plan.parity,
+      questionDifficulty,
+      difficultySource,
+      aiScored: classified.aiScored,
+      wrongFreq,
+      wrongBookPickedCount: picked.filter((q) => (wrongFreq.get(q.id) || 0) > 0).length
+    };
+  }
+
+  /** 生成待发布的标准周考元数据：questionIds 顺序即管理员调整后的最终题序，开考后不再二次打乱 */
+  function buildV2ExamMeta({ bank, title, orderedQuestions, wrongBookPickedCount, startAt, endAt, unitScores, questionDifficulty }) {
+    const totalScore = orderedQuestions.reduce((sum, q) => sum + scoreOfQuestion(q, unitScores), 0);
+    return {
+      id: makeId('ex_v2'),
+      bankId: bank.id,
+      bankTitle: bank.title,
+      courseId: bank.courseId,
+      courseName: bank.courseName,
+      chapterId: bank.chapterId,
+      chapterName: bank.chapterName,
+      title: String(title || `${bank.weekLabel || ''} ${bank.chapterName || ''} · 周五 20 分钟周考`).trim(),
+      duration: 20,
+      totalScore,
+      ...(unitScores ? { unitScores } : {}),
+      ...(questionDifficulty ? { questionDifficulty } : {}),
+      wrongBookPickedCount,
+      startAt: startAt || new Date().toISOString(),
+      endAt: endAt || hoursFromNow(48),
+      questionIds: orderedQuestions.map((q) => q.id),
+      questionOrder: 'custom',
+      shuffleQuestion: false,
+      createdAt: new Date().toISOString()
+    };
+  }
+
+  /** 同步标准考卷到主库 DB.exams，使正式答题页 /exam/:id 与 /answer/:id 无缝可用 */
   function syncExamToMainDb(DB, saveMainDb, examMeta, questions) {
     if (!DB || !Array.isArray(DB.exams)) return;
     const paperId = `paper_${examMeta.id}`;
     const groupId = `g_${examMeta.id}`;
+    const totalScore = round1(
+      Number(examMeta.totalScore) ||
+        questions.reduce((sum, q) => sum + scoreOfQuestion(q, examMeta.unitScores, examMeta.questionDifficulty), 0)
+    );
+    const passRate = 0.6;
+    const passLine = round1(totalScore * passRate);
+    const duration = Number(examMeta.duration) || 20;
     if (Array.isArray(DB.questions)) {
       questions.forEach((q) => {
         if (!DB.questions.some((x) => x.id === q.id)) {
@@ -198,7 +865,7 @@ function createV2Domain({ dataDir }) {
     }
     const items = questions.map((q) => ({
       qid: q.id,
-      score: q.type === 'single' ? 4 : q.type === 'multiple' ? 6 : q.type === 'judge' ? 2 : 15,
+      score: scoreOfQuestion(q, examMeta.unitScores, examMeta.questionDifficulty),
       groupId
     }));
     if (Array.isArray(DB.papers)) {
@@ -207,9 +874,9 @@ function createV2Domain({ dataDir }) {
         id: paperId,
         title: examMeta.title,
         courseId: examMeta.courseId,
-        totalScore: 100,
-        passRate: 0.6,
-        passLine: 60,
+        totalScore,
+        passRate,
+        passLine,
         items,
         groups: [{ id: groupId, name: examMeta.chapterName || '核心知识点', weight: 1, threshold: 0.6 }],
         createdAt: examMeta.createdAt
@@ -217,7 +884,8 @@ function createV2Domain({ dataDir }) {
       if (existPaper) Object.assign(existPaper, paperObj);
       else DB.papers.push(paperObj);
     }
-    if (!DB.exams.some((e) => e.id === examMeta.id)) {
+    const existedExam = DB.exams.find((e) => e.id === examMeta.id);
+    if (!existedExam) {
       DB.exams.unshift({
         id: examMeta.id,
         title: examMeta.title,
@@ -225,19 +893,107 @@ function createV2Domain({ dataDir }) {
         courseId: examMeta.courseId,
         courseName: examMeta.courseName,
         type: 'skill_exam',
-        duration: 20,
-        totalScore: 100,
-        passLine: 60,
+        duration,
+        totalScore,
+        passLine,
         questionCount: items.length,
         status: 'published',
         startAt: examMeta.startAt || daysFromNow(-1),
         endAt: examMeta.endAt || daysFromNow(30),
-        rules: { cheatLevel: 'standard', allowBacktrack: true, shuffleQuestion: true, shuffleOption: true },
+        rules: { cheatLevel: 'standard', allowBacktrack: true, shuffleQuestion: false, shuffleOption: true },
+        /* 允许回看并修改已作答题目（主库答题页直接读取顶层字段） */
+        allowBacktrack: true,
+        /* 题序固定为管理员发布时排布的顺序，学员开考按卷面顺序作答 */
+        shuffleQuestion: false,
+        shuffleOption: true,
+        cheatLevel: 'standard',
         answerPolicy: isAnswerAutoReleased(examMeta) ? 'immediate' : 'after_grading',
         publishedAt: examMeta.createdAt
       });
+    } else if (existedExam.allowBacktrack === undefined) {
+      /* 兼容早期已发布的周考：补齐顶层回查开关，避免被答题页当成「禁止回查」 */
+      existedExam.allowBacktrack = true;
+      if (existedExam.shuffleOption === undefined) existedExam.shuffleOption = true;
+      if (existedExam.cheatLevel === undefined) existedExam.cheatLevel = 'standard';
     }
     if (typeof saveMainDb === 'function') saveMainDb();
+  }
+
+  /* ==================== 试卷库（生成试卷 → 移交试卷库 → 预览 / 发布） ==================== */
+  /** 校验试卷题目排布：去重、归属、题量上限、整卷题型顺序 单选→多选→判断→论述 */
+  function validatePaperQuestionIds(allQs, rawIds) {
+    const ids = Array.isArray(rawIds) ? rawIds.map((x) => String(x)) : [];
+    if (!ids.length) return { error: '缺少试卷题目排布，请先生成试卷' };
+    if (new Set(ids).size !== ids.length) return { error: '试卷题目存在重复，请重新生成试卷' };
+    const byId = new Map(allQs.map((q) => [q.id, q]));
+    const ordered = ids.map((id) => byId.get(id));
+    if (ordered.some((q) => !q)) return { error: '试卷包含不属于该题库的题目，请重新生成试卷' };
+    if (ordered.length > MAX_PAPER_TOTAL_QUESTIONS) return { error: `试卷总题量不能超过 ${MAX_PAPER_TOTAL_QUESTIONS} 道` };
+    let lastRank = -1;
+    for (const q of ordered) {
+      const rank = PAPER_TYPE_RANK[q.type];
+      if (rank == null) return { error: '试卷包含未知题型，请重新生成试卷' };
+      if (rank < lastRank) return { error: '试卷题型顺序必须为 单选 → 多选 → 判断 → 论述，请重新调整题序' };
+      lastRank = rank;
+    }
+    return { ordered };
+  }
+
+  /** 规划试卷分值与难度（统一使用最终题量 + 目标总分，同题型每题分值一致） */
+  function planPaperScoring(s, bank, allQs, ordered, totalScore, aiScores) {
+    const actualByType = countQuestionTypes(ordered);
+    const scores =
+      aiScores && typeof aiScores === 'object' && Object.keys(aiScores).length
+        ? aiScores
+        : aiDifficulty.getScores(allQs.map((q) => q.id));
+    const classified = classifyByDifficulty(allQs, scores);
+    const questionDifficulty = {};
+    for (const q of ordered) questionDifficulty[String(q.id)] = classified.map.get(String(q.id)) || 'medium';
+    const scorePlan = allocatePaperScoreTable(actualByType, totalScore);
+    if (scorePlan.error) return { error: scorePlan.error };
+    const unitScores = scorePlan.unitScores;
+    const finalTotalScore = ordered.reduce((sum, q) => sum + scoreOfQuestion(q, unitScores), 0);
+    const wrongFreq = wrongFreqMapOf(s.wrongRewrites, bank.id);
+    const wrongBookPickedCount = ordered.filter((q) => (wrongFreq.get(q.id) || 0) > 0).length;
+    return { actualByType, unitScores, questionDifficulty, totalScore: finalTotalScore, wrongBookPickedCount };
+  }
+
+  function paperLibrarySummary(entry) {
+    return {
+      id: entry.id,
+      title: entry.title,
+      bankId: entry.bankId,
+      bankTitle: entry.bankTitle,
+      courseName: entry.courseName || '',
+      chapterName: entry.chapterName || '',
+      questionCount: entry.questionCount || (entry.questionIds || []).length,
+      totalScore: entry.totalScore,
+      duration: entry.duration || 20,
+      status: entry.status || 'draft',
+      createdAt: entry.createdAt,
+      publishedAt: entry.publishedAt || '',
+      publishedExamId: entry.publishedExamId || '',
+      publishedExamTitle: entry.publishedExamTitle || ''
+    };
+  }
+
+  function paperLibraryItems(s, entry) {
+    const allQs = loadBankQuestions(entry.bankId);
+    const byId = new Map(allQs.map((q) => [q.id, q]));
+    const wrongFreq = wrongFreqMapOf(s.wrongRewrites, entry.bankId);
+    const ordered = (entry.questionIds || []).map((id) => byId.get(id)).filter(Boolean);
+    return ordered.map((q, idx) => ({
+      no: idx + 1,
+      id: q.id,
+      type: q.type,
+      difficulty: (entry.questionDifficulty && entry.questionDifficulty[String(q.id)]) || '',
+      stem: q.stem,
+      options: q.options || [],
+      answer: q.answer,
+      analysis: q.analysis || '',
+      score: scoreOfQuestion(q, entry.unitScores, entry.questionDifficulty),
+      wrongCount: wrongFreq.get(q.id) || 0
+    }));
   }
 
   /** 构建全班学情（供教师首页、AI 助手、成员列表共用） */
@@ -696,14 +1452,276 @@ function createV2Domain({ dataDir }) {
     ];
   }
 
-  async function handle({ p, method, req, res, url, me, expired, body, ok, fail, DB, save }) {
+  /**
+   * 学员个人主页数据（教师端成员主页路由与 AI 智能体 get_student_profile 工具共用，避免两套口径）
+   */
+  function buildStudentProfile(s, uid) {
+    const classData = buildClassData(s);
+    const stu = classData.students.find((x) => x.userId === uid);
+    if (!stu) return null;
+    const prog = s.practiceProgress[uid] || {};
+    const bankHistory = s.banks
+      .filter((b) => b.published)
+      .map((b) => {
+        const p0 = prog[b.id] || { practicedIds: [], correctIds: [] };
+        const done = Math.min(b.questionCount || 0, (p0.practicedIds || []).length);
+        const corr = Math.min(done, (p0.correctIds || []).length);
+        return {
+          bankId: b.id,
+          title: b.title,
+          chapterName: b.chapterName,
+          done,
+          total: b.questionCount || 0,
+          rate: b.questionCount ? Math.round((done / b.questionCount) * 100) : 0,
+          accuracy: done ? Math.round((corr / done) * 100) : 0
+        };
+      });
+    const examHistory = s.leaderboard
+      .filter((r) => r.userId === uid)
+      .map((r) => {
+        const ex = s.boundExams.find((e) => e.id === r.examId);
+        const allRows = s.leaderboard.filter((x) => x.examId === r.examId).slice().sort((a, b) => b.score - a.score);
+        const rank = allRows.findIndex((x) => x.userId === uid) + 1;
+        return {
+          attemptId: r.attemptId,
+          examId: r.examId,
+          examTitle: ex ? ex.title : '周考',
+          score: r.score,
+          passed: r.passed,
+          rank: rank || '-',
+          durationSec: r.durationSec,
+          accuracy: r.accuracy
+        };
+      });
+    const anomalies = s.anomalies.filter((a) => a.studentId === uid);
+    const wrongs = s.wrongRewrites.filter((w) => w.userId === uid);
+    return { student: stu, bankHistory, examHistory, anomalies, wrongCount: wrongs.length };
+  }
+
+  /**
+   * 教师端 AI 助手 · 基础规则版（仅教学 / 考试数据范围，支持查指定学员 + 5 大分析维度）
+   * 用途：1) 旧接口 POST /api/v1/v2/teacher/ai-assistant 保持向后兼容；2) 智能体未配置/异常时的降级兜底
+   * 范围外问题（天气、1+1、闲聊等）统一返回固定拒答，不生成学情报告。
+   */
+  function ruleTeacherAi(s, question, studentId) {
+    const q = String(question || '').trim();
+    const classData = buildClassData(s);
+    const targetStu =
+      (studentId && classData.students.find((x) => x.userId === studentId)) ||
+      classData.students.find((x) => q.includes(x.realName) || (x.studentNo && q.includes(x.studentNo)));
+
+    if (!targetStu && (checkScope(q).offTopic || !isTeacherDomainQuestion(q))) {
+      return buildOffScopeReport();
+    }
+
+    if (targetStu) {
+      const exams = s.leaderboard.filter((r) => r.userId === targetStu.userId);
+      const anoms = s.anomalies.filter((a) => a.studentId === targetStu.userId);
+      const advice = targetStu.anomalyCount > 0
+        ? `建议尽快找${targetStu.realName}谈话核实异常作答原因，并要求先完成对应周次题库基础练习再补考。`
+        : targetStu.wrongOverdue > 0
+          ? `该学员基础尚可，但有 ${targetStu.wrongOverdue} 道错题逾期未订正，建议提醒其本周内清空错题。`
+          : `${targetStu.realName}近期刷题与周考表现稳定，可鼓励其挑战高阶攻防章节并分享学习方法。`;
+      return {
+        mode: 'student',
+        title: `${targetStu.realName}（${targetStu.studentNo}）学情诊断`,
+        summary: `${targetStu.realName}当前题库完成率 ${targetStu.bankRate}%（已刷 ${targetStu.bankDone} 题，正确率 ${targetStu.bankAccuracy}%），已参加 ${exams.length} 场周考，平均分 ${targetStu.avgExamScore ?? '暂无'} 分；待重写错题 ${targetStu.wrongPending} 道，逾期 ${targetStu.wrongOverdue} 道，异常记录 ${anoms.length} 条。`,
+        metrics: [
+          { label: '题库进度', value: `${targetStu.bankRate}%` },
+          { label: '周考均分', value: targetStu.avgExamScore !== null ? `${targetStu.avgExamScore}分` : '暂无' },
+          { label: '错题逾期', value: `${targetStu.wrongOverdue}道` },
+          { label: '异常记录', value: `${anoms.length}条` }
+        ],
+        highlights: anoms.length ? anoms.map((a) => `【${a.examTitle}】${a.aiSummary}`) : exams.map((e) => {
+          const ex = s.boundExams.find((x) => x.id === e.examId);
+          return `【${ex ? ex.title : '周考'}】得分 ${e.score} 分，用时 ${Math.round(e.durationSec / 60)} 分钟`;
+        }),
+        advice,
+        studentId: targetStu.userId
+      };
+    }
+
+    if (/异常|作弊|风险|切屏/.test(q)) {
+      const activeAnoms = s.anomalies.filter((a) => a.status !== 'dismissed');
+      return {
+        mode: 'anomaly',
+        title: '全班异常考试行为专项分析',
+        summary: `当前共监测到 ${activeAnoms.length} 条异常记录，其中高风险 ${activeAnoms.filter((x) => x.riskLevel === 'high').length} 条，主要集中在「全选同一选项」「主观题敷衍乱写」与「高频切屏」。`,
+        metrics: [
+          { label: '异常总数', value: `${activeAnoms.length}条` },
+          { label: '高风险', value: `${activeAnoms.filter((x) => x.riskLevel === 'high').length}条` },
+          { label: '已推教师', value: `${activeAnoms.filter((x) => x.status === 'sent_to_teacher').length}条` },
+          { label: '待核实', value: `${activeAnoms.filter((x) => x.status === 'pending_confirm').length}条` }
+        ],
+        highlights: activeAnoms.map((a) => `${a.studentName}（${a.studentNo}）· ${a.examTitle}：${a.flags.map((f) => f.label).join('、')}`),
+        advice: '建议优先关注王思远与陈志豪两位同学，点击成员主页可查看其日常刷题与历次周考对比。'
+      };
+    }
+
+    if (/错题|逾期|落后|未完成/.test(q)) {
+      const lagging = classData.students.filter((x) => x.wrongOverdue > 0 || x.bankRate < 50);
+      return {
+        mode: 'lagging',
+        title: '错题逾期与刷题落后督促名单',
+        summary: `全班共 ${lagging.length} 名学员存在错题逾期或题库完成率低于 50%，整体错题重写率为 ${classData.summary.wrongRewriteRate}%。`,
+        metrics: [
+          { label: '需督促人数', value: `${lagging.length}人` },
+          { label: '错题重写率', value: `${classData.summary.wrongRewriteRate}%` },
+          { label: '全班刷题率', value: `${classData.summary.avgBankProgress}%` },
+          { label: '未读通知', value: `${classData.summary.unreadNoticeCount}条` }
+        ],
+        highlights: lagging.map((x) => `${x.realName}（${x.studentNo}）：题库 ${x.bankRate}%，逾期错题 ${x.wrongOverdue} 道`),
+        advice: '建议在成员页先「关注」上述学员，方便在学情首页重点追踪其本周订正进度。'
+      };
+    }
+
+    // 默认：全班整体学情诊断
+    return {
+      mode: 'class',
+      title: '全班整体学情 AI 诊断报告',
+      summary: `全班共 ${classData.summary.studentCount} 名学员，本周日常题库平均完成率 ${classData.summary.avgBankProgress}%，周考参考率 ${classData.summary.weeklyExamRate}%，周考均分 ${classData.summary.avgExamScore} 分，错题重写率 ${classData.summary.wrongRewriteRate}%。`,
+      metrics: [
+        { label: '班级均分', value: `${classData.summary.avgExamScore}分` },
+        { label: '题库完成', value: `${classData.summary.avgBankProgress}%` },
+        { label: '错题重写', value: `${classData.summary.wrongRewriteRate}%` },
+        { label: '异常预警', value: `${classData.summary.totalAnomalies}条` }
+      ],
+      highlights: classData.examBreakdown.slice(0, 3).map((e) => `【${e.title}】均分 ${e.avgScore} 分，及格率 ${e.passRate}%，异常 ${e.anomalyCount} 例`),
+      advice: '你可以直接向我输入任意学员姓名（例如“查一下王思远”或“分析张予安”）获取单人深度画像。'
+    };
+  }
+
+  /**
+   * AI 智能体工具运行上下文：按请求注入当前教师身份与 v2 域现有聚合能力
+   * （工具实现见 ai-agent/teacher-tools.js；写操作只有在教师确认后才回调 followStudent / remindStudent）
+   */
+  function buildAiCtx(s, me) {
+    return {
+      classData: () => buildClassData(s),
+      studentProfile: (uid) => buildStudentProfile(s, uid),
+      anomalyView: (examId) => buildAnomalyView(s, examId),
+      anomalies: () => s.anomalies || [],
+      exams: () => s.boundExams || [],
+      followStudent: (uid, followed) => {
+        const has = s.teacherFollows.includes(uid);
+        if (followed && !has) s.teacherFollows.push(uid);
+        if (!followed && has) s.teacherFollows.splice(s.teacherFollows.indexOf(uid), 1);
+        persist();
+        Promise.resolve(cache.del('teacher:overview')).catch(() => {});
+        return { userId: uid, followed };
+      },
+      remindStudent: (uid, message) => {
+        const stu = s.studentsMeta.find((x) => x.userId === uid) || {};
+        const rec = {
+          id: makeId('rmd'),
+          studentId: uid,
+          studentName: stu.realName || '',
+          teacherId: me.id,
+          teacherName: me.name || me.realName || me.account || '',
+          message: String(message || '').slice(0, 200),
+          status: 'unread',
+          createdAt: new Date().toISOString()
+        };
+        if (!Array.isArray(s.studentReminders)) s.studentReminders = [];
+        s.studentReminders.unshift(rec);
+        persist();
+        try {
+          mq.publish('notice.student_reminder', { ...rec }, { idempotencyKey: `reminder:${rec.id}` });
+        } catch {
+          /* MQ 非关键路径，失败不影响提醒落库 */
+        }
+        return rec;
+      },
+      buildRuleFallback: (question, studentId) => ruleTeacherAi(s, question, studentId)
+    };
+  }
+
+  async function handle({ p, method, req, res, url, me, expired, body, ok, fail, DB, save, audit }) {
     if (!p.startsWith('/api/v1/v2/')) return false;
     if (!me || expired) {
       fail(res, 'AUTH_REQUIRED', '请先登录', 401);
       return true;
     }
 
+    /* 混合包反馈问题身份委派：仅指定服务账号可携带 X-YJ-Actor 声明离线登录用户身份 */
+    const hybridActor =
+      HYBRID_ACTOR_ACCOUNTS.has(String(me.account || '')) && req && req.headers
+        ? decodeHybridActor(req.headers['x-yj-actor'])
+        : null;
+    const fbUser = hybridActor || me;
+
+    /* ==================== 三端实时数据同步通道（SSE 长连接） ====================
+       客户端登录后建立一次长连接：服务端任一写入完成后通过 sync-hub 推送到对应角色端，
+       断线重连带 ?since=<lastSeq> 只补发遗漏事件（按角色过滤）。 */
+    if (p === '/api/v1/v2/sync/stream' && method === 'GET') {
+      if (!syncHub || typeof syncHub.connect !== 'function') {
+        fail(res, 'SYNC_UNAVAILABLE', '实时同步服务未启用', 503);
+        return true;
+      }
+      const since = Number(url.searchParams.get('since') || 0) || 0;
+      /* 混合包按离线登录用户的真实身份订阅（教师可收到自己反馈的回复，管理员可收到新反馈提醒） */
+      syncHub.connect(req, res, fbUser, {
+        since,
+        headers: typeof corsHeaders === 'function' ? corsHeaders(res) : {}
+      });
+      return true;
+    }
+
     const s = load();
+
+    /* ==================== 反馈问题（学生/教师提交反馈 → 管理员端首页反馈问题收件箱） ==================== */
+    if (p === '/api/v1/v2/feedback' && method === 'POST') {
+      const b = await body(req);
+      const content = String(b.content || '').trim().slice(0, 500);
+      if (content.length < 2) {
+        fail(res, 'BAD_REQUEST', '请填写至少 2 个字的反馈内容', 400);
+        return true;
+      }
+      if (!Array.isArray(s.feedback)) s.feedback = [];
+      const role = fbUser.role || (Array.isArray(fbUser.roles) && fbUser.roles[0]) || 'student';
+      const item = {
+        id: makeId('fb'),
+        userId: fbUser.id,
+        realName: fbUser.name || fbUser.realName || fbUser.account || '未知用户',
+        account: fbUser.account || '',
+        studentNo: fbUser.studentNo || (role === 'student' ? fbUser.account || '' : ''),
+        role,
+        roleLabel: role === 'admin' ? '管理员' : role === 'teacher' ? '教师' : '学生',
+        category: String(b.category || '其他').trim().slice(0, 20) || '其他',
+        content,
+        createdAt: new Date().toISOString(),
+        read: false,
+        readAt: '',
+        reply: '',
+        repliedAt: '',
+        replyRead: false
+      };
+      s.feedback.unshift(item);
+      persist();
+      /* 实时通知管理员端首页反馈问题按钮刷新未读红点/列表 */
+      publishSync('feedback.created', { roles: ['admin'], data: item });
+      ok(res, item);
+      return true;
+    }
+
+    if (p === '/api/v1/v2/feedback/mine' && method === 'GET') {
+      const items = (s.feedback || []).filter((x) => x.userId === fbUser.id);
+      ok(res, { items, unreadReplyCount: items.filter((x) => x.reply && !x.replyRead).length });
+      return true;
+    }
+
+    if (p === '/api/v1/v2/feedback/mine/read' && method === 'POST') {
+      let changed = false;
+      (s.feedback || []).forEach((x) => {
+        if (x.userId === fbUser.id && x.reply && !x.replyRead) {
+          x.replyRead = true;
+          changed = true;
+        }
+      });
+      if (changed) persist();
+      ok(res, { ok: true });
+      return true;
+    }
 
     /* ==================== 中间件状态 ==================== */
     if (p === '/api/v1/v2/middleware/status' && method === 'GET') {
@@ -729,8 +1747,12 @@ function createV2Domain({ dataDir }) {
       const b = await body(req);
       s.userProfiles = s.userProfiles || {};
       const prev = s.userProfiles[me.id] || {};
+      const avatar = typeof b.avatarUrl === 'string' ? b.avatarUrl.trim().slice(0, 500) : '';
       const next = {
-        avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : prev.avatarUrl || '',
+        /* 安全加固：头像地址仅允许 http(s) 绝对地址、站内相对路径或图片 data URL，拒绝 javascript: 等危险协议 */
+        avatarUrl: /^(https?:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*|data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+)$/.test(avatar)
+          ? avatar
+          : (typeof b.avatarUrl === 'string' ? (prev.avatarUrl || '') : (prev.avatarUrl || '')),
         bio: typeof b.bio === 'string' ? b.bio.trim().slice(0, 120) : prev.bio || ''
       };
       s.userProfiles[me.id] = next;
@@ -748,21 +1770,50 @@ function createV2Domain({ dataDir }) {
         fail(res, 'BAD_REQUEST', '请输入原密码和新密码', 400);
         return true;
       }
-      if (newPwd.length < 6) {
-        fail(res, 'BAD_REQUEST', '新密码长度不能少于 6 位', 400);
+      const { verifyPassword, hashPassword, checkPassword } = require('./auth');
+      /* 安全加固（2026-12-15）：改密必须校验原口令（无哈希的联调演示账号走演示口令校验），
+         新口令套用统一口令策略（≥10 位且含大小写/数字/符号），改密后吊销该账号已有刷新令牌。 */
+      const userObj = DB && Array.isArray(DB.users) ? DB.users.find((u) => u.id === me.id) : null;
+      if (!userObj) {
+        fail(res, 'NOT_FOUND', '账号不存在', 404);
         return true;
       }
-      const { verifyPassword, hashPassword } = require('./auth');
-      const userObj = DB && Array.isArray(DB.users) ? DB.users.find((u) => u.id === me.id) : null;
-      if (userObj && userObj.passwordHash && !verifyPassword(oldPwd, userObj.passwordHash)) {
+      const oldOk = userObj.passwordHash
+        ? verifyPassword(oldPwd, userObj.passwordHash)
+        : ((process.env.YJ_SSO_MODE || 'mock') === 'mock' && oldPwd === (process.env.YJ_MOCK_PASSWORD || '123456'));
+      if (!oldOk) {
         fail(res, 'BAD_REQUEST', '原密码不正确', 400);
         return true;
       }
-      if (userObj) {
-        userObj.passwordHash = hashPassword(newPwd);
-        save();
+      const policy = checkPassword(newPwd);
+      if (!policy.ok) {
+        fail(res, 'BAD_REQUEST', `新密码不符合安全策略：${policy.message}`, 400);
+        return true;
       }
-      ok(res, { updated: true });
+      if (userObj.passwordHash && verifyPassword(newPwd, userObj.passwordHash)) {
+        fail(res, 'BAD_REQUEST', '新密码不能与原密码相同', 400);
+        return true;
+      }
+      userObj.passwordHash = hashPassword(newPwd);
+      userObj.passwordAlgo = 'scrypt';
+      userObj.passwordUpdatedAt = new Date().toISOString();
+      userObj.mustChangePassword = false;
+      /* 吊销该账号所有未吊销的刷新令牌（已签发的短期访问令牌最长 2 小时后自然失效） */
+      let revoked = 0;
+      if (DB && Array.isArray(DB.sessions)) {
+        DB.sessions.forEach((x) => {
+          if (x.userId === me.id && !x.revoked) {
+            x.revoked = true;
+            x.revokedReason = 'password_change';
+            revoked += 1;
+          }
+        });
+      }
+      if (typeof audit === 'function') {
+        audit(me.name || me.account || me.id, me.role || 'student', '修改密码', me.id, `口令已更新（scrypt），吊销 ${revoked} 个已有会话`);
+      }
+      save();
+      ok(res, { updated: true, reauthRequired: true });
       return true;
     }
 
@@ -846,9 +1897,14 @@ function createV2Domain({ dataDir }) {
 
     let m = p.match(/^\/api\/v1\/v2\/student\/banks\/([\w-]+)\/questions$/);
     if (m && method === 'GET') {
+      /* 安全加固：与题库列表同口径限定学员/管理员；未发布题库仅管理员可预览，防止草稿题库内容泄露 */
+      if (!hasRole(me, ['student', 'admin'])) {
+        fail(res, 'FORBIDDEN', '无权访问题库', 403);
+        return true;
+      }
       const bank = s.banks.find((b) => b.id === m[1]);
-      if (!bank) {
-        fail(res, 'NOT_FOUND', '题库不存在', 404);
+      if (!bank || (!bank.published && !hasRole(me, ['admin']))) {
+        fail(res, 'NOT_FOUND', '题库不存在或未发布', 404);
         return true;
       }
       const limit = Math.min(200, Math.max(10, Number(url.searchParams.get('limit')) || 50));
@@ -876,12 +1932,21 @@ function createV2Domain({ dataDir }) {
 
     m = p.match(/^\/api\/v1\/v2\/student\/banks\/([\w-]+)\/practice$/);
     if (m && method === 'POST') {
+      if (!hasRole(me, ['student', 'admin'])) {
+        fail(res, 'FORBIDDEN', '无权访问题库', 403);
+        return true;
+      }
       const bank = s.banks.find((b) => b.id === m[1]);
-      if (!bank) {
-        fail(res, 'NOT_FOUND', '题库不存在', 404);
+      if (!bank || (!bank.published && !hasRole(me, ['admin']))) {
+        fail(res, 'NOT_FOUND', '题库不存在或未发布', 404);
         return true;
       }
       const b = await body(req);
+      const badFields = findClientScoreFields(b);
+      if (badFields.length) {
+        fail(res, 'VALIDATION_ERROR', `请求包含客户端评分字段（${badFields.join('、')}）；练习判定只能由服务端生成`, 400);
+        return true;
+      }
       const qs = loadBankQuestions(bank.id);
       const q = qs.find((x) => x.id === b.questionId);
       if (!q) {
@@ -893,6 +1958,12 @@ function createV2Domain({ dataDir }) {
           ? String(b.answer || '').trim().length >= 10
           : normalizeAns(b.answer) === normalizeAns(q.answer);
 
+      /* 同一题重复选择只做服务端判对错，不重复记成绩、不重复加入错题本 */
+      if (b.checkOnly === true) {
+        ok(res, { correct, answer: q.answer, analysis: q.analysis, checkOnly: true });
+        return true;
+      }
+
       s.practiceProgress[me.id] = s.practiceProgress[me.id] || {};
       const prog = s.practiceProgress[me.id][bank.id] || { practicedIds: [], correctIds: [], practicedToday: 0 };
       if (!prog.practicedIds.includes(q.id)) prog.practicedIds.push(q.id);
@@ -902,7 +1973,9 @@ function createV2Domain({ dataDir }) {
 
       let addedToWrongBook = false;
       if (!correct) {
-        const existing = s.wrongRewrites.find((w) => w.userId === me.id && w.qid === q.id);
+        const existing = s.wrongRewrites.find(
+          (w) => w.userId === me.id && w.qid === q.id && (w.sourceType || 'bank') === 'bank' && (!w.sourceTitle || w.sourceTitle === bank.title)
+        );
         if (existing) {
           existing.wrongCount += 1;
           existing.myLastAnswer = b.answer;
@@ -934,20 +2007,43 @@ function createV2Domain({ dataDir }) {
       }
       persist();
       await cache.del('teacher:overview');
+      publishSync('practice.submitted', {
+        roles: ['teacher', 'admin'],
+        data: {
+          userId: me.id,
+          studentName: me.name || me.realName || me.account || me.id,
+          bankId: bank.id,
+          bankTitle: bank.title,
+          qid: q.id,
+          type: q.type,
+          correct,
+          addedToWrongBook,
+          submittedAt: new Date().toISOString()
+        }
+      });
       ok(res, { correct, answer: q.answer, analysis: q.analysis, addedToWrongBook });
       return true;
     }
 
     if (p === '/api/v1/v2/student/wrong-rewrites' && method === 'GET') {
+      /* 考试交卷/阅卷确认后产生的错题自动加载到错题本（幂等补同步历史答卷） */
+      try {
+        syncExamWrongsFromAttempts(DB, me.id);
+      } catch {
+        /* 同步异常不阻断错题本读取 */
+      }
       const now = Date.now();
+      let overdueChanged = false;
       const items = s.wrongRewrites
         .filter((w) => w.userId === me.id)
         .map((w) => {
           if (w.rewriteStatus === 'pending' && w.rewriteDeadline && new Date(w.rewriteDeadline).getTime() < now) {
             w.rewriteStatus = 'overdue';
+            overdueChanged = true;
           }
           return w;
         });
+      if (overdueChanged) persist();
       ok(res, {
         summary: {
           total: items.length,
@@ -962,16 +2058,42 @@ function createV2Domain({ dataDir }) {
 
     m = p.match(/^\/api\/v1\/v2\/student\/wrong-rewrites\/([\w-]+)\/submit$/);
     if (m && method === 'POST') {
-      const w = s.wrongRewrites.find((x) => x.userId === me.id && x.qid === m[1]);
+      const b = await body(req);
+      const badFields = findClientScoreFields(b);
+      if (badFields.length) {
+        fail(res, 'VALIDATION_ERROR', `请求包含客户端评分字段（${badFields.join('、')}）；错题判定只能由服务端生成`, 400);
+        return true;
+      }
+      /* 错题重写记录优先按 recordId / 来源定位，兼容旧客户端仅传 qid */
+      const qid = m[1];
+      let w = null;
+      if (b.recordId) {
+        w = s.wrongRewrites.find((x) => x.userId === me.id && x.id === b.recordId);
+      }
+      if (!w) {
+        const sameQid = s.wrongRewrites.filter((x) => x.userId === me.id && x.qid === qid);
+        w =
+          sameQid.find(
+            (x) =>
+              (!b.sourceType || (x.sourceType || 'bank') === b.sourceType) &&
+              (!b.sourceTitle || x.sourceTitle === b.sourceTitle)
+          ) ||
+          sameQid[0] ||
+          null;
+      }
       if (!w) {
         fail(res, 'NOT_FOUND', '错题记录不存在', 404);
         return true;
       }
-      const b = await body(req);
       const correct =
         w.type === 'essay'
           ? String(b.answer || '').trim().length >= 10
           : normalizeAns(b.answer) === normalizeAns(w.answer);
+      /* 重选核对：只返回服务端判定，不改写错题状态、不增加错误次数 */
+      if (b.checkOnly === true) {
+        ok(res, { correct, answer: w.answer, analysis: w.analysis, rewriteStatus: w.rewriteStatus, checkOnly: true });
+        return true;
+      }
       if (correct) w.rewriteStatus = 'completed';
       else {
         w.wrongCount = (w.wrongCount || 1) + 1;
@@ -979,6 +2101,19 @@ function createV2Domain({ dataDir }) {
       }
       persist();
       await cache.del('teacher:overview');
+      publishSync('wrong.submitted', {
+        roles: ['teacher', 'admin'],
+        data: {
+          userId: me.id,
+          studentName: me.name || me.realName || me.account || me.id,
+          qid: w.qid,
+          bankId: w.bankId || '',
+          correct,
+          rewriteStatus: w.rewriteStatus,
+          wrongCount: w.wrongCount || 1,
+          submittedAt: new Date().toISOString()
+        }
+      });
       ok(res, { correct, answer: w.answer, analysis: w.analysis, rewriteStatus: w.rewriteStatus });
       return true;
     }
@@ -987,6 +2122,8 @@ function createV2Domain({ dataDir }) {
       const now = Date.now();
       let newlyNotified = 0;
       s.wrongRewrites.forEach((w) => {
+        /* 安全加固：逾期检查只处理当前登录学员自己的错题，避免遍历全站记录并冒用他人名义发通知 */
+        if (w.userId !== me.id) return;
         if (w.rewriteStatus !== 'completed' && w.rewriteDeadline && new Date(w.rewriteDeadline).getTime() < now) {
           w.rewriteStatus = 'overdue';
           if (!w.overdueNotified) {
@@ -1023,7 +2160,9 @@ function createV2Domain({ dataDir }) {
           courseName: e.courseName,
           date: e.createdAt,
           endAt: e.endAt,
-          answerReleased: isAnswerAutoReleased(e)
+          answerReleased: isAnswerAutoReleased(e),
+          /* 同名学生场次较多，切换列表用已交卷人数区分每场考试 */
+          participantCount: s.leaderboard.filter((x) => x.examId === e.id).length
         }));
         const currentExam =
           exams.find((e) => e.id === reqExamId) ||
@@ -1091,6 +2230,16 @@ function createV2Domain({ dataDir }) {
     if (m && method === 'GET') {
       const attId = m[1];
       const lbRow = s.leaderboard.find((r) => r.attemptId === attId);
+      /* 安全加固（越权修复）：学员只能查看自己的成绩分析报告；排行榜记录不属于当前用户时直接拒绝 */
+      const isStaff = hasRole(me, ['teacher', 'admin']);
+      if (!isStaff && lbRow && lbRow.userId !== me.id) {
+        fail(res, 'FORBIDDEN', '无权查看他人成绩分析报告', 403);
+        return true;
+      }
+      if (!isStaff && !lbRow && !String(attId).includes(String(me.id))) {
+        fail(res, 'FORBIDDEN', '无权查看他人成绩分析报告', 403);
+        return true;
+      }
       const ex = (lbRow ? s.boundExams.find((e) => e.id === lbRow.examId) : s.boundExams.find((e) => attId.includes(e.id))) || s.boundExams[0];
       if (!ex) {
         fail(res, 'NOT_FOUND', '成绩分析报告不存在', 404);
@@ -1168,14 +2317,70 @@ function createV2Domain({ dataDir }) {
 
     /* ==================== 管理员端接口 ==================== */
     if (p.startsWith('/api/v1/v2/admin/')) {
-      if (!hasRole(me, ['admin'])) {
+      /* 混合包管理员会话（在线令牌为只读服务账号）：按离线登录的管理员身份放行数据同步所需的管理接口 */
+      const actorAdmin = !!hybridActor && hybridActor.role === 'admin' && HYBRID_ADMIN_DELEGATE_RE.test(p);
+      if (!hasRole(me, ['admin']) && !actorAdmin) {
         fail(res, 'FORBIDDEN', '仅管理员可执行该操作', 403);
+        return true;
+      }
+
+      /* 反馈问题 · 管理员端收件箱：列表 / 未读数 / 标记已读 / 回复 */
+      if (p === '/api/v1/v2/admin/feedback' && method === 'GET') {
+        const items = s.feedback || [];
+        ok(res, { unreadCount: items.filter((x) => !x.read).length, items });
+        return true;
+      }
+
+      m = p.match(/^\/api\/v1\/v2\/admin\/feedback\/([\w-]+)\/read$/);
+      if (m && method === 'POST') {
+        const item = (s.feedback || []).find((x) => x.id === m[1]);
+        if (!item) {
+          fail(res, 'NOT_FOUND', '反馈记录不存在', 404);
+          return true;
+        }
+        if (!item.read) {
+          item.read = true;
+          item.readAt = new Date().toISOString();
+          persist();
+          publishSync('feedback.updated', { roles: ['admin'], data: { id: item.id, read: true, readAt: item.readAt } });
+        }
+        ok(res, item);
+        return true;
+      }
+
+      m = p.match(/^\/api\/v1\/v2\/admin\/feedback\/([\w-]+)\/reply$/);
+      if (m && method === 'POST') {
+        const item = (s.feedback || []).find((x) => x.id === m[1]);
+        if (!item) {
+          fail(res, 'NOT_FOUND', '反馈记录不存在', 404);
+          return true;
+        }
+        const b = await body(req);
+        const reply = String(b.reply || '').trim().slice(0, 500);
+        if (reply.length < 1) {
+          fail(res, 'BAD_REQUEST', '请输入回复内容', 400);
+          return true;
+        }
+        const repliedAt = new Date().toISOString();
+        item.reply = reply;
+        item.repliedAt = repliedAt;
+        item.read = true;
+        item.readAt = item.readAt || repliedAt;
+        item.replyRead = false;
+        persist();
+        /* 仅通知提交该反馈的用户；另广播给管理员端同步已读/已回复状态 */
+        publishSync('feedback.replied', { userIds: [item.userId], data: item });
+        publishSync('feedback.updated', {
+          roles: ['admin'],
+          data: { id: item.id, read: true, readAt: item.readAt, reply: item.reply, repliedAt: item.repliedAt }
+        });
+        ok(res, item);
         return true;
       }
 
       /* 清空模拟数据 */
       if (p === '/api/v1/v2/admin/reset-mock-data' && method === 'POST') {
-        s.courses = [];
+        s.feedback = [];
         s.plans = [];
         s.banks = [];
         s.boundExams = [];
@@ -1403,6 +2608,79 @@ function createV2Domain({ dataDir }) {
         return true;
       }
 
+      /* 题目难度 AI 评估：管理端选中题库后自动触发；服务端用自带 Key 调 DeepSeek 给每题打 1–5 分，按内容哈希缓存 */
+      if (p === '/api/v1/v2/admin/ai/difficulty' && method === 'POST') {
+        const b = await body(req);
+        const bank = s.banks.find((x) => x.id === b.bankId);
+        if (!bank) {
+          fail(res, 'NOT_FOUND', '绑定的题库不存在', 404);
+          return true;
+        }
+        const allQs = loadBankQuestions(bank.id);
+        if (!allQs.length) {
+          fail(res, 'BUSINESS_ERROR', '题库暂无可评估的题目');
+          return true;
+        }
+        const types = normalizeDiffTypes(b.types || DIFF_OBJECTIVE_TYPES);
+        const scope = b.scope === 'selected' ? 'selected' : 'pool';
+        let pool = allQs;
+        if (scope === 'selected' && Array.isArray(b.questionIds) && b.questionIds.length) {
+          const wanted = new Set(b.questionIds.map(String));
+          pool = allQs.filter((q) => wanted.has(String(q.id)));
+        }
+        const availableByType = countQuestionTypes(allQs);
+        /* 限流 + 同参去重：管理端多处触发或重复点击不重复打 Key */
+        const userKey = (req.user && (req.user.id || req.user.account)) || 'admin';
+        const dedupKey = `${bank.id}|${scope}|${types.join(',')}|${b.force ? 'f' : 'c'}`;
+        if (aiDiffInflight.has(dedupKey)) {
+          ok(res, await aiDiffInflight.get(dedupKey));
+          return true;
+        }
+        if (!aiDifficulty.config.available && !b.force) {
+          /* 无 Key 时仍返回缓存分（若有），让组卷可用历史评分 */
+          const cached = aiDifficulty.getScores(pool.map((q) => q.id));
+          ok(res, {
+            bankId: bank.id,
+            model: aiDifficulty.config.model,
+            aiAvailable: false,
+            fallbackReason: 'no_api_key',
+            cache: { total: pool.length, hit: Object.keys(cached).length, miss: pool.length - Object.keys(cached).length, aiScored: 0, failed: pool.length - Object.keys(cached).length },
+            usage: { prompt_tokens: 0, completion_tokens: 0 },
+            byType: {},
+            items: pool.map((q) => ({ id: String(q.id), type: String(q.type || ''), difficulty: cached[q.id] == null ? 3 : cached[q.id], source: cached[q.id] == null ? 'fallback' : 'cache' })),
+            scores: cached
+          });
+          return true;
+        }
+        let permitted = true;
+        if (!b.force) permitted = allowAiDifficultyCall(userKey);
+        const task = (async () => {
+          const result = await aiDifficulty.evaluate({
+            bankId: bank.id,
+            pool,
+            types,
+            availableByType,
+            force: Boolean(b.force)
+          });
+          const scores = {};
+          for (const it of result.items) {
+            if (it.source === 'ai' || it.source === 'cache') scores[it.id] = it.difficulty;
+          }
+          return { ...result, scores, rateLimited: !permitted };
+        })();
+        aiDiffInflight.set(dedupKey, task);
+        try {
+          const result = await task;
+          if (permitted && typeof audit === 'function') {
+            audit(me && (me.name || me.account || me.id) || 'admin', 'admin', 'AI 难度评估', bank.id, `题库 ${bank.title || bank.id} 难度评估：${types.join('/')} · ${result.model || '-'} · AI 评分 ${(result.cache && result.cache.aiScored) || 0} 题`);
+          }
+          ok(res, result);
+        } finally {
+          aiDiffInflight.delete(dedupKey);
+        }
+        return true;
+      }
+
       /* 考卷预览（完整 22 题、分值、参考答案与自动下发时间） */
       m = p.match(/^\/api\/v1\/v2\/admin\/exams\/([\w-]+)\/preview$/);
       if (m && method === 'GET') {
@@ -1419,14 +2697,357 @@ function createV2Domain({ dataDir }) {
           exam: { ...ex, answerReleased: isAnswerAutoReleased(ex) },
           items: items.map((q, idx) => ({
             no: idx + 1,
-            score: q.type === 'single' ? 4 : q.type === 'multiple' ? 6 : q.type === 'judge' ? 2 : 15,
+            score: scoreOfQuestion(q, ex.unitScores, ex.questionDifficulty),
             ...q
           }))
         });
         return true;
       }
 
-      /* AI 融合错题标准组卷（单5/多5/判10/论2=100分·20分钟，绑定题库，自动设定考试结束时间被动下发答案） */
+      /* 标准周考 · 第一步：生成试卷草稿（只返回 22 题排布，不落库、不发布，供管理员查看与调整题序） */
+      if (p === '/api/v1/v2/admin/exams/draft' && method === 'POST') {
+        const b = await body(req);
+        const bank = s.banks.find((x) => x.id === b.bankId);
+        if (!bank) {
+          fail(res, 'NOT_FOUND', '绑定的题库不存在', 404);
+          return true;
+        }
+        const allQs = loadBankQuestions(bank.id);
+        if (!allQs.length) {
+          fail(res, 'BUSINESS_ERROR', '题库暂无可用试题，无法生成试卷');
+          return true;
+        }
+        const composed = composeStandardPaper(allQs, s.wrongRewrites, bank.id, b.counts, b.totalScore, undefined, b.aiScores);
+        if (composed.error) {
+          fail(res, 'BUSINESS_ERROR', composed.error);
+          return true;
+        }
+        const { picked, expected, available, totalScore, unitScores, questionDifficulty, wrongFreq, wrongBookPickedCount, difficultySource, aiScored } = composed;
+        if (!picked.length) {
+          fail(res, 'BUSINESS_ERROR', '题库题型不满足标准周考结构，无法生成试卷');
+          return true;
+        }
+        ok(res, {
+          bankId: bank.id,
+          bankTitle: bank.title,
+          title: String(b.title || `${bank.weekLabel || ''} ${bank.chapterName || ''} · 周五 20 分钟周考`).trim(),
+          duration: 20,
+          totalScore,
+          questionOrder: 'default',
+          items: picked.map((q, idx) => ({
+            no: idx + 1,
+            id: q.id,
+            type: q.type,
+            difficulty: questionDifficulty[String(q.id)] || '',
+            stem: q.stem,
+            options: q.options || [],
+            answer: q.answer,
+            analysis: q.analysis || '',
+            score: scoreOfQuestion(q, unitScores, questionDifficulty),
+            wrongCount: wrongFreq.get(q.id) || 0
+          })),
+          availableByType: available,
+          composition: {
+            single: expected.single,
+            multiple: expected.multiple,
+            judge: expected.judge,
+            essay: expected.essay,
+            totalQuestions: picked.length,
+            totalScore,
+            duration: 20,
+            wrongBookPickedCount,
+            bankId: bank.id,
+            bankTitle: bank.title,
+            unitScores,
+            difficultySource,
+            aiScored
+          }
+        });
+        return true;
+      }
+
+      /* 标准周考 · 第二步：确认发布（按管理员提交的 questionIds 顺序固定试卷题序，开考不再二次打乱） */
+      if (p === '/api/v1/v2/admin/exams/publish' && method === 'POST') {
+        const b = await body(req);
+        const bank = s.banks.find((x) => x.id === b.bankId);
+        if (!bank) {
+          fail(res, 'NOT_FOUND', '绑定的题库不存在', 404);
+          return true;
+        }
+        const allQs = loadBankQuestions(bank.id);
+        const ids = Array.isArray(b.questionIds) ? b.questionIds.map((x) => String(x)) : [];
+        if (!ids.length) {
+          fail(res, 'BUSINESS_ERROR', '缺少试卷题目排布，请先生成试卷');
+          return true;
+        }
+        if (new Set(ids).size !== ids.length) {
+          fail(res, 'BUSINESS_ERROR', '试卷题目存在重复，请重新生成试卷');
+          return true;
+        }
+        const byId = new Map(allQs.map((q) => [q.id, q]));
+        const ordered = ids.map((id) => byId.get(id));
+        if (ordered.some((q) => !q)) {
+          fail(res, 'BUSINESS_ERROR', '试卷包含不属于该题库的题目，请重新生成试卷');
+          return true;
+        }
+        if (ordered.length > MAX_PAPER_TOTAL_QUESTIONS) {
+          fail(res, 'BUSINESS_ERROR', `试卷总题量不能超过 ${MAX_PAPER_TOTAL_QUESTIONS} 道`);
+          return true;
+        }
+        /* 整卷题型顺序必须固定为 单选 → 多选 → 判断 → 论述（同题型内部顺序可由管理员自由调整） */
+        let lastRank = -1;
+        for (const q of ordered) {
+          const rank = PAPER_TYPE_RANK[q.type];
+          if (rank == null) {
+            fail(res, 'BUSINESS_ERROR', '试卷包含未知题型，请重新生成试卷');
+            return true;
+          }
+          if (rank < lastRank) {
+            fail(res, 'BUSINESS_ERROR', '试卷题型顺序必须为 单选 → 多选 → 判断 → 论述，请重新调整题序');
+            return true;
+          }
+          lastRank = rank;
+        }
+        const actualByType = countQuestionTypes(ordered);
+        /* 按最终题量 + 确认总分规划各题型统一单题分值；难度标签仅用于展示（AI 评分优先，复杂度兜底） */
+        const publishAiScores = b.aiScores && typeof b.aiScores === 'object' && Object.keys(b.aiScores).length
+          ? b.aiScores
+          : aiDifficulty.getScores(allQs.map((q) => q.id));
+        const classified = classifyByDifficulty(allQs, publishAiScores);
+        const questionDifficulty = {};
+        for (const q of ordered) {
+          questionDifficulty[String(q.id)] = classified.map.get(String(q.id)) || 'medium';
+        }
+        const scorePlan = allocatePaperScoreTable(actualByType, b.totalScore);
+        if (scorePlan.error) {
+          fail(res, 'BUSINESS_ERROR', scorePlan.error);
+          return true;
+        }
+        const unitScores = scorePlan.unitScores;
+        const totalScore = ordered.reduce((sum, q) => sum + scoreOfQuestion(q, unitScores), 0);
+        const wrongFreq = wrongFreqMapOf(s.wrongRewrites, bank.id);
+        const wrongBookPickedCount = ordered.filter((q) => (wrongFreq.get(q.id) || 0) > 0).length;
+        const examMeta = buildV2ExamMeta({
+          bank,
+          title: b.title,
+          orderedQuestions: ordered,
+          wrongBookPickedCount,
+          startAt: b.startAt,
+          endAt: b.endAt,
+          unitScores,
+          questionDifficulty
+        });
+        s.boundExams.unshift(examMeta);
+        syncExamToMainDb(DB, save, examMeta, ordered);
+        persist();
+        await cache.delPrefix('leaderboard:');
+        await cache.del('teacher:overview');
+        publishSync('exam.published', {
+          roles: ['student', 'teacher', 'admin'],
+          data: {
+            examId: examMeta.id,
+            title: examMeta.title,
+            bankId: examMeta.bankId,
+            bankTitle: examMeta.bankTitle,
+            questionCount: ordered.length,
+            customOrder: true,
+            publishedAt: examMeta.createdAt
+          }
+        });
+        ok(res, {
+          exam: { ...examMeta, answerReleased: isAnswerAutoReleased(examMeta) },
+          composition: {
+            single: actualByType.single,
+            multiple: actualByType.multiple,
+            judge: actualByType.judge,
+            essay: actualByType.essay,
+            totalQuestions: ordered.length,
+            totalScore,
+            duration: 20,
+            wrongBookPickedCount,
+            bankId: bank.id,
+            bankTitle: bank.title,
+            unitScores
+          }
+        });
+        return true;
+      }
+
+      /* 试卷库 · 列表：已生成并移交入库的试卷（待发布 / 已发布），按生成时间倒序 */
+      if (p === '/api/v1/v2/admin/exams/library' && method === 'GET') {
+        const items = (s.paperLibrary || []).map(paperLibrarySummary);
+        ok(res, { items, total: items.length, draftCount: items.filter((x) => x.status !== 'published').length });
+        return true;
+      }
+
+      /* 试卷库 · 移交入库：把「生成试卷」产出的排布固定保存到试卷库（不发布，学生端不可见） */
+      if (p === '/api/v1/v2/admin/exams/library' && method === 'POST') {
+        const b = await body(req);
+        const bank = s.banks.find((x) => x.id === b.bankId);
+        if (!bank) {
+          fail(res, 'NOT_FOUND', '绑定的题库不存在', 404);
+          return true;
+        }
+        const allQs = loadBankQuestions(bank.id);
+        const checked = validatePaperQuestionIds(allQs, b.questionIds);
+        if (checked.error) {
+          fail(res, 'BUSINESS_ERROR', checked.error);
+          return true;
+        }
+        const ordered = checked.ordered;
+        const plan = planPaperScoring(s, bank, allQs, ordered, b.totalScore, b.aiScores);
+        if (plan.error) {
+          fail(res, 'BUSINESS_ERROR', plan.error);
+          return true;
+        }
+        if (!Array.isArray(s.paperLibrary)) s.paperLibrary = [];
+        const entry = {
+          id: makeId('pl'),
+          title: String(b.title || `${bank.weekLabel || ''} ${bank.chapterName || ''} · 周五 20 分钟周考`).trim(),
+          bankId: bank.id,
+          bankTitle: bank.title,
+          courseId: bank.courseId || '',
+          courseName: bank.courseName || '',
+          chapterId: bank.chapterId || '',
+          chapterName: bank.chapterName || '',
+          questionIds: ordered.map((q) => q.id),
+          questionCount: ordered.length,
+          totalScore: plan.totalScore,
+          duration: 20,
+          unitScores: plan.unitScores,
+          questionDifficulty: plan.questionDifficulty,
+          composition: {
+            single: plan.actualByType.single,
+            multiple: plan.actualByType.multiple,
+            judge: plan.actualByType.judge,
+            essay: plan.actualByType.essay,
+            totalQuestions: ordered.length,
+            totalScore: plan.totalScore,
+            duration: 20,
+            wrongBookPickedCount: plan.wrongBookPickedCount,
+            bankId: bank.id,
+            bankTitle: bank.title,
+            unitScores: plan.unitScores
+          },
+          status: 'draft',
+          createdAt: new Date().toISOString(),
+          publishedAt: '',
+          publishedExamId: '',
+          publishedExamTitle: ''
+        };
+        s.paperLibrary.unshift(entry);
+        persist();
+        if (typeof audit === 'function') {
+          audit((me && (me.name || me.account || me.id)) || 'admin', 'admin', '试卷移交试卷库', entry.id, `试卷《${entry.title}》已移交试卷库：${entry.questionCount} 题 / ${entry.totalScore} 分（待发布）`);
+        }
+        ok(res, { item: paperLibrarySummary(entry) });
+        return true;
+      }
+
+      /* 试卷库 · 预览：返回完整题序、选项、参考答案、解析与分值 */
+      m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)$/);
+      if (m && method === 'GET') {
+        const entry = (s.paperLibrary || []).find((x) => x.id === m[1]);
+        if (!entry) {
+          fail(res, 'NOT_FOUND', '试卷不存在', 404);
+          return true;
+        }
+        ok(res, {
+          paper: { ...paperLibrarySummary(entry), items: paperLibraryItems(s, entry) },
+          composition: entry.composition || {}
+        });
+        return true;
+      }
+
+      /* 试卷库 · 发布试卷：正式生成考试并同步三端，学生端大厅/考试详情即可收到 */
+      m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)\/publish$/);
+      if (m && method === 'POST') {
+        const b = await body(req);
+        const entry = (s.paperLibrary || []).find((x) => x.id === m[1]);
+        if (!entry) {
+          fail(res, 'NOT_FOUND', '试卷不存在', 404);
+          return true;
+        }
+        if (entry.status === 'published') {
+          fail(res, 'BUSINESS_ERROR', '该试卷已发布，无需重复发布');
+          return true;
+        }
+        const bank = s.banks.find((x) => x.id === entry.bankId);
+        if (!bank) {
+          fail(res, 'NOT_FOUND', '来源题库不存在，无法发布该试卷', 404);
+          return true;
+        }
+        const allQs = loadBankQuestions(bank.id);
+        const checked = validatePaperQuestionIds(allQs, entry.questionIds);
+        if (checked.error) {
+          fail(res, 'BUSINESS_ERROR', checked.error);
+          return true;
+        }
+        const ordered = checked.ordered;
+        const plan = planPaperScoring(s, bank, allQs, ordered, entry.totalScore, b.aiScores);
+        if (plan.error) {
+          fail(res, 'BUSINESS_ERROR', plan.error);
+          return true;
+        }
+        const examMeta = buildV2ExamMeta({
+          bank,
+          title: String(b.title || entry.title || '').trim() || entry.title,
+          orderedQuestions: ordered,
+          wrongBookPickedCount: plan.wrongBookPickedCount,
+          startAt: b.startAt,
+          endAt: b.endAt,
+          unitScores: plan.unitScores,
+          questionDifficulty: plan.questionDifficulty
+        });
+        s.boundExams.unshift(examMeta);
+        syncExamToMainDb(DB, save, examMeta, ordered);
+        entry.status = 'published';
+        entry.publishedAt = examMeta.createdAt;
+        entry.publishedExamId = examMeta.id;
+        entry.publishedExamTitle = examMeta.title;
+        entry.totalScore = plan.totalScore;
+        entry.unitScores = plan.unitScores;
+        entry.questionDifficulty = plan.questionDifficulty;
+        persist();
+        await cache.delPrefix('leaderboard:');
+        await cache.del('teacher:overview');
+        publishSync('exam.published', {
+          roles: ['student', 'teacher', 'admin'],
+          data: {
+            examId: examMeta.id,
+            title: examMeta.title,
+            bankId: examMeta.bankId,
+            bankTitle: examMeta.bankTitle,
+            questionCount: ordered.length,
+            customOrder: true,
+            fromPaperLibrary: true,
+            publishedAt: examMeta.createdAt
+          }
+        });
+        if (typeof audit === 'function') {
+          audit((me && (me.name || me.account || me.id)) || 'admin', 'admin', '试卷库发布试卷', examMeta.id, `试卷《${examMeta.title}》从试卷库发布：${ordered.length} 题 / ${plan.totalScore} 分（来源 ${entry.id}）`);
+        }
+        ok(res, {
+          item: paperLibrarySummary(entry),
+          exam: { ...examMeta, answerReleased: isAnswerAutoReleased(examMeta) },
+          composition: {
+            single: plan.actualByType.single,
+            multiple: plan.actualByType.multiple,
+            judge: plan.actualByType.judge,
+            essay: plan.actualByType.essay,
+            totalQuestions: ordered.length,
+            totalScore: plan.totalScore,
+            duration: 20,
+            wrongBookPickedCount: plan.wrongBookPickedCount,
+            bankId: bank.id,
+            bankTitle: bank.title,
+            unitScores: plan.unitScores
+          }
+        });
+        return true;
+      }
+
+      /* 兼容旧版客户端：直接按默认题序（单选→多选→判断→论述）组卷并发布，不再按学员自动打乱 */
       if (p === '/api/v1/v2/admin/ai-compose-exam' && method === 'POST') {
         const b = await body(req);
         const bank = s.banks.find((x) => x.id === b.bankId);
@@ -1435,70 +3056,71 @@ function createV2Domain({ dataDir }) {
           return true;
         }
         const allQs = loadBankQuestions(bank.id);
-        const wrongFreq = new Map();
-        s.wrongRewrites
-          .filter((w) => w.bankId === bank.id)
-          .forEach((w) => wrongFreq.set(w.qid, (wrongFreq.get(w.qid) || 0) + (w.wrongCount || 1)));
-
-        const pickByType = (type, needCount) =>
-          allQs
-            .filter((q) => q.type === type)
-            .slice()
-            .sort((a, c) => (wrongFreq.get(c.id) || 0) - (wrongFreq.get(a.id) || 0))
-            .slice(0, needCount);
-
-        const picked = [
-          ...pickByType('single', 5),
-          ...pickByType('multiple', 5),
-          ...pickByType('judge', 10),
-          ...pickByType('essay', 2)
-        ];
-        const wrongBookPickedCount = picked.filter((q) => (wrongFreq.get(q.id) || 0) > 0).length;
-
-        const examMeta = {
-          id: makeId('ex_v2'),
-          bankId: bank.id,
-          bankTitle: bank.title,
-          courseId: bank.courseId,
-          courseName: bank.courseName,
-          chapterId: bank.chapterId,
-          chapterName: bank.chapterName,
-          title: String(b.title || `${bank.weekLabel || ''} ${bank.chapterName} · 周五 20 分钟周考`).trim(),
-          duration: 20,
-          totalScore: 100,
+        const composed = composeStandardPaper(allQs, s.wrongRewrites, bank.id, b.counts, b.totalScore, undefined, b.aiScores);
+        if (composed.error) {
+          fail(res, 'BUSINESS_ERROR', composed.error);
+          return true;
+        }
+        const { picked, expected, totalScore: pickedTotalScore, unitScores, questionDifficulty, wrongBookPickedCount } = composed;
+        if (!picked.length) {
+          fail(res, 'BUSINESS_ERROR', '题库题型不满足标准周考结构，无法生成试卷');
+          return true;
+        }
+        const examMeta = buildV2ExamMeta({
+          bank,
+          title: b.title,
+          orderedQuestions: picked,
           wrongBookPickedCount,
-          startAt: b.startAt || new Date().toISOString(),
-          endAt: b.endAt || hoursFromNow(48),
-          questionIds: picked.map((x) => x.id),
-          createdAt: new Date().toISOString()
-        };
+          startAt: b.startAt,
+          endAt: b.endAt,
+          unitScores,
+          questionDifficulty
+        });
         s.boundExams.unshift(examMeta);
         syncExamToMainDb(DB, save, examMeta, picked);
         persist();
         await cache.delPrefix('leaderboard:');
         await cache.del('teacher:overview');
+        publishSync('exam.published', {
+          roles: ['student', 'teacher', 'admin'],
+          data: {
+            examId: examMeta.id,
+            title: examMeta.title,
+            bankId: examMeta.bankId,
+            bankTitle: examMeta.bankTitle,
+            questionCount: picked.length,
+            customOrder: false,
+            publishedAt: examMeta.createdAt
+          }
+        });
         ok(res, {
           exam: { ...examMeta, answerReleased: isAnswerAutoReleased(examMeta) },
           composition: {
-            single: 5,
-            multiple: 5,
-            judge: 10,
-            essay: 2,
-            totalScore: 100,
+            single: expected.single,
+            multiple: expected.multiple,
+            judge: expected.judge,
+            essay: expected.essay,
+            totalQuestions: picked.length,
+            totalScore: pickedTotalScore,
             duration: 20,
             wrongBookPickedCount,
             bankId: bank.id,
-            bankTitle: bank.title
+            bankTitle: bank.title,
+            unitScores
           }
         });
         return true;
       }
 
       if (p === '/api/v1/v2/admin/publish-hub' && method === 'GET') {
+        const withTypeCounts = url.searchParams.get('typeCounts') === '1';
         const exams = s.boundExams.map((e) => ({ ...e, answerReleased: isAnswerAutoReleased(e) }));
+        const banks = withTypeCounts
+          ? s.banks.map((b) => ({ ...b, typeCounts: countQuestionTypes(loadBankQuestions(b.id)) }))
+          : s.banks;
         ok(res, {
           plans: s.plans,
-          banks: s.banks,
+          banks,
           exams,
           stats: {
             planCount: s.plans.length,
@@ -1523,7 +3145,35 @@ function createV2Domain({ dataDir }) {
         bank.releasedAt = bank.published ? new Date().toISOString() : null;
         persist();
         await cache.del('teacher:overview');
+        publishSync('bank.published', {
+          roles: ['student', 'teacher', 'admin'],
+          data: { bankId: bank.id, title: bank.title, published: bank.published, releasedAt: bank.releasedAt }
+        });
         ok(res, { id: bank.id, published: bank.published });
+        return true;
+      }
+
+      /* 管理员端通知收件箱：页面切换作弊告警等系统自动通知（按答卷去重，已读状态独立于教师端） */
+      if (p === '/api/v1/v2/admin/notices' && method === 'GET') {
+        const items = s.adminNotices || [];
+        ok(res, { unreadCount: items.filter((n) => !n.read).length, items });
+        return true;
+      }
+
+      m = p.match(/^\/api\/v1\/v2\/admin\/notices\/([\w-]+)\/read$/);
+      if (m && method === 'POST') {
+        const nt = (s.adminNotices || []).find((x) => x.id === m[1]);
+        if (!nt) {
+          fail(res, 'NOT_FOUND', '通知不存在', 404);
+          return true;
+        }
+        if (!nt.read) {
+          nt.read = true;
+          nt.readAt = new Date().toISOString();
+          persist();
+          publishSync('notice.read', { roles: ['admin'], data: { scope: 'admin', noticeId: nt.id } });
+        }
+        ok(res, nt);
         return true;
       }
 
@@ -1541,23 +3191,53 @@ function createV2Domain({ dataDir }) {
           return true;
         }
         const b = await body(req);
+        const feedbackNote = String(b.note || '').trim().slice(0, 400);
+        const confirmedAt = new Date().toISOString();
         if (b.action === 'dismiss') {
           item.status = 'dismissed';
-          item.confirmedAt = new Date().toISOString();
+          item.confirmedAt = confirmedAt;
+          item.feedbackNote = '';
+          publishSync('anomaly.confirmed', {
+            roles: ['teacher', 'admin'],
+            data: {
+              id: item.id,
+              examId: item.examId,
+              studentId: item.studentId,
+              studentName: item.studentName,
+              action: 'dismiss',
+              confirmedAt
+            }
+          });
         } else {
           item.status = 'sent_to_teacher';
-          item.confirmedAt = new Date().toISOString();
+          item.confirmedAt = confirmedAt;
+          item.feedbackNote = feedbackNote;
           mq.publish(
             'notice.exam_anomaly',
             {
               title: `${item.studentName}（${item.studentNo}）在「${item.examTitle}」存在异常考试行为`,
               content: `管理员已核实确认：${item.aiSummary}`,
+              feedbackNote,
               studentId: item.studentId,
               studentName: item.studentName,
-              examId: item.examId
+              examId: item.examId,
+              sourceLabel: feedbackNote ? '管理员审核反馈（含反馈说明）' : '管理员审核反馈（实时同步送达）'
             },
-            { idempotencyKey: `anomaly:${item.id}` }
+            /* 同一条异常 + 相同反馈内容只送达一次；补充/修改反馈说明会重新推送教师端 */
+            { idempotencyKey: `anomaly:${item.id}:${feedbackNote}` }
           );
+          publishSync('anomaly.confirmed', {
+            roles: ['teacher', 'admin'],
+            data: {
+              id: item.id,
+              examId: item.examId,
+              studentId: item.studentId,
+              studentName: item.studentName,
+              action: 'send_teacher',
+              note: feedbackNote,
+              confirmedAt
+            }
+          });
         }
         persist();
         await cache.del('teacher:overview');
@@ -1611,6 +3291,7 @@ function createV2Domain({ dataDir }) {
         }
         persist();
         await cache.del('teacher:overview');
+        publishSync('teacher.follow', { roles: ['teacher', 'admin'], data: { userId: uid, followed, teacherId: me.id } });
         ok(res, { userId: uid, followed });
         return true;
       }
@@ -1618,140 +3299,129 @@ function createV2Domain({ dataDir }) {
       /* 抖音风学员个人主页：题库练习记录 + 考试成绩记录 + 关注状态 */
       m = p.match(/^\/api\/v1\/v2\/teacher\/members\/([\w-]+)\/profile$/);
       if (m && method === 'GET') {
-        const uid = m[1];
-        const classData = buildClassData(s);
-        const stu = classData.students.find((x) => x.userId === uid);
-        if (!stu) {
+        const data = buildStudentProfile(s, m[1]);
+        if (!data) {
           fail(res, 'NOT_FOUND', '学员不存在', 404);
           return true;
         }
-        const prog = s.practiceProgress[uid] || {};
-        const bankHistory = s.banks
-          .filter((b) => b.published)
-          .map((b) => {
-            const p0 = prog[b.id] || { practicedIds: [], correctIds: [] };
-            const done = Math.min(b.questionCount || 0, (p0.practicedIds || []).length);
-            const corr = Math.min(done, (p0.correctIds || []).length);
-            return {
-              bankId: b.id,
-              title: b.title,
-              chapterName: b.chapterName,
-              done,
-              total: b.questionCount || 0,
-              rate: b.questionCount ? Math.round((done / b.questionCount) * 100) : 0,
-              accuracy: done ? Math.round((corr / done) * 100) : 0
-            };
-          });
-        const examHistory = s.leaderboard
-          .filter((r) => r.userId === uid)
-          .map((r) => {
-            const ex = s.boundExams.find((e) => e.id === r.examId);
-            const allRows = s.leaderboard.filter((x) => x.examId === r.examId).slice().sort((a, b) => b.score - a.score);
-            const rank = allRows.findIndex((x) => x.userId === uid) + 1;
-            return {
-              attemptId: r.attemptId,
-              examId: r.examId,
-              examTitle: ex ? ex.title : '周考',
-              score: r.score,
-              passed: r.passed,
-              rank: rank || '-',
-              durationSec: r.durationSec,
-              accuracy: r.accuracy
-            };
-          });
-        const anomalies = s.anomalies.filter((a) => a.studentId === uid);
-        const wrongs = s.wrongRewrites.filter((w) => w.userId === uid);
-        ok(res, { student: stu, bankHistory, examHistory, anomalies, wrongCount: wrongs.length });
+        ok(res, data);
         return true;
       }
 
-      /* 教师端 AI 教学助手（支持查指定学员 + 5 大分析维度） */
+      /* 教师端 AI 教学助手 · 规则版（旧接口保持向后兼容，返回结构不变） */
       if (p === '/api/v1/v2/teacher/ai-assistant' && method === 'POST') {
         const b = await body(req);
-        const q = String(b.question || '').trim();
-        const classData = buildClassData(s);
-        const targetStu =
-          (b.studentId && classData.students.find((x) => x.userId === b.studentId)) ||
-          classData.students.find((x) => q.includes(x.realName) || (x.studentNo && q.includes(x.studentNo)));
+        ok(res, ruleTeacherAi(s, b.question, b.studentId));
+        return true;
+      }
 
-        if (targetStu) {
-          const exams = s.leaderboard.filter((r) => r.userId === targetStu.userId);
-          const anoms = s.anomalies.filter((a) => a.studentId === targetStu.userId);
-          const advice = targetStu.anomalyCount > 0
-            ? `建议尽快找${targetStu.realName}谈话核实异常作答原因，并要求先完成对应周次题库基础练习再补考。`
-            : targetStu.wrongOverdue > 0
-              ? `该学员基础尚可，但有 ${targetStu.wrongOverdue} 道错题逾期未订正，建议提醒其本周内清空错题。`
-              : `${targetStu.realName}近期刷题与周考表现稳定，可鼓励其挑战高阶攻防章节并分享学习方法。`;
-          ok(res, {
-            mode: 'student',
-            title: `${targetStu.realName}（${targetStu.studentNo}）学情诊断`,
-            summary: `${targetStu.realName}当前题库完成率 ${targetStu.bankRate}%（已刷 ${targetStu.bankDone} 题，正确率 ${targetStu.bankAccuracy}%），已参加 ${exams.length} 场周考，平均分 ${targetStu.avgExamScore ?? '暂无'} 分；待重写错题 ${targetStu.wrongPending} 道，逾期 ${targetStu.wrongOverdue} 道，异常记录 ${anoms.length} 条。`,
-            metrics: [
-              { label: '题库进度', value: `${targetStu.bankRate}%` },
-              { label: '周考均分', value: targetStu.avgExamScore !== null ? `${targetStu.avgExamScore}分` : '暂无' },
-              { label: '错题逾期', value: `${targetStu.wrongOverdue}道` },
-              { label: '异常记录', value: `${anoms.length}条` }
-            ],
-            highlights: anoms.length ? anoms.map((a) => `【${a.examTitle}】${a.aiSummary}`) : exams.map((e) => {
-              const ex = s.boundExams.find((x) => x.id === e.examId);
-              return `【${ex ? ex.title : '周考'}】得分 ${e.score} 分，用时 ${Math.round(e.durationSec / 60)} 分钟`;
-            }),
-            advice,
-            studentId: targetStu.userId
-          });
+      /* 教师端 AI 教学助手 · DeepSeek 智能体（非流式：一次性返回 steps + report） */
+      if (p === '/api/v1/v2/teacher/ai-agent' && method === 'POST') {
+        const b = await body(req);
+        const question = String(b.question || '').trim();
+        if (!question) {
+          fail(res, 'BAD_REQUEST', '请输入问题', 400);
           return true;
         }
-
-        if (/异常|作弊|风险|切屏/.test(q)) {
-          const activeAnoms = s.anomalies.filter((a) => a.status !== 'dismissed');
-          ok(res, {
-            mode: 'anomaly',
-            title: '全班异常考试行为专项分析',
-            summary: `当前共监测到 ${activeAnoms.length} 条异常记录，其中高风险 ${activeAnoms.filter((x) => x.riskLevel === 'high').length} 条，主要集中在「全选同一选项」「主观题敷衍乱写」与「高频切屏」。`,
-            metrics: [
-              { label: '异常总数', value: `${activeAnoms.length}条` },
-              { label: '高风险', value: `${activeAnoms.filter((x) => x.riskLevel === 'high').length}条` },
-              { label: '已推教师', value: `${activeAnoms.filter((x) => x.status === 'sent_to_teacher').length}条` },
-              { label: '待核实', value: `${activeAnoms.filter((x) => x.status === 'pending_confirm').length}条` }
-            ],
-            highlights: activeAnoms.map((a) => `${a.studentName}（${a.studentNo}）· ${a.examTitle}：${a.flags.map((f) => f.label).join('、')}`),
-            advice: '建议优先关注王思远与陈志豪两位同学，点击成员主页可查看其日常刷题与历次周考对比。'
+        try {
+          const result = await teacherAiAgent.chat({
+            me,
+            payload: { ...b, question },
+            ctx: buildAiCtx(s, me),
+            onEvent: () => {}
           });
+          ok(res, result);
+        } catch {
+          fail(res, 'INTERNAL_ERROR', 'AI 助手执行异常，请稍后重试', 500);
+        }
+        return true;
+      }
+
+      /* 教师端 AI 教学助手 · DeepSeek 智能体（SSE 流式步骤 + 最终报告）
+         事件序列：meta → plan → step_start/step_end → action_required(可选) → final；异常时 error */
+      if (p === '/api/v1/v2/teacher/ai-agent/stream' && method === 'POST') {
+        const b = await body(req);
+        const question = String(b.question || '').trim();
+        if (!question) {
+          fail(res, 'BAD_REQUEST', '请输入问题', 400);
           return true;
         }
-
-        if (/错题|逾期|落后|未完成/.test(q)) {
-          const lagging = classData.students.filter((x) => x.wrongOverdue > 0 || x.bankRate < 50);
-          ok(res, {
-            mode: 'lagging',
-            title: '错题逾期与刷题落后督促名单',
-            summary: `全班共 ${lagging.length} 名学员存在错题逾期或题库完成率低于 50%，整体错题重写率为 ${classData.summary.wrongRewriteRate}%。`,
-            metrics: [
-              { label: '需督促人数', value: `${lagging.length}人` },
-              { label: '错题重写率', value: `${classData.summary.wrongRewriteRate}%` },
-              { label: '全班刷题率', value: `${classData.summary.avgBankProgress}%` },
-              { label: '未读通知', value: `${classData.summary.unreadNoticeCount}条` }
-            ],
-            highlights: lagging.map((x) => `${x.realName}（${x.studentNo}）：题库 ${x.bankRate}%，逾期错题 ${x.wrongOverdue} 道`),
-            advice: '建议在成员页先「关注」上述学员，方便在学情首页重点追踪其本周订正进度。'
+        /* SSE 同样需要 CORS 响应头：App 壳（https://localhost）跨域请求 https://<domain>/yjapi 时，
+         * 预检通过但实际响应缺 Access-Control-Allow-Origin 会被 WebView/浏览器拦截并断开连接。 */
+        const sse = openSse(res, typeof corsHeaders === 'function' ? corsHeaders(res) : {});
+        const ac = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) ac.abort();
+        };
+        res.on('close', onClose);
+        try {
+          await teacherAiAgent.chat({
+            me,
+            payload: { ...b, question },
+            ctx: buildAiCtx(s, me),
+            signal: ac.signal,
+            onEvent: (event, data) => sse.send(event, data)
           });
+        } catch {
+          sse.send('error', { code: 'INTERNAL_ERROR', message: 'AI 助手执行异常，请稍后重试' });
+        } finally {
+          res.removeListener('close', onClose);
+          sse.end();
+        }
+        return true;
+      }
+
+      /* 教师端 AI 通用问答 · 服务端代理（客户端只发问题与最近对话，服务端用本地 Key/baseUrl 调 DeepSeek 并流式回传；Key 不出服务端）
+         事件序列：meta → delta（增量文本）→ final；异常时 error */
+      if (p === '/api/v1/v2/teacher/ai-chat/stream' && method === 'POST') {
+        const b = await body(req);
+        const question = String(b.question || '').trim();
+        if (!question) {
+          fail(res, 'BAD_REQUEST', '请输入问题', 400);
           return true;
         }
+        const sse = openSse(res, typeof corsHeaders === 'function' ? corsHeaders(res) : {});
+        const ac = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) ac.abort();
+        };
+        res.on('close', onClose);
+        try {
+          await teacherAiAgent.generalChat({
+            me,
+            payload: { ...b, question },
+            signal: ac.signal,
+            onEvent: (event, data) => sse.send(event, data)
+          });
+        } catch {
+          sse.send('error', { code: 'INTERNAL_ERROR', message: 'AI 助手执行异常，请稍后重试' });
+        } finally {
+          res.removeListener('close', onClose);
+          sse.end();
+        }
+        return true;
+      }
 
-        // 默认：全班整体学情诊断
-        ok(res, {
-          mode: 'class',
-          title: '全班整体学情 AI 诊断报告',
-          summary: `全班共 ${classData.summary.studentCount} 名学员，本周日常题库平均完成率 ${classData.summary.avgBankProgress}%，周考参考率 ${classData.summary.weeklyExamRate}%，周考均分 ${classData.summary.avgExamScore} 分，错题重写率 ${classData.summary.wrongRewriteRate}%。`,
-          metrics: [
-            { label: '班级均分', value: `${classData.summary.avgExamScore}分` },
-            { label: '题库完成', value: `${classData.summary.avgBankProgress}%` },
-            { label: '错题重写', value: `${classData.summary.wrongRewriteRate}%` },
-            { label: '异常预警', value: `${classData.summary.totalAnomalies}条` }
-          ],
-          highlights: classData.examBreakdown.slice(0, 3).map((e) => `【${e.title}】均分 ${e.avgScore} 分，及格率 ${e.passRate}%，异常 ${e.anomalyCount} 例`),
-          advice: '你可以直接向我输入任意学员姓名（例如“查一下王思远”或“分析张予安”）获取单人深度画像。'
-        });
+      /* 写操作确认卡片：教师确认 / 取消（同一教师、5 分钟有效、幂等） */
+      m = p.match(/^\/api\/v1\/v2\/teacher\/ai-agent\/actions\/([\w-]+)\/confirm$/);
+      if (m && method === 'POST') {
+        const r = await teacherAiAgent.confirmAction(m[1], me, buildAiCtx(s, me));
+        if (!r.ok) {
+          fail(res, r.code || 'ACTION_INVALID', r.message || '动作不可执行', r.httpCode || 400);
+          return true;
+        }
+        ok(res, r.data);
+        return true;
+      }
+
+      m = p.match(/^\/api\/v1\/v2\/teacher\/ai-agent\/actions\/([\w-]+)\/reject$/);
+      if (m && method === 'POST') {
+        const r = teacherAiAgent.rejectAction(m[1], me);
+        if (!r.ok) {
+          fail(res, r.code || 'ACTION_INVALID', r.message || '动作不可取消', r.httpCode || 400);
+          return true;
+        }
+        ok(res, r.data);
         return true;
       }
 
@@ -1771,8 +3441,13 @@ function createV2Domain({ dataDir }) {
           return true;
         }
         nt.read = true;
+        if (!nt.readAt) nt.readAt = new Date().toISOString();
         persist();
         await cache.del('teacher:overview');
+        publishSync('notice.read', {
+          roles: ['teacher', 'admin'],
+          data: { scope: 'teacher', noticeId: nt.id, type: nt.type, attemptId: nt.attemptId || '' }
+        });
         ok(res, nt);
         return true;
       }
@@ -1782,7 +3457,58 @@ function createV2Domain({ dataDir }) {
     return true;
   }
 
-  return { handle };
+  /**
+   * 在线答卷成绩同步进 v2 榜单（教师端成员列表 / 学员主页 / 学情总览读取同一份 leaderboard）
+   * - 交卷（submitted，待阅卷确认）先按当前得分记一条 pendingReview 记录，教师端可立即看到该场考试记录；
+   * - 阅卷确认（graded）后再次调用覆盖为最终成绩；同一学员同一考试只保留一条（与离线引擎口径一致）。
+   */
+  function syncAttemptLeaderboard(DB, a) {
+    if (!a || !a.userId || !a.examId || !a.id) return false;
+    if (a.status !== 'graded' && a.status !== 'submitted') return false;
+    const s = load();
+    if (!Array.isArray(s.leaderboard)) s.leaderboard = [];
+    const details = Array.isArray(a.details) ? a.details : [];
+    const totalItems = details.length;
+    const correctCount = details.filter((d) => Number(d.score || 0) > 0 && Number(d.awarded || 0) >= Number(d.score || 0)).length;
+    const user = (DB && Array.isArray(DB.users) ? DB.users.find((u) => u.id === a.userId) : null) || {};
+    const meta = (s.studentsMeta || []).find((x) => x.userId === a.userId) || {};
+    const started = a.startedAt ? new Date(a.startedAt).getTime() : 0;
+    const submitted = a.submittedAt ? new Date(a.submittedAt).getTime() : Date.now();
+    const durationSec = Math.max(1, started && submitted >= started ? Math.round((submitted - started) / 1000) : 0);
+    const score = Math.round(Number(a.totalScore) || 0);
+    const row = {
+      examId: a.examId,
+      userId: a.userId,
+      realName: meta.realName || user.name || user.realName || a.userId,
+      studentNo: meta.studentNo || user.studentNo || user.account || '',
+      dept: meta.dept || user.dept || '',
+      score,
+      passed: a.status === 'graded' ? !!a.totalPassed : false,
+      durationSec,
+      accuracy: totalItems ? Math.round((correctCount / totalItems) * 100) : 0,
+      attemptId: a.id,
+      submittedAt: new Date(submitted).toISOString(),
+      pendingReview: a.status !== 'graded'
+    };
+    const idx = s.leaderboard.findIndex((r) => r.examId === a.examId && r.userId === a.userId);
+    if (idx >= 0) s.leaderboard[idx] = row;
+    else s.leaderboard.push(row);
+    persist();
+    Promise.resolve(cache.delPrefix('leaderboard:')).catch(() => {});
+    Promise.resolve(cache.del('teacher:overview')).catch(() => {});
+    return true;
+  }
+
+  return {
+    handle,
+    syncExamWrongs: (DB, userId) => syncExamWrongsFromAttempts(DB, userId),
+    syncAttemptLeaderboard: (DB, attempt) => syncAttemptLeaderboard(DB, attempt),
+    publishCheatAlert,
+    publishAnswerAnomaly,
+    syncCheatCount,
+    syncCheatReview,
+    getCheatNoticeState
+  };
 }
 
 module.exports = { createV2Domain };

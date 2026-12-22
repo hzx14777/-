@@ -20,13 +20,16 @@ import {
   ThunderboltOutlined
 } from '@ant-design/icons';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import { formatPercent, formatScore } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
+import PageError from '../../components/PageError';
 
 export default function MobileGrading() {
   const [queue, setQueue] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [queueError, setQueueError] = useState(false);
   const [cur, setCur] = useState<string | undefined>();
   const [open, setOpen] = useState(false);
 
@@ -39,19 +42,22 @@ export default function MobileGrading() {
 
   const { message: msg } = AntApp.useApp();
 
-  const loadQueue = useCallback(
-    () =>
-      endpoints
-        .gradingQueue()
-        .then((r: any) => setQueue(r || []))
-        .catch(() => {})
-        .finally(() => setLoaded(true)),
-    []
-  );
+  const loadQueue = useCallback(() => {
+    setLoaded(false);
+    setQueueError(false);
+    return endpoints
+      .gradingQueue()
+      .then((r: any) => setQueue(r || []))
+      .catch(() => setQueueError(true))
+      .finally(() => setLoaded(true));
+  }, []);
 
   useEffect(() => {
     loadQueue();
   }, [loadQueue]);
+
+  /* 服务端实时同步：学员交卷、AI 评分完成 → 阅卷队列自动刷新（新答卷实时出现） */
+  useSyncRefresh(['exam.submitted', 'exam.ai_scored', 'exam.graded'], () => loadQueue(), 500);
 
   const loadDetail = useCallback((id: string) => {
     setD(null);
@@ -127,7 +133,7 @@ export default function MobileGrading() {
       <div className="m-sc-head">
         <div className="m-sc-title">
           <h2>阅卷中心</h2>
-          <span>AI 初评 + 教师确认，按置信度升序复核</span>
+          <span>AI 自动评分 · 人工兜底复核</span>
         </div>
         <button type="button" className="m-sc-refresh" aria-label="刷新" onClick={loadQueue}>
           <ReloadOutlined />
@@ -136,13 +142,21 @@ export default function MobileGrading() {
 
       {loaded && queue.length > 0 && (
         <div className="m-gr-sum">
-          <span className="m-badge pri">待确认 {queue.length} 份</span>
-          <span className="m-hint">低置信度排在前面，点卡片进入评分</span>
+          <span className="m-badge pri">待处理 {queue.length} 份</span>
+          <span className="m-hint">AI 暂不可用时的人工兜底队列，点卡片进入评分</span>
         </div>
       )}
 
       {!loaded && <PageLoading tip="加载队列…" minHeight={220} />}
-      {loaded && queue.length === 0 && <PageEmpty description="队列为空，全部答卷已确认" />}
+      {loaded && queueError && (
+        <PageError
+          title="阅卷队列加载失败"
+          description="请检查网络连接后重试"
+          onRetry={() => loadQueue()}
+          style={{ marginBottom: 0 }}
+        />
+      )}
+      {loaded && !queueError && queue.length === 0 && <PageEmpty description="队列为空，全部答卷已确认" />}
 
       {queue.map((r: any) => (
         <button type="button" className="m-gr-card" key={r.attemptId} onClick={() => openOne(r.attemptId)}>

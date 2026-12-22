@@ -3,7 +3,7 @@
  * 场景：数据警务 / AI 实训 / 网络安全 三个专业的实训课程
  */
 const { gradeAttempt, uid, seededShuffle } = require('./engine');
-const { hashPassword } = require('./auth');
+const { hashPassword, randomPassword, checkPassword } = require('./auth');
 const { ROLE_PERMISSIONS } = require('./roles');
 
 /* 登录邮箱默认域（与 server.js 的 YJ_LOGIN_EMAIL_DOMAIN 保持一致；真实邮箱由教务导入覆盖） */
@@ -11,17 +11,32 @@ const LOGIN_EMAIL_DOMAIN = process.env.YJ_LOGIN_EMAIL_DOMAIN || 'jy.edu.cn';
 const loginEmail = (account) => `${String(account).toLowerCase()}@${LOGIN_EMAIL_DOMAIN}`;
 
 /*
- * 管理员初始口令（仅种子数据使用，可用 YJ_ADMIN_PASSWORD 覆盖）
+ * 种子账号初始口令（安全加固 2026-12-19 / F-01）
  *
- * 说明：账号体系与口令处理沿用 auth.js 的 scrypt 加盐哈希，不额外新增认证实现；
- * 该口令不满足 checkPassword 的复杂度策略（≥10 位 + 大小写 + 数字 + 符号），
- * 是演示/验收环境按需求指定的简化口令。正式环境请在首次登录后改密，
- * 或设置 YJ_ADMIN_PASSWORD 后重新种子化，避免继续沿用弱口令。
+ * 不再使用 123456 等默认弱口令：
+ * - 可通过 YJ_ADMIN_PASSWORD / YJ_TEST_PASSWORD 显式指定（必须满足 auth.checkPassword 强度策略）；
+ * - 未指定时为本次种子化随机生成强口令，仅在第一次构建种子库时于控制台打印一次（不落盘、不入库）；
+ * - 所有账号只保存 scrypt 加盐哈希。
  */
-const ADMIN_SEED_PASSWORD = String(process.env.YJ_ADMIN_PASSWORD || '123456');
-
-/** 演示/联调测试账号（学员·教师·管理员）统一口令，同样只落 scrypt 哈希 */
-const TEST_SEED_PASSWORD = String(process.env.YJ_TEST_PASSWORD || '123456');
+function resolveSeedPassword(envName) {
+  const given = process.env[envName];
+  if (given !== undefined && given !== '') {
+    const v = checkPassword(given);
+    if (!v.ok) throw new Error(`${envName} 不符合口令策略：${v.message}（种子账号不再接受默认弱口令）`);
+    return { pwd: String(given), generated: false };
+  }
+  return { pwd: randomPassword(16), generated: true };
+}
+const ADMIN_SEED_PASSWORD_INFO = resolveSeedPassword('YJ_ADMIN_PASSWORD');
+const TEST_SEED_PASSWORD_INFO = resolveSeedPassword('YJ_TEST_PASSWORD');
+const ADMIN_SEED_PASSWORD = ADMIN_SEED_PASSWORD_INFO.pwd;
+const TEST_SEED_PASSWORD = TEST_SEED_PASSWORD_INFO.pwd;
+const seedPasswordFields = (pwd) => ({
+  passwordHash: hashPassword(pwd),
+  passwordAlgo: 'scrypt',
+  passwordUpdatedAt: new Date().toISOString(),
+  mustChangePassword: false
+});
 
 /* ================= 课程 · 章节 · 知识点 ================= */
 const courses = [
@@ -458,10 +473,10 @@ const exams = [
 /* ================= 用户 ================= */
 /* §7.3 统一认证字段映射：studentNo / organizationId / classId 由认证中心提供，本地仅镜像 */
 const users = [
-  { id: 'u_stu1', account: '2023011', email: loginEmail('2023011'), name: '张予安', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0, studentNo: '2023011', organizationId: 'org_dp', classId: 'cls_2023_dp' },
-  { id: 'u_stu2', account: '2023012', email: loginEmail('2023012'), name: '李明轩', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#0f9d76', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2', 'ch_dp_3'], points: 0, studentNo: '2023012', organizationId: 'org_dp', classId: 'cls_2023_dp' },
-  { id: 'u_stu3', account: '2023013', email: loginEmail('2023013'), name: '王思远', role: 'student', dept: '网络安全学院 · 2023 级', avatarColor: '#c2761b', completed: ['ch_py_1', 'ch_ns_1'], points: 0, studentNo: '2023013', organizationId: 'org_ns', classId: 'cls_2023_ns' },
-  { id: 'u_tch', account: 'T1001', email: loginEmail('T1001'), name: '陈立群', role: 'teacher', dept: '数据警务学院 · 教研室', avatarColor: '#6b46c1', completed: [], points: 0, studentNo: null, organizationId: 'org_dp', classId: null },
+  { id: 'u_stu1', account: '2023011', email: loginEmail('2023011'), name: '张予安', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0, studentNo: '2023011', organizationId: 'org_dp', classId: 'cls_2023_dp', ...seedPasswordFields(TEST_SEED_PASSWORD) },
+  { id: 'u_stu2', account: '2023012', email: loginEmail('2023012'), name: '李明轩', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#0f9d76', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2', 'ch_dp_3'], points: 0, studentNo: '2023012', organizationId: 'org_dp', classId: 'cls_2023_dp', ...seedPasswordFields(TEST_SEED_PASSWORD) },
+  { id: 'u_stu3', account: '2023013', email: loginEmail('2023013'), name: '王思远', role: 'student', dept: '网络安全学院 · 2023 级', avatarColor: '#c2761b', completed: ['ch_py_1', 'ch_ns_1'], points: 0, studentNo: '2023013', organizationId: 'org_ns', classId: 'cls_2023_ns', ...seedPasswordFields(TEST_SEED_PASSWORD) },
+  { id: 'u_tch', account: 'T1001', email: loginEmail('T1001'), name: '陈立群', role: 'teacher', dept: '数据警务学院 · 教研室', avatarColor: '#6b46c1', completed: [], points: 0, studentNo: null, organizationId: 'org_dp', classId: null, ...seedPasswordFields(TEST_SEED_PASSWORD) },
   {
     id: 'u_adm', account: 'admin', email: loginEmail('admin'), name: '平台管理员', role: 'admin',
     dept: '教务处', avatarColor: '#334155', completed: [], points: 0, studentNo: null,
@@ -643,16 +658,31 @@ const audits = [
   { id: 'au_4', at: '2026-10-28T11:02:33+08:00', actor: '平台管理员', role: 'admin', action: '权限变更', target: 'u_stu3', detail: '开放「Web 安全专项技能卷」报考权限' }
 ];
 
+let seedCredsLogged = false;
 module.exports = {
-  build: () => ({
-    meta: { version: 4, seededAt: new Date().toISOString(), title: '警院智慧考试平台' },
-    courses, chapters, questions, papers, exams, users,
-    attempts, admissions, audits,
-    jobs: [],
-    events: [],
-    inbox: [],
-    outbox: [],
-    sessions: [],
-    progress: users.reduce((acc, u) => ((acc[u.id] = u.completed.slice()), acc), {})
-  })
+  build: () => {
+    /* 随机初始口令只在第一次构建种子库时显示一次，不写库、不落盘；请立即妥善保存 */
+    if (!seedCredsLogged) {
+      seedCredsLogged = true;
+      const lines = [];
+      if (ADMIN_SEED_PASSWORD_INFO.generated) lines.push(`admin 初始口令: ${ADMIN_SEED_PASSWORD}`);
+      if (TEST_SEED_PASSWORD_INFO.generated) {
+        lines.push(`其余种子账号（2023011/2023012/2023013/T1001 与 学员/教师/管理员）初始口令: ${TEST_SEED_PASSWORD}`);
+      }
+      if (lines.length) {
+        console.warn(`[SEED][SECURITY] 本次种子化已生成随机强口令（仅显示一次，请立即保存）：\n  ${lines.join('\n  ')}`);
+      }
+    }
+    return {
+      meta: { version: 4, seededAt: new Date().toISOString(), title: '警院智慧考试平台' },
+      courses, chapters, questions, papers, exams, users,
+      attempts, admissions, audits,
+      jobs: [],
+      events: [],
+      inbox: [],
+      outbox: [],
+      sessions: [],
+      progress: users.reduce((acc, u) => ((acc[u.id] = u.completed.slice()), acc), {})
+    };
+  }
 };

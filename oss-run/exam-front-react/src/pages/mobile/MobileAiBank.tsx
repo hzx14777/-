@@ -1,13 +1,16 @@
 /**
  * 管理员端：学习方案上传解析（支持 .zip/.md/.txt/.json 多周方案）& 方向题库管理（含题库预览抽屉）
  */
-import { useEffect, useState } from 'react';
-import { App as AntApp, Checkbox, Drawer, Input, Select } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { App as AntApp, Checkbox, Drawer, Input } from 'antd';
 import { ArrowRightOutlined, EyeOutlined, UploadOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
+import PageError from '../../components/PageError';
+import MobileSelectSheet from '../../components/MobileSelectSheet';
 import { StatusTag } from '../../components';
 
 const DIRECTION_OPTS = [
@@ -33,25 +36,77 @@ export default function MobileAiBank() {
   const [autoCreateBanks, setAutoCreateBanks] = useState(true);
   const [clearMock, setClearMock] = useState(false);
 
-  /* 题库预览抽屉 */
+  /* 题库预览抽屉（分页加载：首屏一页，底部可继续加载更多） */
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewData, setPreviewData] = useState<any>(null);
   const [previewType, setPreviewType] = useState<string>('');
   const [previewBankId, setPreviewBankId] = useState<string>('');
+  const [previewLoadingMore, setPreviewLoadingMore] = useState(false);
+  const previewReqRef = useRef(0);
 
-  const load = () => endpoints.v2AdminPublishHub().then(setHub).catch(() => {});
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [previewError, setPreviewError] = useState(false);
+
+  const load = () => {
+    setLoadError(false);
+    endpoints
+      .v2AdminPublishHub()
+      .then(setHub)
+      .catch(() => setLoadError(true));
+  };
 
   useEffect(() => {
     load();
-  }, []);
+  }, [reloadKey]);
+
+  /* 服务端实时同步：题库发布 / 试卷发布后题库状态自动刷新 */
+  useSyncRefresh(['bank.published', 'exam.published'], () => load());
+
+  const PREVIEW_PAGE_SIZE = 30;
 
   const openBankPreview = async (bankId: string, type = '') => {
+    const reqId = previewReqRef.current + 1;
+    previewReqRef.current = reqId;
     setPreviewBankId(bankId);
     setPreviewType(type);
     setPreviewOpen(true);
     setPreviewData(null);
-    const r = await endpoints.v2PreviewBank(bankId, `page=1&pageSize=30${type ? `&type=${type}` : ''}`);
-    setPreviewData(r);
+    setPreviewError(false);
+    setPreviewLoadingMore(false);
+    try {
+      const r = await endpoints.v2PreviewBank(bankId, `page=1&pageSize=${PREVIEW_PAGE_SIZE}${type ? `&type=${type}` : ''}`);
+      if (previewReqRef.current !== reqId) return;
+      setPreviewData(r);
+    } catch {
+      if (previewReqRef.current === reqId) setPreviewError(true);
+    }
+  };
+
+  /* 题库预览加载下一页：保留已显示题目，把新一页追加到列表末尾（支持 420 题全量逐页查看） */
+  const loadMorePreview = async () => {
+    if (!previewData || previewLoadingMore) return;
+    const loaded = (previewData.items || []).length;
+    const total = Number(previewData.total) || 0;
+    if (loaded >= total) return;
+    const reqId = previewReqRef.current;
+    const nextPage = (Number(previewData.page) || 1) + 1;
+    setPreviewLoadingMore(true);
+    try {
+      const r = await endpoints.v2PreviewBank(
+        previewBankId,
+        `page=${nextPage}&pageSize=${PREVIEW_PAGE_SIZE}${previewType ? `&type=${previewType}` : ''}`
+      );
+      if (previewReqRef.current !== reqId) return;
+      setPreviewData((prev: any) => {
+        if (!prev) return r;
+        return { ...r, items: [...(prev.items || []), ...((r && r.items) || [])] };
+      });
+    } catch {
+      if (previewReqRef.current === reqId) message.warning('加载更多题目失败，请重试');
+    } finally {
+      if (previewReqRef.current === reqId) setPreviewLoadingMore(false);
+    }
   };
 
   const handleFileChange = (ev: React.ChangeEvent<HTMLInputElement>) => {
@@ -96,12 +151,29 @@ export default function MobileAiBank() {
     }
   };
 
-  if (!hub) return <PageLoading tip="正在加载学习方案与题库…" minHeight={280} />;
+  if (!hub) {
+    if (loadError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="AI 题库数据加载失败"
+            description="学习方案与题库列表未能加载，请检查网络后重试"
+            onRetry={() => setReloadKey((k) => k + 1)}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载学习方案与题库…" minHeight={280} />;
+  }
 
   const plans: any[] = hub.plans || [];
   const banks: any[] = hub.banks || [];
   const visiblePlans = selectedCourse === 'ALL' ? plans : plans.filter((p) => p.courseId === selectedCourse);
   const visibleBanks = selectedCourse === 'ALL' ? banks : banks.filter((b) => b.courseId === selectedCourse);
+  const previewLoaded = (previewData?.items || []).length;
+  const previewTotal = Number(previewData?.total) || 0;
+  const previewHasMore = previewLoaded < previewTotal;
 
   return (
     <>
@@ -246,12 +318,13 @@ export default function MobileAiBank() {
 
           <div>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>专业方向</div>
-            <Select
-              style={{ width: '100%' }}
-              size="large"
+            <MobileSelectSheet
               value={courseId}
               onChange={setCourseId}
-              options={DIRECTION_OPTS.map((d) => ({ value: d.value, label: d.label }))}
+              placeholder="选择专业方向"
+              title="专业方向"
+              ariaLabel="专业方向"
+              options={DIRECTION_OPTS.map((d) => ({ value: d.value, label: d.label, desc: d.courseName }))}
             />
           </div>
 
@@ -293,13 +366,24 @@ export default function MobileAiBank() {
       {/* 题库预览抽屉 */}
       <Drawer
         open={previewOpen}
-        onClose={() => setPreviewOpen(false)}
+        onClose={() => {
+          previewReqRef.current += 1;
+          setPreviewLoadingMore(false);
+          setPreviewOpen(false);
+        }}
         placement="bottom"
         height="85vh"
         title={previewData?.bank?.title || '题库预览'}
         styles={{ body: { padding: '12px 14px 24px', background: '#f5f7fa' } }}
       >
-        {!previewData ? (
+        {previewError ? (
+          <PageError
+            title="题库预览加载失败"
+            description="请检查网络后重试"
+            onRetry={() => openBankPreview(previewBankId, previewType)}
+            style={{ marginBottom: 0 }}
+          />
+        ) : !previewData ? (
           <PageLoading tip="正在加载题库题目…" minHeight={200} />
         ) : (
           <>
@@ -321,13 +405,16 @@ export default function MobileAiBank() {
                 </button>
               ))}
             </div>
+            <div className="bank-preview-count">
+              共 {previewTotal} 题 · 已显示 {previewLoaded} 题
+            </div>
 
             {(previewData.items || []).map((q: any, idx: number) => (
               <div key={q.id} className="m-card" style={{ padding: 13 }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
                   <span className="kb-tag blue">#{idx + 1}</span>
                   <StatusTag kind="questionType" value={q.type} />
-                  <span style={{ fontSize: 11.5, color: '#8c98ad' }}>{q.id}</span>
+                  <span style={{ fontSize: 12, color: '#8c98ad' }}>{q.id}</span>
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: '#111827', lineHeight: 1.55 }}>{q.stem}</div>
                 {(q.options || []).length > 0 && (
@@ -354,6 +441,24 @@ export default function MobileAiBank() {
                 </div>
               </div>
             ))}
+
+            <div className="bank-preview-more">
+              {previewHasMore ? (
+                <button
+                  type="button"
+                  className="kb-pill-btn soft"
+                  disabled={previewLoadingMore}
+                  onClick={loadMorePreview}
+                  style={{ height: 40, padding: '0 22px', fontSize: 13 }}
+                >
+                  {previewLoadingMore
+                    ? '正在加载更多题目…'
+                    : `加载更多（还剩 ${previewTotal - previewLoaded} 题）`}
+                </button>
+              ) : (
+                <span>已显示全部 {previewTotal} 题</span>
+              )}
+            </div>
           </>
         )}
       </Drawer>

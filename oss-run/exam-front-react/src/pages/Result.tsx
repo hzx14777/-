@@ -2,7 +2,7 @@
  * 成绩单：先给结论（是否达标、差在哪），再给证据（知识点组、逐题解析）
  * 状态/分数/时间/作答内容统一走公共组件与格式化方法（§5.1）
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Tag, Typography } from 'antd';
 import {
   ArrowRightOutlined,
@@ -19,7 +19,7 @@ import { useSession } from '../contexts/session';
 import { panelIn } from '../utils/motion';
 import { formatDateTime, formatPercent, formatScore, formatAnswer } from '../utils/format';
 import { dict } from '../constants/dictionary';
-import { PageContainer, PageLoading, Section } from '../components';
+import { AiGradingPanel, PageContainer, PageLoading, Section } from '../components';
 
 export default function Result() {
   const { user } = useSession();
@@ -51,30 +51,21 @@ export default function Result() {
     if (d?.status === 'graded') panelIn(ringRef.current);
   }, [d?.status]);
 
-  const fullScore = useMemo(
-    () => (d?.details || []).reduce((s: number, x: any) => s + Number(x.score || 0), 0) || 100,
-    [d]
-  );
-
   if (!d) return <PageLoading tip="正在加载成绩单…" minHeight={320} />;
 
+  /* 以下汇总与通过结论全部来自服务端 report，客户端只展示，不再本地算分或判定 */
+  const report = d.report || {};
   const graded = d.status === 'graded';
-  const pass = graded && d.dualPass;
+  const passed = report.passed === true;
   const groups = d.groups || [];
-  const notPassed = groups.filter((g: any) => !g.passed).length;
-  const wrongCount = (d.details || []).filter((x: any) => Number(x.awarded) < Number(x.score)).length;
-  const pct = Math.min(100, Math.round(((d.totalScore || 0) / fullScore) * 100));
-  const ringColor = pass ? '#0F9D76' : graded ? '#C2761B' : '#C7D2E2';
-  const details = (d.details || []).filter((x: any) => (onlyWrong ? Number(x.awarded) < Number(x.score) : true));
-
-  const verdict = !graded ? '待教师确认' : pass ? '双达标通过' : '未达到双达标';
-  const verdictTip = !graded
-    ? '简答题已完成 AI 初评，教师确认后成绩生效，页面会自动刷新。'
-    : pass
-      ? '总分与知识点组均达标，双达标通过。'
-      : notPassed > 0
-        ? `还有 ${notPassed} 个知识点组未达标，系统按双达标规则判定本次未通过，可再次作答。`
-        : d.failReason || '总分未达及格线，可再次作答。';
+  const fullScore = Number(report.fullScore ?? d.fullScore ?? 0);
+  const notPassed = Number(report.notPassedGroupCount ?? 0);
+  const wrongCount = Number(report.wrongCount ?? 0);
+  const pct = Number(report.scorePercent ?? 0);
+  const ringColor = passed ? '#0F9D76' : graded ? '#C2761B' : '#C7D2E2';
+  const details = (d.details || []).filter((x: any) => (onlyWrong ? x.wrong === true : true));
+  const verdict = report.verdict || '';
+  const verdictTip = report.verdictTip || '';
 
   return (
     <PageContainer
@@ -90,10 +81,32 @@ export default function Result() {
       {!graded && (
         <Section style={{ borderColor: '#f5e0bb', background: '#fdf6ec', padding: '11px 16px' }}>
           <Typography.Text style={{ color: '#a25c0d', fontSize: 12.5 }}>
-            简答题已完成 AI 初评，待教师确认后成绩生效，页面将自动刷新。
+            {verdictTip}
           </Typography.Text>
         </Section>
       )}
+
+      {d.proctor && d.proctor.cheatTriggered && (
+        <Section
+          style={{
+            borderColor: d.proctor.pendingReview ? '#ffccc7' : '#d9f2ea',
+            background: d.proctor.pendingReview ? '#fff2f0' : '#f2fbf8',
+            padding: '11px 16px'
+          }}
+        >
+          <Typography.Text style={{ color: d.proctor.pendingReview ? '#a8071a' : '#0f7b5c', fontSize: 12.5 }}>
+            {d.proctor.pendingReview
+              ? (d.proctor.autoSubmitted
+                ? `防作弊提示：系统检测到本答卷作答期间 ${d.proctor.effectiveLeaveCount} 次离开考试页面，已立即自动交卷并锁定作答，已答内容已保留；成绩暂缓生效，待教师复核。`
+                : `防作弊提示：系统检测到本答卷作答期间 ${d.proctor.effectiveLeaveCount} 次离开考试页面，已标记为作弊嫌疑，成绩暂缓生效，待教师复核。`)
+              : d.proctor.review?.status === 'confirmed_cheat'
+                ? `防作弊提示：本答卷页面切换作弊嫌疑已由教师确认（累计离开 ${d.proctor.effectiveLeaveCount} 次）。`
+                : `防作弊提示：本答卷页面切换告警已由管理员核实撤销（误报），不影响成绩。`}
+          </Typography.Text>
+        </Section>
+      )}
+
+      {!graded && <AiGradingPanel attempt={d} />}
 
       {/* ---------- 结论区 ---------- */}
       <div className="yj-section yj-result-hero">
@@ -107,8 +120,8 @@ export default function Result() {
             </span>
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className={`yj-verdict ${!graded ? 'wait' : pass ? 'ok' : 'bad'}`}>
-              {graded ? pass ? <CheckCircleFilled /> : <CloseCircleFilled /> : <InfoCircleOutlined />}
+            <div className={`yj-verdict ${!graded ? 'wait' : passed ? 'ok' : 'bad'}`}>
+              {graded ? passed ? <CheckCircleFilled /> : <CloseCircleFilled /> : <InfoCircleOutlined />}
               {verdict}
               {graded && d.level === 'excellent' && <span className="yj-badge gold">优秀</span>}
             </div>
@@ -193,6 +206,8 @@ export default function Result() {
         </Section>
       )}
 
+      {graded && <AiGradingPanel attempt={d} />}
+
       {/* ---------- 逐题回顾 ---------- */}
       <Section
         title={`逐题回顾 · ${details.length} 题`}
@@ -212,7 +227,7 @@ export default function Result() {
         ) : (
           <div>
             {details.map((x: any) => {
-              const full = Number(x.awarded) >= Number(x.score);
+              const full = x.wrong === false;
               const zero = Number(x.awarded) <= 0;
               return (
                 <div className="yj-rv-item" key={x.qid}>
@@ -235,7 +250,7 @@ export default function Result() {
                     </span>
                     {x.ai && (
                       <span className="a" style={{ marginLeft: 'auto' }}>
-                        AI 初评 {formatScore(x.ai.score ?? x.awarded)} 分 · 置信度 {formatPercent(x.ai.confidence)}
+                        AI 评分 {formatScore(x.ai.score ?? x.awarded)} 分
                       </span>
                     )}
                   </div>
@@ -263,7 +278,7 @@ export default function Result() {
           </div>
         )}
         <div style={{ borderTop: '1px solid #F2F5FA', marginTop: 10, paddingTop: 9, fontSize: 11, color: '#8A97A8', display: 'flex', alignItems: 'center', gap: 5 }}>
-          <DownOutlined style={{ fontSize: 10 }} /> 正确答案与解析由教师确认后开放，若答案有异议请联系任课教师
+          <DownOutlined style={{ fontSize: 10 }} /> 正确答案与解析在成绩生效后开放，若答案有异议请联系任课教师
         </div>
       </Section>
     </PageContainer>

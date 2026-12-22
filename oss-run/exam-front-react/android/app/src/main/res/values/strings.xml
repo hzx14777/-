@@ -4,4 +4,6 @@
     <string name="title_activity_main">桂警智慧考试</string>
     <string name="package_name">cn.edu.jy.exam</string>
     <string name="custom_url_scheme">cn.edu.jy.exam</string>
+    <string name="exam_guard_label">防小窗守护（考试防作弊）</string>
+    <string name="exam_guard_desc">用于考试防作弊：识别悬浮小窗、悬浮窗、分屏与画中画，并在检测到小窗遮挡考试界面时自动发送返回键将其关闭。仅识别窗口类型与所属应用，不读取、不保存任何输入内容。</string>
 </resources>

@@ -14,6 +14,7 @@ import {
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../api';
+import { useSyncRefresh } from '../contexts/sync';
 import { useSession } from '../contexts/session';
 import { PAPER_CSS, paperBody } from '../utils/paper';
 import { formatDateTime, formatDateTimeRange, formatDuration, formatScore } from '../utils/format';
@@ -73,6 +74,12 @@ export default function Publish() {
       .finally(() => setExamLoading(false));
   };
   useEffect(loadExams, [examPage, examPageSize, examStatus, examApplied]);
+
+  /* 服务端实时同步：考试发布/上下架、题库发布 → 发布中心自动刷新 */
+  useSyncRefresh(['exam.published', 'exam.status', 'bank.published', 'exam.submitted'], () => {
+    loadDocs();
+    loadExams();
+  });
 
   /* ---------- 文档预览 ---------- */
   const [preview, setPreview] = useState<any>(null);

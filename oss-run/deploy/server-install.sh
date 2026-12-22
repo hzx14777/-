@@ -156,6 +156,12 @@ YJ_HOST=0.0.0.0
 #YJ_SSO_BASE_URL=https://sso.example.edu.cn
 #YJ_SSO_CLIENT_ID=
 #YJ_SSO_CLIENT_SECRET=
+# 账号口令加固（2026-12-19）：首次部署/升级前执行 node scripts/harden-credentials.js 为所有账号写入独立 scrypt 口令哈希
+# 无哈希历史账号的演示口令回退默认关闭；仅非生产联调可显式开启（须同时配置强随机 YJ_MOCK_PASSWORD）
+#YJ_ALLOW_LEGACY_DEMO_LOGIN=1
+#YJ_MOCK_PASSWORD=
+# 内置 mock 认证中心默认仅用于联调；生产建议切 real，若确需保留请显式确认
+#YJ_ALLOW_MOCK_IDP=1
 # 五平台网关公网入口：跨子系统出站调用一律经网关转发。
 # 未配置时 interop 拒绝外发并返回 GATEWAY_UNCONFIGURED（演示环境安全默认）
 #YJ_GATEWAY_PUBLIC_BASE=http://gateway.example.edu.cn

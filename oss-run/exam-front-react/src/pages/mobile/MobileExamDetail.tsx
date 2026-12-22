@@ -15,6 +15,7 @@ import { dict } from '../../constants/dictionary';
 import { useSession } from '../../contexts/session';
 import { StatusTag } from '../../components';
 import PageLoading from '../../components/PageLoading';
+import PageError from '../../components/PageError';
 
 export default function MobileExamDetail() {
   const { examId } = useParams();
@@ -22,6 +23,10 @@ export default function MobileExamDetail() {
   const [d, setD] = useState<any>(null);
   const [adm, setAdm] = useState<any>(null);
   const [starting, setStarting] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [admError, setAdmError] = useState(false);
+  const [admReload, setAdmReload] = useState(0);
   const nav = useNavigate();
 
   const canSeeAdmission = !!(user && (user.permissions || []).includes('stats:read'));
@@ -30,15 +35,55 @@ export default function MobileExamDetail() {
   const canTakeExam = isStudent || isAdminTester;
 
   useEffect(() => {
-    if (examId) endpoints.exam(examId).then(setD).catch(() => {});
-  }, [examId]);
+    if (!examId) return;
+    let alive = true;
+    setLoadError(false);
+    endpoints
+      .exam(examId)
+      .then((r) => {
+        if (alive) setD(r);
+      })
+      .catch(() => {
+        if (alive) setLoadError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [examId, reloadKey]);
 
   /* 教师/管理员才拉名单：移动端只展示分组计数，完整名单引导到电脑端 */
   useEffect(() => {
-    if (examId && canSeeAdmission) endpoints.examAdmission(examId).then(setAdm).catch(() => {});
-  }, [examId, canSeeAdmission]);
+    if (!examId || !canSeeAdmission) return;
+    let alive = true;
+    setAdmError(false);
+    endpoints
+      .examAdmission(examId)
+      .then((r) => {
+        if (alive) setAdm(r);
+      })
+      .catch(() => {
+        if (alive) setAdmError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [examId, canSeeAdmission, admReload]);
 
-  if (!d) return <PageLoading tip="正在加载考试详情…" minHeight={280} />;
+  if (!d) {
+    if (loadError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="考试详情加载失败"
+            description="考试可能已下架或网络不稳定，请重试"
+            onRetry={() => setReloadKey((k) => k + 1)}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载考试详情…" minHeight={280} />;
+  }
 
   /* 有进行中的答卷时直接进入，不再重复开考：服务端已保留快照、答案与剩余时间，
      与大厅「继续答题」走同一条链路（PC 端大厅也是直达答题页）。 */
@@ -97,6 +142,15 @@ export default function MobileExamDetail() {
 
   return (
     <>
+      {admError && canSeeAdmission && (
+        <PageError
+          compact
+          title="开考进度名单加载失败"
+          description="分组完成计数暂不可用，重试可恢复"
+          onRetry={() => setAdmReload((k) => k + 1)}
+          style={{ marginBottom: 12 }}
+        />
+      )}
       <div className="m-card">
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
           <h1 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 16.5, lineHeight: 1.45, fontWeight: 700, color: 'var(--yj-text)' }}>

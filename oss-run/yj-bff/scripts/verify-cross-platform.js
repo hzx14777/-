@@ -26,8 +26,9 @@ const PORT_LEARNING = Number(process.env.VERIFY_PORT_LEARNING || 18081);
 const PORT_TRAINING = Number(process.env.VERIFY_PORT_TRAINING || 18082);
 const PEER_SECRET = 'peer-demo-secret';
 const TRAINING_SECRET = 'training-demo-secret';
-/* 服务态入站的直连联调凭证（未经网关时用平台密钥放行，见 gatewayAuth） */
-const PLATFORM_KEY = process.env.YJ_PLATFORM_KEY || 'yj-demo-platform-key';
+/* 服务态入站的直连联调凭证（未经网关时用平台密钥放行，见 gatewayAuth）
+   安全加固后 BFF 不再内置默认平台密钥：联调脚本显式注入本进程随机/约定值，并在 startBff 中透传。 */
+const PLATFORM_KEY = process.env.YJ_PLATFORM_KEY || 'verify-cross-platform-platform-key';
 const ADMIN = { account: 'admin', password: process.env.YJ_MOCK_PASSWORD || '123456' };
 
 const results = [];
@@ -224,6 +225,7 @@ function startBff(dataDir, logFile) {
     YJ_HOST: '127.0.0.1',
     YJ_DATA_DIR: dataDir,
     YJ_SESSION_SECRET: 'verify-cross-platform-session',
+    YJ_PLATFORM_KEY: PLATFORM_KEY,
     YJ_JIT_ENABLED: '0',
     YJ_GOOGLE_ENABLED: '0',
     /* 自学平台对端通道：直连 Mock（不经网关），强制验签 */

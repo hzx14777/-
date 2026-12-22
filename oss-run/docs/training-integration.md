@@ -399,7 +399,7 @@ sign      = "hmac-sha256 " + HMAC-SHA256(YJ_TRAINING_SIGN_SECRET, canonical)
 
 | 配置项 | 默认值 | 何时必须补 | 说明 |
 | --- | --- | --- | --- |
-| `YJ_PLATFORM_KEY` | `yj-demo-platform-key` | 上线前 | 平台间直连密钥，生产必须替换为强随机值 |
+| `YJ_PLATFORM_KEY` | 空（未配置即关闭直连） | 需要直连联调时 | 平台间直连密钥，配置为强随机值；未配置时 `X-Platform-Key` 直连一律 403 |
 | `YJ_GATEWAY_VERIFY_SIGN` | `0` | 经网关时置 `1` | 开启后强制校验 `X-Internal-Sign` |
 | `YJ_GATEWAY_SIGN_SECRET` | 空 | 同上 | 与网关共享的 HMAC 密钥 |
 | `YJ_TRAINING_ALLOWED_CLIENTS` | 空 | 建议 | 逗号分隔的 `X-Client-Id` 白名单，如 `jy-training`；空=不限制 |

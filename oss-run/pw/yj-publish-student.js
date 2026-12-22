@@ -1,7 +1,7 @@
 // 学生端接收已发布考试：大厅 → 考试详情 → 在线作答
 const { chromium } = require('playwright');
 const fs = require('fs');
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/yj-publish';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/yj-publish';
 fs.mkdirSync(OUT, { recursive: true });
 
 const login = async (page, name) => {

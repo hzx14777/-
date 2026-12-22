@@ -2,7 +2,7 @@
  * 教师端首页：学情与成绩合一（支持展开每次考试/每个题库全班情况 + 分考试异常监测与科学流程线详情）
  */
 import { useEffect, useState } from 'react';
-import { Drawer, Select } from 'antd';
+import { Drawer } from 'antd';
 import {
   AlertFilled,
   CheckCircleFilled,
@@ -13,8 +13,11 @@ import {
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import { formatScore } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
+import PageError from '../../components/PageError';
+import MobileSelectSheet from '../../components/MobileSelectSheet';
 
 export default function MobileTeacherOverview() {
   const nav = useNavigate();
@@ -24,16 +27,77 @@ export default function MobileTeacherOverview() {
   const [sectionTab, setSectionTab] = useState<'exam' | 'bank' | 'anomaly'>('exam');
   const [openKey, setOpenKey] = useState<string>('');
   const [detailItem, setDetailItem] = useState<any>(null);
+  const [overviewError, setOverviewError] = useState(false);
+  const [overviewReload, setOverviewReload] = useState(0);
+  const [anomError, setAnomError] = useState(false);
+  const [anomReload, setAnomReload] = useState(0);
+
+  /* 服务端实时同步：学员交卷、AI 评分、阅卷确认、刷题/错题写入、管理员反馈与异常复核 → 学情与异常面板自动刷新 */
+  useSyncRefresh(
+    [
+      'exam.submitted',
+      'exam.graded',
+      'exam.ai_scored',
+      'practice.submitted',
+      'wrong.submitted',
+      'notice.*',
+      'anomaly.*',
+      'teacher.follow',
+      'exam.published'
+    ],
+    () => {
+      setOverviewReload((k) => k + 1);
+      setAnomReload((k) => k + 1);
+    }
+  );
 
   useEffect(() => {
-    endpoints.v2TeacherOverview().then(setData).catch(() => {});
-  }, []);
+    let alive = true;
+    setOverviewError(false);
+    endpoints
+      .v2TeacherOverview()
+      .then((r) => {
+        if (alive) setData(r);
+      })
+      .catch(() => {
+        if (alive) setOverviewError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [overviewReload]);
 
   useEffect(() => {
-    endpoints.v2TeacherAnomalies(examFilter).then(setAnomData).catch(() => {});
-  }, [examFilter]);
+    let alive = true;
+    setAnomError(false);
+    endpoints
+      .v2TeacherAnomalies(examFilter)
+      .then((r) => {
+        if (alive) setAnomData(r);
+      })
+      .catch(() => {
+        if (alive) setAnomError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [examFilter, anomReload]);
 
-  if (!data) return <PageLoading tip="正在加载全班学情…" minHeight={280} />;
+  if (!data) {
+    if (overviewError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="全班学情加载失败"
+            description="请检查网络连接后重试"
+            onRetry={() => setOverviewReload((k) => k + 1)}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载全班学情…" minHeight={280} />;
+  }
 
   const s = data.summary || {};
   const examBreakdown: any[] = data.examBreakdown || [];
@@ -45,7 +109,7 @@ export default function MobileTeacherOverview() {
     <>
       {/* 方案 A 纯蓝学情总览头 */}
       <section className="kb-me-hero">
-        <div style={{ marginBottom: 12 }}>
+        <div className="kb-me-hero-top">
           <h2 style={{ margin: 0, fontSize: 17 }}>全班学情总览</h2>
         </div>
         <div className="zm-grid4">
@@ -144,7 +208,11 @@ export default function MobileTeacherOverview() {
                         查看本场异常 ({ex.anomalyCount})
                       </button>
                     )}
-                    <button type="button" className="kb-pill-btn pri" onClick={() => nav('/leaderboard')}>
+                    <button
+                      type="button"
+                      className="kb-pill-btn pri"
+                      onClick={() => nav(`/leaderboard?examId=${encodeURIComponent(ex.examId)}`)}
+                    >
                       完整榜单
                     </button>
                   </div>
@@ -208,23 +276,36 @@ export default function MobileTeacherOverview() {
         <>
           <div className="m-card" style={{ padding: '10px 12px' }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#64748b', marginBottom: 6 }}>筛选考试场次</div>
-            <Select
+            <MobileSelectSheet
               value={examFilter}
               onChange={(v) => setExamFilter(v)}
-              style={{ width: '100%' }}
-              size="large"
+              placeholder="选择考试场次"
+              title="筛选考试场次"
+              ariaLabel="筛选考试场次"
               options={[
                 {
                   value: 'ALL',
-                  label: `全部考试（共 ${anomExams.reduce((acc, e) => acc + (e.totalCount || 0), 0)} 例）`
+                  label: '全部考试',
+                  desc: `共 ${anomExams.reduce((acc, e) => acc + (e.totalCount || 0), 0)} 例异常`
                 },
                 ...anomExams.map((ex) => ({
                   value: ex.id,
-                  label: `${ex.title}（异常 ${ex.totalCount} 例）`
+                  label: ex.title,
+                  desc: `异常 ${ex.totalCount ?? 0} 例`
                 }))
               ]}
             />
           </div>
+
+          {anomError && (
+            <PageError
+              compact
+              title="异常分析加载失败"
+              description="重试可恢复当前筛选场次的异常数据"
+              onRetry={() => setAnomReload((k) => k + 1)}
+              style={{ marginBottom: 12 }}
+            />
+          )}
 
           {anomItems.map((it) => (
             <article
@@ -271,19 +352,19 @@ export default function MobileTeacherOverview() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginTop: 10, textAlign: 'center' }}>
                 <div style={{ background: '#f5f8ff', borderRadius: 8, padding: '8px 4px' }}>
                   <b style={{ display: 'block', fontSize: 14, color: '#1677ff' }}>{detailItem.metrics?.durationSec}秒</b>
-                  <span style={{ fontSize: 10.5, color: '#6b788e' }}>作答用时</span>
+                  <span style={{ fontSize: 12, color: '#6b788e' }}>作答用时</span>
                 </div>
                 <div style={{ background: '#f5f8ff', borderRadius: 8, padding: '8px 4px' }}>
                   <b style={{ display: 'block', fontSize: 14, color: '#ef4444' }}>{detailItem.metrics?.switchCount}次</b>
-                  <span style={{ fontSize: 10.5, color: '#6b788e' }}>切屏次数</span>
+                  <span style={{ fontSize: 12, color: '#6b788e' }}>切屏次数</span>
                 </div>
                 <div style={{ background: '#f5f8ff', borderRadius: 8, padding: '8px 4px' }}>
                   <b style={{ display: 'block', fontSize: 14, color: '#f97316' }}>{Math.round((detailItem.metrics?.sameOptionRatio || 0) * 100)}%</b>
-                  <span style={{ fontSize: 10.5, color: '#6b788e' }}>同选占比</span>
+                  <span style={{ fontSize: 12, color: '#6b788e' }}>同选占比</span>
                 </div>
                 <div style={{ background: '#f5f8ff', borderRadius: 8, padding: '8px 4px' }}>
                   <b style={{ display: 'block', fontSize: 14, color: '#111827' }}>{detailItem.metrics?.essayAvgLen}字</b>
-                  <span style={{ fontSize: 10.5, color: '#6b788e' }}>论述均长</span>
+                  <span style={{ fontSize: 12, color: '#6b788e' }}>论述均长</span>
                 </div>
               </div>
             </div>

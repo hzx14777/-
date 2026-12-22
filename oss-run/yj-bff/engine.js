@@ -93,34 +93,30 @@ function gradeQuestion(q, raw) {
   return judgeChoice(q, raw);
 }
 
-/* ---------------- 整卷判分 + 双达标（6.5） ---------------- */
-function gradeAttempt(paper, snapshot, answers, opts = {}) {
-  const details = snapshot.map((item) => {
-    const q = item; // 卷面快照即题目副本
-    const raw = answers[item.qid];
-    const r = gradeQuestion(q, raw);
-    return {
-      qid: item.qid,
-      type: item.type,
-      group: item.group,
-      score: item.score,
-      awarded: r.score,
-      correct: r.correct,
-      level: r.level,
-      answer: raw ?? null,
-      ai: r.level === 'essay' ? { hit: r.hit, miss: r.miss, confidence: r.confidence, needReview: r.needReview } : undefined
-    };
-  });
-
-  const objective = details.filter((d) => d.type !== 'essay').reduce((s, d) => s + d.awarded, 0);
-  const essay = details.filter((d) => d.type === 'essay').reduce((s, d) => s + d.awarded, 0);
+/* ---------------- 整卷汇总：总分/分组/双达标 ---------------- */
+/* 教师阅卷确认与自动判分必须共用同一口径，避免两套计算逻辑漂移（安全加固 2026-12-19）。
+   details 中每题的 awarded 为最终得分（自动判分结果或教师确认分），其余字段保持不变。 */
+function summarizeAttempt(paper, details) {
+  const objective = details.filter((d) => d.type !== 'essay').reduce((s, d) => s + (Number(d.awarded) || 0), 0);
+  const essay = details.filter((d) => d.type === 'essay').reduce((s, d) => s + (Number(d.awarded) || 0), 0);
   const total = round1(objective + essay);
 
+  /* 分组归属：v2 组卷的 paper.items 使用 groupId，历史快照的 group 可能为空；
+     优先按题目在试卷中的归属回退，避免 full=0 被误算成 100% 达标（F-03 修复） */
+  const groupIds = new Set((paper.groups || []).map((g) => g.id));
+  const itemGroupByQid = new Map((paper.items || []).map((it) => [it.qid, it.groupId || it.group || null]));
+  const resolveGroup = (d) => {
+    if (d && d.group && groupIds.has(d.group)) return d.group;
+    const byPaper = d ? itemGroupByQid.get(d.qid) : null;
+    if (byPaper && groupIds.has(byPaper)) return byPaper;
+    return (d && d.group) || null;
+  };
+
   const groups = (paper.groups || []).map((g) => {
-    const items = details.filter((d) => d.group === g.id);
-    const full = items.reduce((s, d) => s + d.score, 0);
-    const got = round1(items.reduce((s, d) => s + d.awarded, 0));
-    const rate = full > 0 ? Number((got / full).toFixed(3)) : 1;
+    const items = details.filter((d) => resolveGroup(d) === g.id);
+    const full = round1(items.reduce((s, d) => s + (Number(d.score) || 0), 0));
+    const got = round1(items.reduce((s, d) => s + (Number(d.awarded) || 0), 0));
+    const rate = full > 0 ? Number((got / full).toFixed(3)) : 0;
     return {
       id: g.id,
       name: g.name,
@@ -129,11 +125,11 @@ function gradeAttempt(paper, snapshot, answers, opts = {}) {
       full,
       score: got,
       rate,
-      passed: rate >= g.threshold
+      passed: full > 0 && rate >= g.threshold
     };
   });
 
-  const passLine = round1(paper.totalScore * paper.passRate);
+  const passLine = round1(Number(paper.totalScore || 0) * Number(paper.passRate || 0));
   const totalPassed = total >= passLine;
   const weak = groups.filter((g) => !g.passed);
   const dualPass = totalPassed && weak.length === 0;
@@ -152,7 +148,41 @@ function gradeAttempt(paper, snapshot, answers, opts = {}) {
     )}% 达标线，建议优先补强`;
   }
 
-  return { details, objective: round1(objective), essay: round1(essay), total, groups, passLine, totalPassed, dualPass, weak, failReason, failType, level: total >= 85 ? 'excellent' : dualPass ? 'qualified' : 'none' };
+  return {
+    objective: round1(objective),
+    essay: round1(essay),
+    total,
+    groups,
+    passLine,
+    totalPassed,
+    dualPass,
+    weak,
+    failReason,
+    failType,
+    level: total >= 85 ? 'excellent' : dualPass ? 'qualified' : 'none'
+  };
+}
+
+/* ---------------- 整卷判分 + 双达标（6.5） ---------------- */
+function gradeAttempt(paper, snapshot, answers, opts = {}) {
+  const details = snapshot.map((item) => {
+    const q = item; // 卷面快照即题目副本
+    const raw = answers[item.qid];
+    const r = gradeQuestion(q, raw);
+    return {
+      qid: item.qid,
+      type: item.type,
+      group: item.group,
+      score: item.score,
+      awarded: r.score,
+      correct: r.correct,
+      level: r.level,
+      answer: raw ?? null,
+      ai: r.level === 'essay' ? { source: 'heuristic', hit: r.hit, miss: r.miss, confidence: r.confidence, needReview: r.needReview } : undefined
+    };
+  });
+
+  return { details, ...summarizeAttempt(paper, details) };
 }
 
 /* ---------------- 相似度（6.2 判重 0.90） ---------------- */
@@ -215,4 +245,4 @@ function seededShuffle(arr, seed) {
   return a;
 }
 
-module.exports = { normalizeText, gradeQuestion, gradeAttempt, judgeEssay, similarity, selfCheck, round1, uid, seededShuffle };
+module.exports = { normalizeText, gradeQuestion, gradeAttempt, summarizeAttempt, judgeEssay, similarity, selfCheck, round1, uid, seededShuffle };

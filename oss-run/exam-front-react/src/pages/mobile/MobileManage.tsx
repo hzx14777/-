@@ -18,9 +18,11 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
 import { useSession } from '../../contexts/session';
+import { useSyncRefresh } from '../../contexts/sync';
 import { formatDateTime, formatDateTimeRange, formatDuration, formatPercent, formatScore } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
+import PageError from '../../components/PageError';
 import StatusBadge from './MobileBadge';
 
 const PAPER_STATUS = [
@@ -49,18 +51,29 @@ export default function MobileManage() {
   const [eKw, setEKw] = useState('');
   const [eStatus, setEStatus] = useState<string>('all');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(false);
     Promise.all([
-      endpoints.papers(1, 200).then((r: any) => setPapers(r.items || [])).catch(() => {}),
-      endpoints.exams(1, 200).then((r: any) => setExams(r.items || [])).catch(() => {})
+      endpoints
+        .papers(1, 200)
+        .then((r: any) => setPapers(r.items || []))
+        .catch(() => setLoadError(true)),
+      endpoints
+        .exams(1, 200)
+        .then((r: any) => setExams(r.items || []))
+        .catch(() => setLoadError(true))
     ]).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  /* 服务端实时同步：其他管理员发布/下架考试、学员交卷后 → 考试管理列表自动刷新 */
+  useSyncRefresh(['exam.published', 'exam.status', 'exam.submitted', 'exam.graded'], () => load());
 
   const stats = useMemo(() => {
     const published = exams.filter((e) => e.status === 'published').length;
@@ -186,9 +199,18 @@ export default function MobileManage() {
 
       {loading && papers.length === 0 && exams.length === 0 && <PageLoading tip="正在加载…" minHeight={220} />}
 
+      {loadError && !loading && papers.length === 0 && exams.length === 0 && (
+        <PageError
+          title="试卷与考试列表加载失败"
+          description="请检查网络连接后重试"
+          onRetry={load}
+          style={{ marginBottom: 0 }}
+        />
+      )}
+
       {tab === 'papers' && (
         <>
-          {!loading && paperRows.length === 0 && <PageEmpty description="没有符合条件的试卷，可先在文档库组卷" />}
+          {!loading && !loadError && paperRows.length === 0 && <PageEmpty description="没有符合条件的试卷，可先在文档库组卷" />}
           {paperRows.map((p: any) => {
             const rate = Math.min(100, Math.round((Number(p.passRate) || 0) * 100));
             return (
@@ -228,7 +250,7 @@ export default function MobileManage() {
 
       {tab === 'exams' && (
         <>
-          {!loading && examRows.length === 0 && <PageEmpty description="没有符合条件的考试，可在考试发布中发布" />}
+          {!loading && !(loadError && papers.length === 0) && examRows.length === 0 && <PageEmpty description="没有符合条件的考试，可在考试发布中发布" />}
           {examRows.map((e: any) => (
             <article className="m-mg-card" key={e.id}>
               <div className="m-mg-top">

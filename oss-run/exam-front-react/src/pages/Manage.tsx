@@ -10,6 +10,7 @@ import { EditOutlined, FundOutlined, SearchOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../api';
 import { useSession } from '../contexts/session';
+import { useSyncRefresh } from '../contexts/sync';
 import { formatDateTime, formatDateTimeRange, formatPercent, formatDuration, formatScore } from '../utils/format';
 import { PageContainer, DataTable, StatCard, StatusTag } from '../components';
 
@@ -35,6 +36,9 @@ export default function Manage() {
   useEffect(() => {
     load();
   }, []);
+
+  /* 服务端实时同步：其他端发布/下架考试、学员交卷 → 考试管理列表自动刷新 */
+  useSyncRefresh(['exam.published', 'exam.status', 'exam.submitted', 'exam.graded'], () => load());
 
   /** 上下架属于影响学生可见性的操作，统一二次确认 */
   const toggle = (e: any) => {

@@ -251,3 +251,106 @@
 教师端「成绩中心」不新增集合：成绩行由 `attempts` + `papers` + `exams` + `users` + `admissions` 实时组装（`yj-bff/scores.js`），
 字段口径与 `training.buildScoreRecord` 一致；页面仅追加 `userAccount` / `levelText` / `push` 三个展示字段，不落库。
 列表中的「实训同步」状态来自 `trainingPushLogs` 反查（每条答卷取最近一次推送批次），因此该列只反映投递结果，不参与成绩计算。
+
+## 防作弊 · 页面切换检测（2026-12-15，方案 A）
+
+### proctorRecords 违规汇总（每份答卷一条，落库 db.json）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id / attemptId / examId / paperId | string | 记录主键、答卷、考试与试卷 |
+| studentId / studentName / studentNo / dept | string | 考生信息（服务端按登录态与库内用户补全，不信任客户端传入） |
+| teacherId / teacherName | string | 对应教师/辅导员 |
+| status | string | `normal` 正常 / `warned` 已警告 / `cheat_suspect` 作弊嫌疑（只前进不回退） |
+| effectiveLeaveCount / cheatTriggered | int / boolean | 有效离开次数；是否已触发作弊嫌疑 |
+| firstLeaveAt / lastLeaveAt / warnedAt / warningAckAt / cheatDetectedAt | string | 首次离开、最近离开、警告下发、警告确认、判定作弊时间（ISO 8601 东八区） |
+| activeSessionId / lastHeartbeatAt / heartbeatMissing | string / string / boolean | 最近活动会话（多标签接管）、最近心跳、心跳失联标记 |
+| timeline | array | 离开时间线：`{ seq, leaveAt, returnedAt, durationMs, method, methodLabel, source, offline, offlineDelayMs, reconciled, decision }` |
+| eventResults | object | eventId → 首次判定结果（幂等重放返回首次结果） |
+| notification | object | `{ id, topic:'notice.exam_cheat', dedupeKey:'cheat:{attemptId}', status, publishedAt, adminDeliveredAt, teacherDeliveredAt }` |
+| autoSubmit | object | 第二次离开触发的自动交卷结果：`{ required, attempted, done, autoSubmitted, alreadySubmitted, attemptStatus, submittedAt, objectiveScore, totalScore, answersLocked, at, triggerMethod, triggerMethodLabel, error }`；`done=true` 后不再重复提交 |
+| review | object | `{ status: pending_review / confirmed_cheat / dismissed_false_positive, by, byName, at, note }` |
+
+### attempts 新增交卷来源字段（自动交卷 / 手动交卷）
+
+| 字段 | 说明 |
+| --- | --- |
+| submitCause | `manual` 手动交卷 / `proctor_cheat_auto` 第二次离开触发的自动交卷 |
+| autoSubmitted / autoSubmittedAt | 是否由防作弊系统自动交卷、自动交卷时间（ISO 8601 东八区） |
+| status | 交卷后 `submitted`（含简答题待阅卷）或 `graded`（成绩已生效）；非 `answering` 即锁定作答（PATCH 答案返回 CONFLICT） |
+| 答案保留 | `answers` 原样保留并参与判分；离开类事件上报时可附带最新 `answers` 快照，服务端先合并（仅试卷内题号）再自动交卷 |
+
+### 原始事件（追加在 attempts[].events）
+
+| 字段 | 说明 |
+| --- | --- |
+| type | `session_start` / `page_leave` / `page_return` / `heartbeat` / `warning_ack`；兼容保留 `blur` / `fullscreen_exit` / `copy` / `paste` / `contextmenu`（仅留痕） |
+| eventId / clientSeq | 幂等键 / 同一答卷内递增序号 |
+| occurredAt / receivedAt | 客户端发生时间（参考）/ 服务端接收时间（计数与判定唯一依据） |
+| leaveMethod | `tab_hidden` 切换标签页/窗口 / `window_blur` 窗口失焦 / `page_unload` 关闭或刷新 / `mobile_background` 移动端切后台 / `heartbeat_timeout` 心跳超时 |
+| source / durationMs / offline / offlineDelayMs | pc_web 或 mobile_web / 离开时长 / 离线补报标记与延迟 |
+| decision | `{ action: warned/cheat_suspect/merged/ignored/recorded, counted, merged, reason }` |
+
+### 站内消息主题 notice.exam_cheat（notice-mq）
+
+| 字段 | 说明 |
+| --- | --- |
+| attemptId / examId / examTitle / studentId / studentName / studentNo / dept | 答卷、考试与考生信息 |
+| leaveCount / firstLeaveAt / secondLeaveAt / cheatDetectedAt | 累计次数与关键时间点 |
+| triggerMethod / triggerMethodLabel | 触发方式编码与中文标签 |
+| riskLevel / source / sourceLabel | 固定 `high` / `system_page_switch` / 系统自动检测（页面切换） |
+| autoSubmitted / autoSubmittedAt / autoSubmitDone | 是否已由系统自动交卷、自动交卷时间、自动交卷是否执行成功 |
+| answersLocked / attemptStatus / submittedAt / objectiveScore / totalScore | 作答是否已锁定、答卷状态、提交时间与判分结果（供两端通知展示） |
+| dedupeKey | `cheat:{attemptId}`，发布与两端收件箱各校验一次，同一答卷仅 1 条通知 |
+| 两端收件箱 | 教师端 `teacherNotices`（type=`exam_cheat`）与管理端 `adminNotices`，各自维护 read/readAt 与 reviewStatus/revoked；第二条离开触发自动交卷后两端通知带「已自动交卷」标识 |
+
+
+## 异常作答监测（2026-12-15，学生端考试埋点）
+
+### answerAnomalies 异常作答明细（逐题逐规则一条，落库 db.json）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id / attemptId / examId / examTitle / paperId | string | 记录主键、答卷、考试与试卷 |
+| studentId / studentName / studentNo / dept | string | 考生信息（服务端按登录态与库内用户补全，不信任客户端） |
+| teacherId / teacherName | string | 对应教师/辅导员 |
+| questionId / questionNo / questionType / questionStem | string / int / string / string | 题目 id、题号、题型（single/multiple/judge/blank/essay）、题干摘要（≤200 字） |
+| answer / answerPreview | any / string | 作答内容（字符串 ≤1000 字或数组，服务端裁剪）；教师端展示用摘要（≤80 字） |
+| answerAt / occurredAt / firstOccurredAt / lastOccurredAt / receivedAt | string | 作答时间（客户端发生时间，ISO 8601 东八区）/ 首次与最近触发时间 / 服务端接收时间 |
+| anomalyType | string | `choice_same_option_streak` 选择题连续同选 / `choice_same_option_dwell` 同题长时间保持同一选项 / `repeated_meaningless_answer` 无意义重复内容 / `answer_question_mismatch` 答案与题目明显不符 |
+| anomalyLabel | string | 异常类型中文标签 |
+| ruleId / ruleVersion / rule | string / string / object | 触发规则 id、规则版本与规则快照：`{ id, version, label, threshold, actual, snapshot }` |
+| metrics | object | 判定指标（如 `consecutiveCount/option/questionIds`、`dwellMs`、`matched/length/maxCharRatio/unit`、`matched/stemTermCount/overlapCount`） |
+| riskLevel / status | string | `high` / `medium`；记录状态固定 `recorded` |
+| source / channel / batchId / sessionId / eventId | string | 来源 `pc_web/mobile_web/server_scan`；上报方式 `batch/single/final_flush/keepalive/server_scan`；批量批次号、监测会话、事件幂等键 |
+| verified | boolean | 服务端按自身规则复核通过（客户端上报阈值不足、内容不复现的会被拒绝） |
+| occurrences | int | 同答卷+题目+异常类型+规则重复触发累计次数（只更新最新答案/指标，不新增记录） |
+| notification | object | `{ id, topic:'notice.answer_anomaly', dedupeKey, status, publishedAt, lastError? }` |
+| createdAt / updatedAt | string | 首次创建与最近更新时间 |
+
+### answerMonitorBatches 上报批次流水（最多保留 1000 条）
+
+| 字段 | 说明 |
+| --- | --- |
+| id / attemptId / examId | 批次号、答卷、考试 |
+| count / accepted / created / updated / rejected / duplicates | 本批事件总数、接受数、新增记录数、更新数、拒绝数、幂等重放数 |
+| channel / receivedAt | `batch` / `single` / `final_flush` / `keepalive`；服务端接收时间 |
+
+### 站内消息主题 notice.answer_anomaly（notice-mq → 教师端通知插件）
+
+- 载荷：`attemptId/examId/examTitle/paperId`、`studentId/studentName/studentNo/dept`、`anomaly`（单条明细）、`anomalyCountForAttempt`、`riskLevel`、`source/sourceLabel`、`recordKey`、`title/content`、`dedupeKey=answer-anomaly:{attemptId}:{questionId}:{anomalyType}:{ruleId}`。
+- 教师端 `teacherNotices` 新增 `type='answer_anomaly'`：同一答卷合并为一条通知，`anomalies` 维护明细列表，`anomalyCount/anomalyTypes/latestAnomalyAt/riskLevel` 同步更新；已读后新异常到达重新置为未读。
+
+### 可配置阈值（`answerMonitor` 节 / `YJ_ANSWER_*`）
+
+| 配置项 | 默认 | 说明 |
+| --- | --- | --- |
+| `sameOptionStreakThreshold` | 5 | 客观题按试卷顺序连续同选同一选项达到该题数触发（`YJ_ANSWER_SAME_OPTION_STREAK`） |
+| `sameOptionDwellMs` | 120000 | 同一选择题保持同一选项超过该毫秒数触发；设 `0` 关闭（`YJ_ANSWER_SAME_OPTION_DWELL_MS`） |
+| `repeatMinLength` / `repeatCharRatio` | 3 / 0.8 | 无意义重复最短长度与单字符占比阈值（纯数字仅全同数字如 111 按单字符重复判定，避免误判 1000） |
+| `repeatPatternMinRepeats` / `repeatPatternMaxUnit` | 3 / 6 | 周期重复（如 abcabcabc）最少重复次数与最大周期长度 |
+| `gibberishKeywords` | 内置词表 | 无意义内容词表（不知道/不会/略/test/aaa/111 等，可配置） |
+| `mismatchMinLength` / `mismatchMinStemTerms` / `mismatchMaxOverlap` | 12 / 2 / 0 | 答案长度达到阈值且与题干/选项主题词重合数不超过上限时判定“明显不符”；另含选项字母写在简答题、照抄题干/其他题选项等高精度规则 |
+| `mismatchCheckOtherQuestions` | true | 是否校验“填了同卷其他题目的题干/选项内容” |
+| `notifyTeacher` | true | 关闭后仅落库不推送教师端（`YJ_ANSWER_NOTIFY_TEACHER=0`） |
+| `rateLimitPerMinute` / `maxEventsPerRequest` / `maxAnomaliesPerAttempt` | 120 / 50 / 100 | 限频、单请求事件上限、单答卷异常记录上限 |

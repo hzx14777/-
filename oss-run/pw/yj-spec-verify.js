@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 
 const BASE = 'http://127.0.0.1';
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/yj-spec';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/yj-spec';
 const PAGES = [
   ['/yj/hall', '考试大厅', '考试大厅'],
   ['/yj/wrong', '错题本', '错题本'],

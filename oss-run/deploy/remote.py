@@ -10,8 +10,31 @@
 """
 import os
 import sys
+from pathlib import Path
 
 import paramiko
+
+
+def load_env_file():
+    """读取同目录 .env（未入库，权限 600）；环境变量优先，不覆盖已有值。"""
+    env_file = Path(__file__).with_name(".env")
+    if not env_file.exists():
+        return
+    try:
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
+    except OSError:
+        pass
+
+
+load_env_file()
 
 HOST = os.environ.get("YJ_HOST", "8.134.60.240")
 PORT = int(os.environ.get("YJ_PORT", "22"))
@@ -60,7 +83,6 @@ def do_put(local, remote):
         total = os.path.getsize(local)
         sent = 0
         with open(local, "rb") as fsrc, sftp.open(remote, "wb") as fdst:
-            fdst.set_pipelined(True)
             while True:
                 chunk = fsrc.read(262144)
                 if not chunk:

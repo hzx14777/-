@@ -83,3 +83,15 @@
 
 - 其他平台可通过 `GET /api/v1/public/exam-pass?userId=`（免鉴权只读）获取某学生的 `passedExamIds` 与 `admissions`，供实训工坊解锁实践任务。
 - 平台间禁止直接读库，只允许经公开 API 或业务事件联动。
+
+## 11.6 站内消息队列主题（notice-mq，非跨平台业务事件）
+
+| 主题 | 触发 | 载荷要点 | 消费端 |
+| --- | --- | --- | --- |
+| `notice.exam_anomaly` | 管理员确认 AI 异常 | 考生/考试/异常摘要 | 教师端通知中心 |
+| `notice.wrong_overdue` | 错题重写逾期 | 考生/考试/逾期题 | 教师端通知中心 |
+| `notice.exam_cheat` | 页面切换检测第二次有效离开（作弊嫌疑，同时自动交卷并锁定作答） | 考生、考试、累计次数、首次/判定时间、触发方式、自动交卷标记与提交时间/成绩、来源「系统自动检测（页面切换）」、`dedupeKey=cheat:{attemptId}` | 管理员端收件箱 + 教师端通知中心（`exam_cheat` 类型） |
+| `notice.answer_anomaly` | 服务端校验通过异常作答事件（连续同选 / 长时间同选 / 无意义重复 / 答案与题目明显不符；含交卷兜底扫描） | 考生、考试、题目/作答时间/答案内容/异常类型/触发规则与指标、来源「系统自动检测（异常作答监测）」、`dedupeKey=answer-anomaly:{attemptId}:{questionId}:{anomalyType}:{ruleId}` | 教师端通知中心（`answer_anomaly` 类型，同一答卷合并为一条通知并维护 anomalies 明细；新异常重新置未读） |
+
+- 幂等键 `cheat:{attemptId}`：同一答卷只通知 1 条；第二次离开在服务端立即自动提交当前试卷并锁定作答（只执行一次），交卷后的离开事件不再计次、不再触发新通知。
+- 管理员撤销误报 / 教师确认作弊时，复核状态同步到两端收件箱（`revoked` / `reviewStatus`）。

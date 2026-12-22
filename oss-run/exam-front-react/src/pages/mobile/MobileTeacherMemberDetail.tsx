@@ -6,7 +6,9 @@ import { Avatar } from 'antd';
 import { HeartFilled, HeartOutlined, RobotOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import PageLoading from '../../components/PageLoading';
+import PageError from '../../components/PageError';
 import PageEmpty from '../../components/PageEmpty';
 
 export default function MobileTeacherMemberDetail() {
@@ -15,9 +17,15 @@ export default function MobileTeacherMemberDetail() {
   const [data, setData] = useState<any>(null);
   const [tab, setTab] = useState<'exam' | 'bank'>('exam');
 
+  const [loadError, setLoadError] = useState(false);
+
   const load = () => {
     if (!userId) return;
-    endpoints.v2TeacherMemberProfile(userId).then(setData).catch(() => {});
+    setLoadError(false);
+    endpoints
+      .v2TeacherMemberProfile(userId)
+      .then(setData)
+      .catch(() => setLoadError(true));
   };
 
   useEffect(() => {
@@ -25,7 +33,27 @@ export default function MobileTeacherMemberDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  if (!data) return <PageLoading tip="正在加载学员主页…" minHeight={280} />;
+  /* 服务端实时同步：该学员交卷、刷题、错题重写、阅卷确认或关注状态变化时，个人主页自动刷新 */
+  useSyncRefresh(
+    ['exam.submitted', 'exam.graded', 'exam.ai_scored', 'practice.submitted', 'wrong.submitted', 'teacher.follow'],
+    () => load()
+  );
+
+  if (!data) {
+    if (loadError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="学员主页加载失败"
+            description="请检查网络连接后重试"
+            onRetry={load}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载学员主页…" minHeight={280} />;
+  }
 
   const stu = data.student;
   const examHistory: any[] = data.examHistory || [];
@@ -59,7 +87,7 @@ export default function MobileTeacherMemberDetail() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 16, textAlign: 'center', padding: '10px 0', borderTop: '1px solid #f1f4f9', borderBottom: '1px solid #f1f4f9' }}>
           <div>
             <b style={{ fontSize: 20, color: '#111827' }}>{stu.bankDone}</b>
-            <div style={{ fontSize: 11.5, color: '#8c98ad' }}>累计刷题</div>
+            <div style={{ fontSize: 12, color: '#667386' }}>累计刷题</div>
           </div>
           <div>
             <b style={{ fontSize: 20, color: '#1677ff' }}>{stu.avgExamScore ?? '—'}</b>

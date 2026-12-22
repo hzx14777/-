@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a1729" />
+    <title>网络不可用 · 警院智慧考试平台</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex; align-items: center; justify-content: center;
+        padding: 24px; box-sizing: border-box;
+        background: linear-gradient(160deg, #0c1d33 0%, #0a1729 62%, #081320 100%);
+        color: #e6edf3;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        text-align: center;
+      }
+      .box { max-width: 320px; }
+      .mark { width: 56px; height: 64px; margin: 0 auto 18px; }
+      h1 { font-size: 19px; font-weight: 600; margin: 0 0 10px; letter-spacing: 0.2px; }
+      p { font-size: 13.5px; line-height: 1.7; color: #9fb0c8; margin: 0 0 22px; }
+      button {
+        min-height: 44px; padding: 0 22px; border: 0; border-radius: 8px;
+        background: #1657d6; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+      }
+      button:active { background: #1450c8; }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <svg class="mark" viewBox="0 0 26 30" fill="none" aria-hidden="true">
+        <path d="M13 1.5 24 6v8.2c0 7-4.7 12-11 14.3C6.7 26.2 2 21.2 2 14.2V6l11-4.5Z" stroke="#e6edf3" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="m8.6 14.6 3.1 3.1 6-6.3" stroke="#c89b3c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <h1>网络不可用</h1>
+      <p>当前设备未连接到网络，或服务暂时无法访问。请检查网络后重试；已打开的页面在恢复联网后可继续使用。</p>
+      <button type="button" onclick="location.reload()">重新加载</button>
+    </div>
+  </body>
+</html>

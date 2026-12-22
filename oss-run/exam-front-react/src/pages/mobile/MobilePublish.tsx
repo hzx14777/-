@@ -1,15 +1,18 @@
 /**
  * 管理员端：考试与题库发布中心（含题库预览 + 考卷预览 + 考试到时自动下发答案，无手动发答案按钮）
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { App as AntApp, Drawer } from 'antd';
 import { ClockCircleOutlined, EyeOutlined, UnlockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
+import { useSyncRefresh } from '../../contexts/sync';
 import { formatDateTime } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
+import PageError from '../../components/PageError';
 import PageEmpty from '../../components/PageEmpty';
 import { StatusTag } from '../../components';
+import { AdminFeedbackInbox } from '../../components/MobileSupport';
 
 export default function MobilePublish() {
   const nav = useNavigate();
@@ -20,19 +23,70 @@ export default function MobilePublish() {
 
   const [previewKind, setPreviewKind] = useState<'bank' | 'exam' | null>(null);
   const [previewData, setPreviewData] = useState<any>(null);
+  const [previewLoadingMore, setPreviewLoadingMore] = useState(false);
+  const previewReqRef = useRef(0);
 
-  const load = () => endpoints.v2AdminPublishHub().then(setHub).catch(() => {});
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const load = () => {
+    setLoadError(false);
+    endpoints
+      .v2AdminPublishHub()
+      .then(setHub)
+      .catch(() => setLoadError(true));
+  };
 
   useEffect(() => {
     load();
-  }, []);
+  }, [reloadKey]);
 
-  if (!hub) return <PageLoading tip="正在加载发布中心…" minHeight={280} />;
+  /* 服务端实时同步：其他管理员发布/下架试卷或题库、学员交卷后，发布中心数据自动刷新 */
+  useSyncRefresh(['exam.published', 'exam.status', 'bank.published', 'exam.submitted', 'exam.graded'], () => setReloadKey((k) => k + 1));
+
+  if (!hub) {
+    if (loadError) {
+      return (
+        <div className="m-card" style={{ padding: 14 }}>
+          <PageError
+            title="考试发布中心加载失败"
+            description="请检查网络连接后重试"
+            onRetry={() => setReloadKey((k) => k + 1)}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      );
+    }
+    return <PageLoading tip="正在加载发布中心…" minHeight={280} />;
+  }
 
   const stats = hub.stats || {};
   const banks: any[] = hub.banks || [];
   const exams: any[] = hub.exams || [];
   const pendingBanks = Math.max(0, (stats.bankCount || 0) - (stats.publishedBankCount || 0));
+
+  const previewItems: any[] = previewData?.items || [];
+  const previewLoaded = previewItems.length;
+  const previewTotal = Number(previewData?.total) || previewItems.length;
+  const previewHasMore = previewKind === 'bank' && previewLoaded < previewTotal;
+
+  /* 考卷预览：按实际题目动态统计各题型题量与总分（题量可调后不再固定 5/5/10/2 与 100 分） */
+  const EXAM_TYPE_META: { type: string; label: string }[] = [
+    { type: 'single', label: '单选' },
+    { type: 'multiple', label: '多选' },
+    { type: 'judge', label: '判断' },
+    { type: 'essay', label: '论述' }
+  ];
+  const examTypeStats = EXAM_TYPE_META.map(({ type, label }) => {
+    const rows = previewItems.filter((q) => q.type === type);
+    return {
+      type,
+      label,
+      count: rows.length,
+      score: rows.reduce((sum, q) => sum + (Number(q.score) || 0), 0)
+    };
+  }).filter((x) => x.count > 0);
+  const examPreviewTotalScore = examTypeStats.reduce((sum, x) => sum + x.score, 0);
 
   const toggleBank = (bank: any) => {
     const run = async () => {
@@ -58,30 +112,79 @@ export default function MobilePublish() {
     }
   };
 
+  const PREVIEW_PAGE_SIZE = 25;
+
+  const closePreview = () => {
+    previewReqRef.current += 1;
+    setPreviewLoadingMore(false);
+    setPreviewKind(null);
+  };
+
   const openBankPreview = async (bankId: string) => {
+    const reqId = previewReqRef.current + 1;
+    previewReqRef.current = reqId;
     setPreviewKind('bank');
     setPreviewData(null);
-    const r = await endpoints.v2PreviewBank(bankId, 'page=1&pageSize=25');
-    setPreviewData(r);
+    setPreviewLoadingMore(false);
+    try {
+      const r = await endpoints.v2PreviewBank(bankId, `page=1&pageSize=${PREVIEW_PAGE_SIZE}`);
+      if (previewReqRef.current === reqId) setPreviewData(r);
+    } catch {
+      if (previewReqRef.current === reqId) message.warning('题库预览加载失败，请重试');
+    }
+  };
+
+  /* 题库预览加载下一页：追加到已显示列表末尾，支持逐页看完整题库（如 420 题） */
+  const loadMoreBankPreview = async () => {
+    const bankId = previewData?.bank?.id;
+    if (!bankId || !previewData || previewLoadingMore) return;
+    const loaded = (previewData.items || []).length;
+    const total = Number(previewData.total) || 0;
+    if (loaded >= total) return;
+    const reqId = previewReqRef.current;
+    const nextPage = (Number(previewData.page) || 1) + 1;
+    setPreviewLoadingMore(true);
+    try {
+      const r = await endpoints.v2PreviewBank(bankId, `page=${nextPage}&pageSize=${PREVIEW_PAGE_SIZE}`);
+      if (previewReqRef.current !== reqId) return;
+      setPreviewData((prev: any) => {
+        if (!prev) return r;
+        return { ...r, items: [...(prev.items || []), ...((r && r.items) || [])] };
+      });
+    } catch {
+      if (previewReqRef.current === reqId) message.warning('加载更多题目失败，请重试');
+    } finally {
+      if (previewReqRef.current === reqId) setPreviewLoadingMore(false);
+    }
   };
 
   const openExamPreview = async (examId: string) => {
+    const reqId = previewReqRef.current + 1;
+    previewReqRef.current = reqId;
     setPreviewKind('exam');
     setPreviewData(null);
-    const r = await endpoints.v2PreviewExam(examId);
-    setPreviewData(r);
+    setPreviewLoadingMore(false);
+    try {
+      const r = await endpoints.v2PreviewExam(examId);
+      if (previewReqRef.current === reqId) setPreviewData(r);
+    } catch {
+      if (previewReqRef.current === reqId) message.warning('考卷预览加载失败，请重试');
+    }
   };
 
   return (
     <>
       <div className="zm-top">
-        <div className="zm-tabs">
-          <button type="button" className={`zm-tab${tab === 'banks' ? ' on' : ''}`} onClick={() => setTab('banks')}>
-            题库发放
-          </button>
-          <button type="button" className={`zm-tab${tab === 'exams' ? ' on' : ''}`} onClick={() => setTab('exams')}>
-            绑定周考
-          </button>
+        <div className="zm-top-row">
+          <div className="zm-tabs">
+            <button type="button" className={`zm-tab${tab === 'banks' ? ' on' : ''}`} onClick={() => setTab('banks')}>
+              题库发放
+            </button>
+            <button type="button" className={`zm-tab${tab === 'exams' ? ' on' : ''}`} onClick={() => setTab('exams')}>
+              绑定周考
+            </button>
+          </div>
+          <AdminFeedbackInbox />
         </div>
       </div>
 
@@ -173,7 +276,7 @@ export default function MobilePublish() {
             </div>
             <div className="kb-exam-meta">
               <span>绑定题库：{ex.bankTitle || '标准题库'}</span>
-              <span>22 题 · 100 分 · {ex.duration || 20} 分钟</span>
+              <span>{(ex.questionIds || []).length || 22} 题 · {ex.totalScore ?? 100} 分 · {ex.duration || 20} 分钟</span>
             </div>
             <div className="kb-exam-foot">
               <span className="kb-exam-time">
@@ -201,7 +304,7 @@ export default function MobilePublish() {
       {/* 题库 / 考卷全量预览抽屉 */}
       <Drawer
         open={!!previewKind}
-        onClose={() => setPreviewKind(null)}
+        onClose={closePreview}
         placement="bottom"
         height="85vh"
         title={
@@ -219,14 +322,24 @@ export default function MobilePublish() {
               <div className="m-card" style={{ padding: 12, fontSize: 12.5, color: '#4b5563' }}>
                 <div>绑定题库：<b>{previewData.exam.bankTitle}</b></div>
                 <div style={{ marginTop: 4 }}>
-                  标准结构：单选 5 题(20分) + 多选 5 题(30分) + 判断 10 题(20分) + 论述 2 题(30分) = 100 分 / 20 分钟
+                  试卷结构：
+                  {examTypeStats.map((s) => `${s.label} ${s.count} 题(${s.score}分)`).join(' + ')} = {examPreviewTotalScore} 分 /{' '}
+                  {previewData.exam.duration || 20} 分钟
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  题序：{previewData.exam.questionOrder === 'custom' ? '按发布时管理员排布固定（整卷 单选→多选→判断→论述，同题型内已打乱，全班同序）' : '默认题序（单选→多选→判断→论述）'}
                 </div>
                 <div style={{ marginTop: 4 }}>
                   答案开放策略：{previewData.exam.answerReleased ? '已到考试结束时间，系统已自动开放答案' : `将于 ${formatDateTime(previewData.exam.endAt)} 自动开放答案`}
                 </div>
               </div>
             )}
-            {(previewData.items || []).map((q: any, idx: number) => (
+            {previewKind === 'bank' && (
+              <div className="bank-preview-count">
+                共 {previewTotal} 题 · 已显示 {previewLoaded} 题
+              </div>
+            )}
+            {previewItems.map((q: any, idx: number) => (
               <div key={q.id || idx} className="m-card" style={{ padding: 13 }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
                   <span className="kb-tag blue">第 {q.no || idx + 1} 题</span>
@@ -249,6 +362,25 @@ export default function MobilePublish() {
                 </div>
               </div>
             ))}
+            {previewKind === 'bank' && (
+              <div className="bank-preview-more">
+                {previewHasMore ? (
+                  <button
+                    type="button"
+                    className="kb-pill-btn soft"
+                    disabled={previewLoadingMore}
+                    onClick={loadMoreBankPreview}
+                    style={{ height: 40, padding: '0 22px', fontSize: 13 }}
+                  >
+                    {previewLoadingMore
+                      ? '正在加载更多题目…'
+                      : `加载更多（还剩 ${previewTotal - previewLoaded} 题）`}
+                  </button>
+                ) : (
+                  <span>已显示全部 {previewTotal} 题</span>
+                )}
+              </div>
+            )}
           </>
         )}
       </Drawer>

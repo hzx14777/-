@@ -25,7 +25,9 @@ import { useSession } from '../contexts/session';
 import { activeMenuKey, matchRoute, menuItems, routeAllowedFor } from '../routes';
 import PageLoading from '../components/PageLoading';
 import ErrorResult from '../components/ErrorResult';
+import { SupportLauncher } from '../components/MobileSupport';
 import { endpoints } from '../api';
+import { useSyncRefresh } from '../contexts/sync';
 
 export default function MobileShell() {
   const { user, loading, hasPerm } = useSession();
@@ -36,9 +38,9 @@ export default function MobileShell() {
   const isAdmin = (user?.roles || []).includes('admin');
   const isTeacher = (user?.roles || []).includes('teacher') && !isAdmin;
 
-  /* 教师底栏未读通知小红点 */
-  useEffect(() => {
-    if (!user || !isTeacher) return;
+  /* 教师底栏未读通知小红点：首次 + 路由切换时刷新 */
+  const refreshUnread = () => {
+    if (!isTeacher) return;
     endpoints
       .v2TeacherNotices()
       .then((r: any) => {
@@ -46,7 +48,16 @@ export default function MobileShell() {
         setUnreadNotices(cnt);
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!user || !isTeacher) return;
+    refreshUnread();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, isTeacher, loc.pathname]);
+
+  /* 服务端实时同步：新通知到达 / 通知已读 / 异常复核后，底栏未读红点即时更新，无需刷新页面 */
+  useSyncRefresh(['notice.*', 'anomaly.*'], () => refreshUnread(), 200);
 
   if (loading && !user) return <PageLoading tip="正在校验登录状态…" minHeight={320} />;
   if (!user) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
@@ -73,7 +84,7 @@ export default function MobileShell() {
     loc.pathname === '/me'
       ? '我的'
       : loc.pathname === '/reports'
-        ? '历史解析报告'
+        ? '历史评分报告'
         : loc.pathname.startsWith('/practice/')
           ? '题库日常刷题'
           : loc.pathname.startsWith('/wrong/practice')
@@ -98,6 +109,8 @@ export default function MobileShell() {
     '/teacher-ai'
   ]);
   const isTopLevel = TOP_LEVEL_PATHS.has(loc.pathname);
+  /* 教师端首页（全班学情）「反馈问题」与学生端、管理员端统一放在右上角 */
+  const showFeedbackEntry = isTeacher && loc.pathname === '/teacher-overview';
 
   const handleBack = () => {
     if (window.history.length > 1) nav(-1);
@@ -107,7 +120,7 @@ export default function MobileShell() {
   return (
     <div className="m-shell">
       {!isHome && (
-        <header className="m-topbar kb-topbar">
+        <header className={`m-topbar kb-topbar${showFeedbackEntry ? ' kb-topbar-action' : ''}`}>
           {!isTopLevel ? (
             <button type="button" className="kb-top-btn" aria-label="返回" onClick={handleBack}>
               <LeftOutlined />
@@ -116,7 +129,13 @@ export default function MobileShell() {
             <span style={{ width: 36, flex: '0 0 auto' }} />
           )}
           <div className="m-title">{crumb}</div>
-          <span style={{ width: 36, flex: '0 0 auto' }} />
+          {showFeedbackEntry ? (
+            <div className="kb-topbar-feedback">
+              <SupportLauncher />
+            </div>
+          ) : (
+            <span style={{ width: 36, flex: '0 0 auto' }} />
+          )}
         </header>
       )}
 

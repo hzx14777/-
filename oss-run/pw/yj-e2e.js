@@ -1,6 +1,6 @@
 // 端到端联调：学生作答 → 交卷 → 教师阅卷确认 → 双达标与资格发放
 const { chromium } = require('playwright');
-const OUT = 'C:/Users/24243/Desktop/考试平台2/oss-run/shots/yj';
+const OUT = 'C:/Users/24243/Desktop/考试项目/oss-run/shots/yj';
 
 (async () => {
   const browser = await chromium.launch({ headless: true });

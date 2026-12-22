@@ -13,7 +13,7 @@ title YJ Smart Exam Platform - Launcher
 set "ROOT=%~dp0"
 set "BFF=%ROOT%yj-bff"
 set "LOG=%ROOT%run-logs"
-set "DIST=%ROOT%exam-platform-master\exam-front\dist"
+set "DIST=%ROOT%exam-front-react\dist"
 set "TASK=YJ-Exam-Platform"
 
 echo ============================================================
@@ -76,8 +76,12 @@ rem ---------- start ----------
 if not exist "%LOG%" mkdir "%LOG%"
 echo [2/3] service : starting ...
 
-powershell -NoProfile -Command "if (Get-ScheduledTask -TaskName '%TASK%' -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName '%TASK%'; exit 0 } else { exit 1 }"
-if errorlevel 1 goto fallback
+set "YJ_TASK_ROOT=%ROOT%"
+powershell -NoProfile -Command "$t = Get-ScheduledTask -TaskName '%TASK%' -ErrorAction SilentlyContinue; if (-not $t) { exit 1 }; $a = $t.Actions | Select-Object -First 1; $p = (([string]$a.Arguments) + ' ' + ([string]$a.WorkingDirectory)); if ($p.ToLower().Contains($env:YJ_TASK_ROOT.ToLower())) { Start-ScheduledTask -TaskName '%TASK%'; exit 0 } else { exit 2 }"
+if errorlevel 1 (
+  echo        scheduled task missing or pointing to another directory - use local run-bff.cmd
+  goto fallback
+)
 echo        via scheduled task "%TASK%"
 set /a n=0
 :wait_a

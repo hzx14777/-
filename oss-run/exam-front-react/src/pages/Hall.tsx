@@ -115,7 +115,7 @@ export default function Hall() {
     if (e.pendingAttemptId)
       return (
         <Button block={block} icon={<FileDoneOutlined />} onClick={() => nav(`/result/${e.pendingAttemptId}`)}>
-          待确认成绩
+          查看评分进度
         </Button>
       );
     if (e.bestAttemptId && e.bestScore !== null) {
@@ -302,8 +302,8 @@ export default function Hall() {
                       </>
                     ) : e.pendingAttemptId ? (
                       <>
-                        <b>待教师确认</b>
-                        <div>简答题确认后成绩生效</div>
+                        <b>AI 评分中</b>
+                        <div>完成后自动生成成绩</div>
                       </>
                     ) : (
                       <>

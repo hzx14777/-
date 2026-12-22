@@ -8,9 +8,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Typography } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { setAccess, setStoredUser } from '../api/request';
+import { applySessionPayload, clientCredentials, clientHeaders } from '../api/request';
 import { useSession } from '../contexts/session';
-import { appPath, stripBase } from '../env';
+import { appPath, config, stripBase } from '../env';
 import { PageLoading } from '../components';
 
 export default function GoogleCallback() {
@@ -23,6 +23,11 @@ export default function GoogleCallback() {
   useEffect(() => {
     if (ran.current) return;
     ran.current = true;
+    /* 壳形态（P1-07）：谷歌禁止内嵌 WebView 登录，App 内不提供该入口，直达本页也只给出明确提示 */
+    if (config.shell) {
+      setErr('App 内不支持谷歌登录，请返回登录页使用账号密码登录');
+      return;
+    }
     const ticket = params.get('ticket') || '';
     if (!ticket) {
       setErr('缺少登录票据，请返回登录页重试');
@@ -31,16 +36,15 @@ export default function GoogleCallback() {
     (async () => {
       try {
         /* 不走统一 request 封装：这里的失败要原地提示，而不是被踢回登录页 */
-        const res = await fetch('/api/v1/auth/google/exchange', {
+        const res = await fetch(`${config.apiBaseUrl}/api/v1/auth/google/exchange`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
+          headers: clientHeaders({ 'Content-Type': 'application/json' }),
+          credentials: clientCredentials(),
           body: JSON.stringify({ ticket })
         });
         const j = await res.json();
         if (j.code !== 'OK' || !j.data?.accessToken) throw new Error(j.message || '谷歌登录失败');
-        setAccess(j.data.accessToken);
-        setStoredUser(j.data.user);
+        await applySessionPayload(j.data);
         await reload();
         let back = stripBase(String(j.data.redirect || '/hall')) || '/hall';
         /* 教师端收敛：默认大厅对其不可见，落到考试管理 */
@@ -55,7 +59,7 @@ export default function GoogleCallback() {
 
   if (err) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+      <div className="yj-center-page is-column">
         <Typography.Text type="danger">{err}</Typography.Text>
         <Button type="primary" onClick={() => (window.location.href = appPath('/login'))}>
           返回登录页
@@ -65,7 +69,7 @@ export default function GoogleCallback() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div className="yj-center-page">
       <PageLoading tip="正在完成谷歌账号登录…" minHeight={200} />
     </div>
   );

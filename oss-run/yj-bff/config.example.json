@@ -6,7 +6,8 @@
     "所有空字符串 / false 都是有意的占位：填上真实值即启用，不需要改代码。"
   ],
   "appCode": "exam",
-  "platformKey": "请替换为与网关约定的应用密钥",
+  "platformKey": "",
+  "_platformKeyNote": "留空=关闭平台密钥直连（安全默认）。仅在内网直连联调时填强随机值；生产经网关调用请配置 gateway.signSecret，不要启用平台密钥直连。",
   "sso": {
     "mode": "mock",
     "baseUrl": "",
@@ -110,8 +111,64 @@
     "allowedClients": [],
     "autoPush": false,
     "retryEnabled": true,
-    "retryDelaysMs": [5000, 30000, 120000, 600000, 3600000],
+    "retryDelaysMs": [
+      5000,
+      30000,
+      120000,
+      600000,
+      3600000
+    ],
     "maxAttempts": 6,
     "reconcileEnabled": true
+  },
+  "proctor": {
+    "_readme": [
+      "考试防作弊 · 页面切换检测（方案 A）：离开阈值 0 秒，首次离开立即警告；第二次立即判作弊嫌疑并自动提交当前试卷、锁定作答，同时通知管理员端与教师端。",
+      "autoSubmitOnCheat=false 时保持旧行为（仅告警不交卷）；阈值可用 YJ_PROCTOR_* 环境变量覆盖。",
+      "mergeWindowMs / blurConfirmMs 默认 0（不做时间窗归并、失焦立即上报）；仅兼容旧客户端时才按需配置为正数。"
+    ],
+    "enabled": true,
+    "warnThreshold": 1,
+    "cheatThreshold": 2,
+    "autoSubmitOnCheat": true,
+    "mergeWindowMs": 0,
+    "blurConfirmMs": 0,
+    "heartbeatIntervalMs": 10000,
+    "heartbeatTimeoutMs": 25000,
+    "heartbeatSweepMs": 5000,
+    "rateLimitPerMinute": 120,
+    "maxEventsPerRequest": 200
+  },
+  "answerMonitor": {
+    "_readme": [
+      "学生端考试 · 异常作答监测：客户端埋点 + 服务端规则校验 + 教师端通知插件提醒。",
+      "阈值均可通过 YJ_ANSWER_* 环境变量覆盖；降低误报可调高 sameOptionStreakThreshold / sameOptionDwellMs / mismatchMinLength，或将 sameOptionDwellMs 设为 0 关闭停留检测。",
+      "notifyTeacher=false 时只落库不推送教师端；gibberishKeywords 为无意义内容词表。"
+    ],
+    "enabled": true,
+    "ruleVersion": "v1",
+    "sameOptionStreakThreshold": 5,
+    "sameOptionDwellMs": 120000,
+    "dwellCheckMs": 5000,
+    "textDebounceMs": 1500,
+    "flushIntervalMs": 15000,
+    "maxBatchSize": 20,
+    "repeatMinLength": 3,
+    "repeatCharRatio": 0.8,
+    "repeatPatternMinRepeats": 3,
+    "repeatPatternMaxUnit": 6,
+    "gibberishKeywords": [
+      "不知道", "不会", "不会做", "随便", "略", "略过", "呵呵", "哈哈", "哈哈哈", "啊啊啊",
+      "test", "tests", "aaa", "111", "1111", "asdf", "asdfgh", "qwerty", "123456", "12345678",
+      "abcdef", "瞎猜", "蒙的"
+    ],
+    "mismatchMinLength": 12,
+    "mismatchMinStemTerms": 2,
+    "mismatchMaxOverlap": 0,
+    "mismatchCheckOtherQuestions": true,
+    "rateLimitPerMinute": 120,
+    "maxEventsPerRequest": 50,
+    "maxAnomaliesPerAttempt": 100,
+    "notifyTeacher": true
   }
 }
