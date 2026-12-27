@@ -10,7 +10,8 @@ import { Button, Tag } from 'antd';
 import { LockOutlined, RightOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../../api';
-import { formatDateTime, formatDateTimeRange, formatPercent, formatScore } from '../../utils/format';
+import { useSyncRefresh } from '../../contexts/sync';
+import { formatDateTime, formatPercent, formatScore } from '../../utils/format';
 import { dict } from '../../constants/dictionary';
 import { useSession } from '../../contexts/session';
 import { StatusTag } from '../../components';
@@ -33,6 +34,23 @@ export default function MobileExamDetail() {
   const isStudent = !canSeeAdmission;
   const isAdminTester = !isStudent && (user?.roles || []).includes('admin');
   const canTakeExam = isStudent || isAdminTester;
+
+  /* 管理员发布新考试 / 调整考试时间后，详情页自动重新拉取（开始 / 截止时间与可考状态保持同步） */
+  useSyncRefresh(['exam.published', 'exam.status'], () => setReloadKey((k) => k + 1));
+
+  /* 到达开始时间或截止时间边界时自动刷新一次，按钮与状态无需手动刷新即可切换 */
+  useEffect(() => {
+    if (!d) return;
+    const nowMs = Date.now();
+    const marks = [d.startAt, d.endAt]
+      .map((v) => (v ? new Date(v).getTime() : NaN))
+      .filter((n) => Number.isFinite(n) && n > nowMs)
+      .sort((a, b) => a - b);
+    if (!marks.length) return;
+    const delay = Math.min(Math.max(marks[0] - nowMs + 300, 200), 2147483000);
+    const timer = window.setTimeout(() => setReloadKey((k) => k + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [d, reloadKey]);
 
   useEffect(() => {
     if (!examId) return;
@@ -92,6 +110,11 @@ export default function MobileExamDetail() {
       nav(`/answer/${d.ongoingAttemptId}`);
       return;
     }
+    /* 已交卷的非管理员学员：每人限作答一次（交卷后仅见分数，答案考试结束后开放），直接进入成绩页 */
+    if (!isAdminTester && d?.bestAttemptId) {
+      nav(`/result/${d.bestAttemptId}`);
+      return;
+    }
     setStarting(true);
     try {
       const r = await endpoints.startAttempt(examId!);
@@ -137,7 +160,7 @@ export default function MobileExamDetail() {
           ? '重新开始（管理员测试）'
           : '开始考试（管理员测试）'
         : d.bestAttemptId
-          ? '重新开始（取最高分）'
+          ? '已交卷 · 查看成绩'
           : '开始考试';
 
   return (
@@ -182,9 +205,13 @@ export default function MobileExamDetail() {
             <span>防作弊等级</span>
             <b>{dict('cheatLevel', d.rules?.cheatLevel).label}</b>
           </div>
-          <div className="m-field" style={{ gridColumn: '1 / -1' }}>
-            <span>开放时间</span>
-            <b style={{ fontSize: 12.5 }}>{formatDateTimeRange(d.startAt, d.endAt)}</b>
+          <div className="m-field">
+            <span>开始时间</span>
+            <b style={{ fontSize: 12.5 }}>{formatDateTime(d.startAt)}</b>
+          </div>
+          <div className="m-field">
+            <span>截止时间</span>
+            <b style={{ fontSize: 12.5 }}>{formatDateTime(d.endAt)}</b>
           </div>
         </div>
       </div>
@@ -271,7 +298,8 @@ export default function MobileExamDetail() {
           <li>两项同时满足才算通过</li>
           <li>
             题序{d.rules?.shuffleQuestion ? '随机' : '固定'} · {d.rules?.allowBacktrack ? '可回查修改' : '禁止回查'} ·{' '}
-            {d.rules?.answerPolicy === 'after_grading' ? '成绩生效后可见解析' : '交卷后可见解析'}
+            交卷后仅见分数，考试结束后开放答案与解析
+            {d.endAt ? `（${formatDateTime(d.endAt)}）` : ''}
           </li>
         </ul>
       </div>
@@ -331,7 +359,9 @@ export default function MobileExamDetail() {
                   ? '管理员测试开考：不校验学习进度，用于验证作答、交卷与判分链路；答卷按普通成绩记录并全程留痕。'
                   : ongoingId
                     ? '已为你保留进行中的答卷，进入后按剩余时间继续计时。'
-                    : '开考后计时立即开始，答案每 20 秒自动保存；切屏与复制粘贴会被记录（仅留痕，不阻断作答）。'}
+                    : d.bestAttemptId
+                      ? '本场考试已交卷，每人限作答一次；点击可查看成绩，标准答案与解析将在考试结束后开放。'
+                      : '开考后计时立即开始，答案每 20 秒自动保存；切屏与复制粘贴会被记录（仅留痕，不阻断作答）。'}
             </p>
             <Button type="primary" size="large" block loading={starting} disabled={!d.unlocked} onClick={start}>
               {actionLabel}

@@ -31,6 +31,61 @@ interface DemoUser {
   permissions: string[];
   perms: string[];
   password: string;
+  classId?: string | null;
+  classIds?: string[];
+  className?: string;
+  classNames?: string[];
+  createdAt?: string;
+  createdBy?: string;
+}
+
+/** 离线模式可选班级（与在线端一致：仅保留唯一教学班「26网安二区」，学员与教师均从该班选择） */
+const OFFLINE_CLASSES = [
+  { id: 'cls_2026_wa2', name: '26网安二区', dept: '26网安二区', organizationId: 'org_ns' }
+];
+
+const OFFLINE_ACCOUNT_RE = /^[\u4e00-\u9fa5A-Za-z0-9][\u4e00-\u9fa5A-Za-z0-9._-]{1,31}$/;
+
+function genOfflinePassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digit = '23456789';
+  const sym = '@#$%&*+=?';
+  const pick = (str: string) => str[Math.floor(Math.random() * str.length)];
+  const base = [pick(upper), pick(lower), pick(digit), pick(sym)];
+  const pool = upper + lower + digit + sym;
+  while (base.length < 14) base.push(pick(pool));
+  return base.join('');
+}
+
+/** 与在线端 auth.js checkPassword 保持一致的简单口令限制 */
+const OFFLINE_SIMPLE_PWD_RE = /^(?:yj@?2026|password|admin|123456)/i;
+
+function offlinePwdValid(v: string): boolean {
+  return (
+    v.length >= 10 &&
+    v.length <= 128 &&
+    /[a-z]/.test(v) &&
+    /[A-Z]/.test(v) &&
+    /[0-9]/.test(v) &&
+    /[^A-Za-z0-9]/.test(v) &&
+    !OFFLINE_SIMPLE_PWD_RE.test(v)
+  );
+}
+
+/** 离线角色默认权限（在线账号首次登录后缓存为本地离线身份时兜底） */
+function offlinePermissionsOf(role: string): string[] {
+  if (role === 'admin') {
+    return ['exam:read', 'exam:manage', 'exam:submit', 'record:read', 'question:read', 'question:create', 'doclib:read', 'grading:manage', 'stats:read', 'audit:read', 'user:manage'];
+  }
+  if (role === 'teacher') {
+    return ['course:read', 'chapter:read', 'exam:read', 'record:read', 'exam:manage', 'stats:read', 'score:push'];
+  }
+  return ['course:read', 'chapter:read', 'exam:read', 'exam:submit', 'record:read', 'wrongbook:manage', 'admission:read'];
+}
+
+function allDemoUsers(st: any): DemoUser[] {
+  return [...DEFAULT_USERS, ...((st && Array.isArray(st.customUsers) && st.customUsers) || [])];
 }
 
 const DEFAULT_USERS: DemoUser[] = [
@@ -42,11 +97,15 @@ const DEFAULT_USERS: DemoUser[] = [
     name: '张予安',
     realName: '张予安',
     studentNo: '2023011',
-    dept: '数据警务学院',
-    grade: '2023 级',
+    dept: '26网安二区',
+    grade: '2026 级',
     roles: ['student'],
     permissions: ['exam:read', 'exam:submit', 'record:read', 'wrongbook:manage'],
     perms: ['exam:read', 'exam:submit', 'record:read', 'wrongbook:manage'],
+    classId: 'cls_2026_wa2',
+    classIds: ['cls_2026_wa2'],
+    className: '26网安二区',
+    classNames: ['26网安二区'],
     password: '123456'
   },
   {
@@ -106,11 +165,11 @@ const DEFAULT_USERS: DemoUser[] = [
 ];
 
 const CLASS_ROSTER = [
-  { userId: 'u_stu_1', realName: '张予安', studentNo: '2023011', className: '25网二班', bio: '专注警务网络安全与实战考核' },
-  { userId: 'u_stu_2', realName: '李明轩', studentNo: '2023012', className: '25网二班', bio: '热爱渗透测试与漏洞复现' },
-  { userId: 'u_stu_3', realName: '王思远', studentNo: '2023013', className: '25网二班', bio: '努力补齐 Web 安全基础短板' },
-  { userId: 'u_stu_4', realName: '赵佳琪', studentNo: '2023014', className: '25网二班', bio: '系统梳理每周知识点与错题本' },
-  { userId: 'u_stu_5', realName: '陈志豪', studentNo: '2023015', className: '25网二班', bio: '关注协议分析与数据取证方向' }
+  { userId: 'u_stu_1', realName: '张予安', studentNo: '2023011', className: '26网安二区', bio: '专注警务网络安全与实战考核' },
+  { userId: 'u_stu_2', realName: '李明轩', studentNo: '2023012', className: '26网安二区', bio: '热爱渗透测试与漏洞复现' },
+  { userId: 'u_stu_3', realName: '王思远', studentNo: '2023013', className: '26网安二区', bio: '努力补齐 Web 安全基础短板' },
+  { userId: 'u_stu_4', realName: '赵佳琪', studentNo: '2023014', className: '26网安二区', bio: '系统梳理每周知识点与错题本' },
+  { userId: 'u_stu_5', realName: '陈志豪', studentNo: '2023015', className: '26网安二区', bio: '关注协议分析与数据取证方向' }
 ];
 
 /**
@@ -194,9 +253,10 @@ function normalizeAns(v: any): string {
     .toUpperCase();
 }
 
-function currentDemoUser(): DemoUser {
+function currentDemoUser(st?: any): DemoUser {
   const token = getAccess();
-  const matched = DEFAULT_USERS.find((u) => token === `offline_${u.id}`);
+  const state = st || loadState();
+  const matched = allDemoUsers(state).find((u) => token === `offline_${u.id}`);
   return matched || DEFAULT_USERS[0];
 }
 
@@ -207,10 +267,10 @@ export function offlineCurrentRole(): string {
 }
 
 function isAnswerReleased(exam: any): boolean {
-  if (!exam) return true;
-  if (exam.answerReleased) return true;
-  if (exam.endAt) return new Date(exam.endAt).getTime() <= Date.now();
-  return true;
+  /* 学员交卷后即可见分数，标准答案与解析在本场考试结束时间 endAt 到达后自动开放 */
+  if (!exam || !exam.endAt) return !!exam;
+  const endMs = new Date(exam.endAt).getTime();
+  return Number.isFinite(endMs) ? Date.now() >= endMs : true;
 }
 
 /** 标准周考题型结构：单选5题(20分) + 多选5题(30分) + 判断10题(20分) + 论述2题(30分) */
@@ -379,8 +439,8 @@ function buildReport(graded: boolean, totalScore: number, fullScore: number, gro
     ? passed
       ? '总分与知识点组均达标，双达标通过。'
       : notPassedGroupCount > 0
-        ? `还有 ${notPassedGroupCount} 个知识点组未达标，可再次作答。`
-        : '总分未达及格线，可再次作答。'
+        ? `还有 ${notPassedGroupCount} 个知识点组未达标；每人限作答一次，考试结束后可在成绩页查看答案与解析。`
+        : '总分未达及格线；每人限作答一次，考试结束后可在成绩页查看答案与解析。'
     : '答卷已提交，成绩待教师确认后生效。';
   return {
     version: 1,
@@ -408,7 +468,13 @@ function buildResultPayload(st: any, att: any, me: any) {
   const myIdx = lbRows.findIndex((x: any) => x.userId === me.id || x.studentNo === me.studentNo);
   const rank = myIdx >= 0 ? myIdx + 1 : 1;
   const beatPercent = lbRows.length > 1 ? Math.round(((lbRows.length - rank) / (lbRows.length - 1)) * 100) : 100;
-  const details = att.details || [];
+  const ex = (st.boundExams || []).find((e: any) => e.id === att.examId);
+  const released = isAnswerReleased(ex);
+  const details = (att.details || []).map((d: any) => ({
+    ...d,
+    answer: released ? d.answer : null,
+    analysis: released ? d.analysis : null
+  }));
   const fullScore = details.reduce((s: number, d: any) => s + Number(d.score || 0), 0) || 100;
   const groups = att.groups && att.groups.length
     ? att.groups
@@ -432,11 +498,12 @@ function buildResultPayload(st: any, att: any, me: any) {
     durationSec: att.durationSec,
     beatPercent,
     groups,
-    details,
-    report,
-    answersLocked: false
-  };
-}
+      details: released ? details : details.map((d: any) => ({ ...d, answer: null, myAnswer: null, analysis: null })),
+      report,
+      endAt: ex.endAt || null,
+      answersLocked: !released
+    };
+  }
 
 function buildAnomalyTimeline(a: any) {
   return [
@@ -495,7 +562,129 @@ function practiceOf(st: any, uid: string, bankId: string) {
       ...((flat && flat.correctIds) || [])
     ])
   );
-  return { answeredIds, correctIds };
+  const session = (flat && flat.session) || (nested && nested.session) || null;
+  return { answeredIds, correctIds, session };
+}
+
+/** 刷题会话答案清洗：只接受字符串 / 字符串数组并限制长度 */
+function cleanPracticeAnswer(v: any): any {
+  if (Array.isArray(v)) return v.slice(0, 20).map((x: any) => String(x ?? '').slice(0, 64));
+  if (v === null || v === undefined) return '';
+  return String(v).slice(0, 4000);
+}
+
+/** 历史进度（只有 practicedIds / correctIds）回填本轮做题痕迹，并把续刷位置定位到第一道未练的题 */
+function offlineLegacySession(st: any, me: any, bankId: string, pr: any) {
+  const qs = ((st.bankQuestions && st.bankQuestions[bankId]) || []).slice(0, 50);
+  const practiced = new Set<string>(pr.answeredIds || []);
+  const correct = new Set<string>(pr.correctIds || []);
+  const wrongByQid = new Map<string, any>();
+  (st.wrongRewrites || []).forEach((w: any) => {
+    if (!w || !w.qid) return;
+    if (w.userId !== me.id || (w.sourceType || 'bank') !== 'bank') return;
+    if (w.sourceId && w.sourceId !== bankId) return;
+    if (w.bankId && w.bankId !== bankId) return;
+    if (!wrongByQid.has(w.qid)) wrongByQid.set(w.qid, w);
+  });
+  const now = new Date().toISOString();
+  const answers: Record<string, any> = {};
+  const results: Record<string, any> = {};
+  let resumeIdx = -1;
+  qs.forEach((q: any, i: number) => {
+    if (!practiced.has(q.id)) {
+      if (resumeIdx < 0) resumeIdx = i;
+      return;
+    }
+    const ok = correct.has(q.id);
+    const isSubjective = q.type === 'essay' || q.type === 'short';
+    let myAns: any;
+    if (ok) {
+      if (!isSubjective && q.answer !== undefined) myAns = Array.isArray(q.answer) ? [...q.answer] : q.answer;
+    } else {
+      const w = wrongByQid.get(q.id);
+      if (w && w.myLastAnswer !== undefined && w.myLastAnswer !== null) myAns = w.myLastAnswer;
+    }
+    const stored = myAns !== undefined ? cleanPracticeAnswer(myAns) : '';
+    if (myAns !== undefined) answers[q.id] = stored;
+    results[q.id] = {
+      firstAnswer: stored,
+      firstCorrect: ok,
+      latestAnswer: stored,
+      latestCorrect: ok,
+      firstAt: now,
+      latestAt: now,
+      legacy: true
+    };
+  });
+  const total = qs.length;
+  const lastIndex = total ? (resumeIdx >= 0 ? resumeIdx : total - 1) : 0;
+  return {
+    lastQuestionId: (qs[lastIndex] && qs[lastIndex].id) || '',
+    lastIndex,
+    answers,
+    results,
+    clientAt: 0,
+    legacyBackfilled: true,
+    updatedAt: now
+  };
+}
+
+/** 读取（必要时按历史进度回填）本轮刷题会话；空 session 视为「已重置」，不再回填 */
+function offlineSessionOf(st: any, me: any, bankId: string, pr: any) {
+  const s = pr && pr.session;
+  if (s && typeof s === 'object' && !Array.isArray(s)) {
+    if (!s.answers || typeof s.answers !== 'object' || Array.isArray(s.answers)) s.answers = {};
+    if (!s.results || typeof s.results !== 'object' || Array.isArray(s.results)) s.results = {};
+    if (typeof s.lastIndex !== 'number' || !Number.isFinite(s.lastIndex) || s.lastIndex < 0) s.lastIndex = 0;
+    if (typeof s.lastQuestionId !== 'string') s.lastQuestionId = '';
+    if (typeof s.clientAt !== 'number' || !Number.isFinite(s.clientAt) || s.clientAt < 0) s.clientAt = 0;
+    return s;
+  }
+  return offlineLegacySession(st, me, bankId, pr);
+}
+
+/** 写回离线刷题进度（扁平键，保留本轮会话） */
+function writePracticeOf(st: any, uid: string, bankId: string, pr: any, session: any) {
+  st.practiceProgress = st.practiceProgress || {};
+  st.practiceProgress[`${uid}:${bankId}`] = {
+    answeredIds: Array.from(new Set<string>(pr.answeredIds || [])),
+    correctIds: Array.from(new Set<string>(pr.correctIds || [])),
+    session,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+/** 学员端题目接口返回的会话进度：只带当前题单内的答案与首次判定，参考答案仅对已作答题目下发 */
+function offlineProgressOut(session: any, qs: any[]) {
+  const qidSet = new Set<string>(qs.map((q: any) => q.id));
+  const answers: Record<string, any> = {};
+  Object.keys(session.answers || {}).forEach((qid) => {
+    if (qidSet.has(qid)) answers[qid] = session.answers[qid];
+  });
+  const results: Record<string, any> = {};
+  qs.forEach((q: any) => {
+    const r = session.results && session.results[q.id];
+    if (!r) return;
+    results[q.id] = {
+      correct: !!r.firstCorrect,
+      latestCorrect: r.latestCorrect !== undefined ? !!r.latestCorrect : !!r.firstCorrect,
+      answer: q.answer,
+      analysis: q.analysis || ''
+    };
+  });
+  let lastIndex = 0;
+  const byId = session.lastQuestionId ? qs.findIndex((q: any) => q.id === session.lastQuestionId) : -1;
+  if (byId >= 0) lastIndex = byId;
+  else if (Number.isInteger(session.lastIndex) && session.lastIndex >= 0) {
+    lastIndex = Math.max(0, Math.min(Math.max(0, qs.length - 1), session.lastIndex));
+  }
+  return {
+    lastQuestionId: (qs[lastIndex] && qs[lastIndex].id) || '',
+    lastIndex,
+    answers,
+    results,
+    resumed: Object.keys(results).length > 0
+  };
 }
 
 function publishedBanksOf(st: any): any[] {
@@ -604,9 +793,9 @@ function studentDerivedOf(st: any, stu: any, me: any) {
 export async function offlineLogin(account: string, password: string, redirect = '/hall') {
   const st = loadState();
   const key = account.trim();
-  const u = DEFAULT_USERS.find((x) => x.account.toLowerCase() === key.toLowerCase() || x.studentNo.toLowerCase() === key.toLowerCase());
+  const u = allDemoUsers(st).find((x) => x.account.toLowerCase() === key.toLowerCase() || String(x.studentNo || '').toLowerCase() === key.toLowerCase());
   if (!u) {
-    return { code: 'AUTH_REQUIRED', message: '账号不存在，请使用演示账号：2023011 / T1001 / admin', data: null };
+    return { code: 'AUTH_REQUIRED', message: '账号不存在，请检查账号或联系管理员', data: null };
   }
   const expectedPwd = (st.passwords && st.passwords[u.account]) || u.password;
   if (password !== expectedPwd) {
@@ -624,6 +813,94 @@ export async function offlineLogin(account: string, password: string, redirect =
   };
 }
 
+/**
+ * 在线账号首次登录后写入本地离线库，生成离线兼容身份（混合包方案 A）：
+ * - 登录时优先校验在线账号；成功后用该函数把服务端用户缓存为本地自定义用户；
+ * - 本地令牌形如 `offline_<id>`，离线引擎据此解析当前用户（角色 / 权限 / 班级与在线一致）；
+ * - 之后断网时该账号仍可离线登录，不再只依赖内置 3 个演示账号。
+ */
+export function offlineAdoptOnlineUser(account: string, password: string, profile: any): DemoUser {
+  const st = loadState();
+  const acc = String((profile && profile.account) || account || '').trim();
+  const roles: string[] =
+    Array.isArray(profile && profile.roles) && profile.roles.length
+      ? profile.roles.map((r: any) => String(r || '').trim()).filter(Boolean)
+      : [String((profile && profile.role) || 'student')];
+  const role = roles[0] || 'student';
+  const realName = String((profile && (profile.realName || profile.name)) || acc);
+  const rawId = String((profile && (profile.userId || profile.id)) || acc);
+  const existing = (st.customUsers || []).find(
+    (u: any) => u && String(u.account || '').toLowerCase() === acc.toLowerCase()
+  );
+  const id = (existing && existing.id) || `online_${rawId}`;
+  const classId = (profile && profile.classId) || null;
+  const classIds: string[] =
+    profile && Array.isArray(profile.classIds) && profile.classIds.length
+      ? profile.classIds.slice()
+      : classId
+        ? [String(classId)]
+        : [];
+  const classNames: string[] =
+    profile && Array.isArray(profile.classNames) && profile.classNames.length
+      ? profile.classNames.slice()
+      : profile && profile.className
+        ? [String(profile.className)]
+        : [];
+  const permissions: string[] =
+    profile && Array.isArray(profile.permissions) && profile.permissions.length
+      ? profile.permissions.slice()
+      : offlinePermissionsOf(role);
+  const user: DemoUser = {
+    id,
+    userId: id,
+    account: acc,
+    username: acc,
+    name: realName,
+    realName,
+    studentNo: (profile && profile.studentNo) || (role === 'student' ? acc : ''),
+    dept: (profile && profile.dept) || (role === 'student' ? classNames[0] || '' : role === 'teacher' ? '任课教师' : '教务处'),
+    grade: role === 'teacher' ? '教师' : role === 'admin' ? '管理员' : '学员',
+    roles,
+    permissions,
+    perms: permissions.slice(),
+    password,
+    classId,
+    classIds,
+    className: classNames[0] || '',
+    classNames,
+    createdAt: (existing && existing.createdAt) || (profile && profile.createdAt) || new Date().toISOString(),
+    createdBy: (existing && existing.createdBy) || 'online'
+  };
+  const rest = Array.isArray(st.customUsers) ? st.customUsers : [];
+  st.customUsers = [...rest.filter((u: any) => u && u.id !== id && String(u.account || '').toLowerCase() !== acc.toLowerCase()), user];
+  st.passwords = st.passwords || {};
+  st.passwords[acc] = password;
+  saveState(st);
+  return user;
+}
+
+/** 离线引擎：校验考试时间窗（起始 / 截止），缺省沿用「现在起 48 小时」 */
+function offlineScheduleOf(rawStart: any, rawEnd: any): { startAt: string; endAt: string; startMs: number; endMs: number } {
+  const hasStart = rawStart !== undefined && rawStart !== null && rawStart !== '';
+  const hasEnd = rawEnd !== undefined && rawEnd !== null && rawEnd !== '';
+  const startMs = hasStart ? new Date(rawStart).getTime() : Date.now();
+  if (hasStart && !Number.isFinite(startMs)) throw new Error('起始时间格式不正确，请重新选择');
+  let endMs = hasEnd ? new Date(rawEnd).getTime() : NaN;
+  if (hasEnd && !Number.isFinite(endMs)) throw new Error('截止时间格式不正确，请重新选择');
+  if (!Number.isFinite(endMs)) endMs = startMs + 48 * 3600 * 1000;
+  if (endMs <= startMs) throw new Error('截止时间必须晚于起始时间');
+  return { startAt: new Date(startMs).toISOString(), endAt: new Date(endMs).toISOString(), startMs, endMs };
+}
+
+/** 离线引擎：考试阶段（未开始 / 进行中 / 已结束） */
+function offlineExamPhase(ex: any, nowMs = Date.now()): 'upcoming' | 'ongoing' | 'ended' {
+  const startMs = ex && ex.startAt ? new Date(ex.startAt).getTime() : NaN;
+  const endMs = ex && ex.endAt ? new Date(ex.endAt).getTime() : NaN;
+  if (Number.isFinite(startMs) && nowMs < startMs) return 'upcoming';
+  if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
+  return 'ongoing';
+}
+
 export async function offlineApi(rawPath: string, opts: { method?: string; body?: any } = {}): Promise<any> {
   const method = (opts.method || 'GET').toUpperCase();
   const body = opts.body || {};
@@ -631,7 +908,7 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
   const url = new URL(`https://offline.local${rawPath.startsWith('/') ? rawPath : '/' + rawPath}`);
   const p = url.pathname;
   const st = loadState();
-  const me = currentDemoUser();
+  const me = currentDemoUser(st);
 
   /* ===== 基础会话与登录 ===== */
   if (p === '/api/v1/health') return { status: 'ok', mode: 'offline-demo' };
@@ -755,8 +1032,12 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
 
   /* ===== 学员端：首页、题库刷题、错题本 ===== */
   if (p === '/api/v1/hall') {
-    const exams = (st.boundExams || []).map((e: any) => {
+    const phaseNow = Date.now();
+    const exams = (st.boundExams || [])
+      .filter((e: any) => !e.archived && e.status !== 'archived' && e.status !== 'withdrawn')
+      .map((e: any) => {
       const ongoing = findOngoingAttempt(st, me.id, e.id);
+      const phase = offlineExamPhase(e, phaseNow);
       return {
         id: e.id,
         title: e.title,
@@ -766,16 +1047,18 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         duration: e.duration || 20,
         totalScore: 100,
         passLine: 60,
-        unlocked: true,
+        unlocked: phase === 'ongoing',
+        lockReason: phase === 'upcoming' ? '尚未到考试开始时间' : phase === 'ended' ? '考试已结束' : '',
         status: 'published',
         questionCount: 22,
         type: 'weekly',
         startAt: e.startAt,
         endAt: e.endAt,
+        phase,
         ongoingAttemptId: ongoing ? ongoing.id : undefined
       };
     });
-    return { exams };
+    return { exams, serverNow: new Date().toISOString() };
   }
 
   if (p === '/api/v1/v2/student/banks') {
@@ -800,7 +1083,9 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
             correctRate,
             weeklyExamId: boundEx?.id || null,
             weeklyExamTitle: boundEx?.title || null,
-            examDuration: boundEx?.duration || 20
+            examDuration: boundEx?.duration || 20,
+            examStartAt: boundEx?.startAt || null,
+            examEndAt: boundEx?.endAt || null
           };
         });
       return { id: c.id, name: c.name, chapters };
@@ -821,7 +1106,9 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     const limit = Number(url.searchParams.get('limit') || 50);
     const qs = ((st.bankQuestions && st.bankQuestions[bankId]) || []).slice(0, limit);
     const pr = practiceOf(st, me.id, bankId);
-    return { bank, questions: qs, progress: pr };
+    /* 恢复本轮刷题会话：上次所在题目 + 已作答题目的选择与判定（历史进度无 session 时按进度回填） */
+    const session = offlineSessionOf(st, me, bankId, pr);
+    return { bank, bankTitle: bank.title, questions: qs, progress: offlineProgressOut(session, qs) };
   }
 
   m = p.match(/^\/api\/v1\/v2\/student\/banks\/([\w-]+)\/practice$/);
@@ -836,21 +1123,64 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         ? String(body.answer || '').trim().length >= 10
         : normalizeAns(body.answer) === normalizeAns(q.answer);
 
-    /* checkOnly：只做判定核对，不写刷题进度与错题本（重选场景由页面调用） */
-    if (body.checkOnly) return { correct, answer: q.answer, analysis: q.analysis };
-
-    const pk = `${me.id}:${bankId}`;
     const prev = practiceOf(st, me.id, bankId);
-    st.practiceProgress = st.practiceProgress || {};
+    const session = offlineSessionOf(st, me, bankId, prev);
+    const ansClean = cleanPracticeAnswer(body.answer);
+    const clientAt = Number.isFinite(Number(body.clientAt)) && Number(body.clientAt) > 0 ? Number(body.clientAt) : 0;
+    const freshWrite = !(session.clientAt && clientAt && clientAt < session.clientAt);
+    const indexGiven = Number.isInteger(body.index) && body.index >= 0 ? Math.min(99999, body.index) : null;
+    const nowIso = new Date().toISOString();
+
+    /* checkOnly：只做判定核对，不写刷题进度与错题本（重选场景由页面调用）；仍保留最新选择与位置痕迹 */
+    if (body.checkOnly) {
+      if (freshWrite) {
+        const checked = session.results[q.id];
+        if (checked) {
+          checked.latestAnswer = ansClean;
+          checked.latestCorrect = correct;
+          checked.latestAt = nowIso;
+        }
+        session.answers[q.id] = ansClean;
+        if (indexGiven !== null) session.lastIndex = indexGiven;
+        session.lastQuestionId = q.id;
+        if (clientAt) session.clientAt = Math.max(session.clientAt || 0, clientAt);
+        session.updatedAt = nowIso;
+        writePracticeOf(st, me.id, bankId, prev, session);
+        saveState(st);
+      }
+      return { correct, answer: q.answer, analysis: q.analysis };
+    }
+
     const answered = new Set<string>(prev.answeredIds);
     const correctSet = new Set<string>(prev.correctIds);
     answered.add(q.id);
     if (correct) correctSet.add(q.id);
-    st.practiceProgress[pk] = {
-      answeredIds: Array.from(answered),
-      correctIds: Array.from(correctSet),
-      updatedAt: new Date().toISOString()
-    };
+    const nextPr = { answeredIds: Array.from(answered), correctIds: Array.from(correctSet) };
+
+    /* 首次作答写入本轮做题痕迹（首次判定口径不变；同题再次提交只更新最新选择） */
+    if (freshWrite) {
+      session.answers[q.id] = ansClean;
+      if (indexGiven !== null) session.lastIndex = indexGiven;
+      session.lastQuestionId = q.id;
+      if (clientAt) session.clientAt = Math.max(session.clientAt || 0, clientAt);
+      session.updatedAt = nowIso;
+      const existed = session.results[q.id];
+      if (!existed) {
+        session.results[q.id] = {
+          firstAnswer: ansClean,
+          firstCorrect: correct,
+          latestAnswer: ansClean,
+          latestCorrect: correct,
+          firstAt: nowIso,
+          latestAt: nowIso
+        };
+      } else {
+        existed.latestAnswer = ansClean;
+        existed.latestCorrect = correct;
+        existed.latestAt = nowIso;
+      }
+    }
+    writePracticeOf(st, me.id, bankId, nextPr, session);
 
     let addedToWrongBook = false;
     if (!correct) {
@@ -885,6 +1215,49 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     }
     saveState(st);
     return { correct, answer: q.answer, analysis: q.analysis, addedToWrongBook };
+  }
+
+  /* 刷题会话：保存退出前所在题目与作答 / 草稿（「继续刷题」恢复进度与做题痕迹）；DELETE 为「再刷一轮」清空本轮痕迹 */
+  m = p.match(/^\/api\/v1\/v2\/student\/banks\/([\w-]+)\/session$/);
+  if (m && (method === 'PUT' || method === 'POST' || method === 'DELETE')) {
+    const bankId = m[1];
+    const qsAll = (st.bankQuestions && st.bankQuestions[bankId]) || [];
+    const qidSet = new Set<string>(qsAll.map((q: any) => q.id));
+    const prev = practiceOf(st, me.id, bankId);
+    const nowIso = new Date().toISOString();
+    if (method === 'DELETE') {
+      writePracticeOf(st, me.id, bankId, prev, {
+        lastQuestionId: '',
+        lastIndex: 0,
+        answers: {},
+        results: {},
+        clientAt: 0,
+        resetAt: nowIso,
+        updatedAt: nowIso
+      });
+      saveState(st);
+      return { reset: true, updatedAt: nowIso };
+    }
+    const session = offlineSessionOf(st, me, bankId, prev);
+    const clientAt = Number.isFinite(Number(body.clientAt)) && Number(body.clientAt) > 0 ? Number(body.clientAt) : 0;
+    if (session.clientAt && clientAt && clientAt < session.clientAt) {
+      return { saved: false, stale: true, updatedAt: session.updatedAt || '' };
+    }
+    if (body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers)) {
+      Object.keys(body.answers)
+        .slice(0, 200)
+        .forEach((qid) => {
+          if (qidSet.has(qid)) session.answers[qid] = cleanPracticeAnswer(body.answers[qid]);
+        });
+    }
+    if (typeof body.lastQuestionId === 'string' && qidSet.has(body.lastQuestionId)) session.lastQuestionId = body.lastQuestionId;
+    const pos = Number.isInteger(body.lastIndex) ? body.lastIndex : Number.isInteger(body.index) ? body.index : null;
+    if (pos !== null && pos >= 0) session.lastIndex = Math.min(99999, pos);
+    if (clientAt) session.clientAt = Math.max(session.clientAt || 0, clientAt);
+    session.updatedAt = nowIso;
+    writePracticeOf(st, me.id, bankId, prev, session);
+    saveState(st);
+    return { saved: true, updatedAt: nowIso };
   }
 
   if (p === '/api/v1/v2/student/wrong-rewrites' && method === 'GET') {
@@ -929,6 +1302,7 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     const ex = (st.boundExams || []).find((e: any) => e.id === m![1]) || st.boundExams?.[0];
     const qs = getExamQuestions(st, ex);
     const ongoing = findOngoingAttempt(st, me.id, ex.id);
+    const phase = offlineExamPhase(ex);
     return {
       id: ex.id,
       title: ex.title,
@@ -942,11 +1316,12 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       totalScore: 100,
       passLine: 60,
       questionCount: qs.length,
-      unlocked: true,
-      lockReason: '',
+      unlocked: phase === 'ongoing',
+      lockReason: phase === 'upcoming' ? '尚未到考试开始时间' : phase === 'ended' ? '考试已结束' : '',
       lockType: '',
       startAt: ex.startAt,
       endAt: ex.endAt,
+      phase,
       ongoingAttemptId: ongoing ? ongoing.id : null,
       bestAttemptId: null,
       rules: {
@@ -957,7 +1332,13 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         cheatLevel: 'medium',
         cheatLeaveLimit: 2
       },
-      eligibility: { source: 'none', decision: 'allow', unlockThreshold: 0, progress: 100 },
+      eligibility: {
+        source: 'none',
+        decision: phase === 'ongoing' ? 'allow' : 'deny',
+        unlockThreshold: 0,
+        progress: 100,
+        message: phase === 'upcoming' ? '尚未到考试开始时间' : phase === 'ended' ? '考试已结束' : ''
+      },
       groups: examGroups(),
       history: [],
       typeDist: typeDistOf(qs),
@@ -970,11 +1351,16 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
   m = p.match(/^\/api\/v1\/exams\/([\w-]+)\/attempts$/);
   if (m && method === 'POST') {
     const ex = (st.boundExams || []).find((e: any) => e.id === m![1]) || st.boundExams?.[0];
+    const phase = offlineExamPhase(ex);
+    if (phase === 'upcoming') throw new Error('尚未到考试开始时间');
+    if (phase === 'ended') throw new Error('考试已结束');
     const existing = findOngoingAttempt(st, me.id, ex.id);
     if (existing) return { attemptId: existing.id, id: existing.id, resumed: true, status: 'answering' };
     const attemptId = `att_offline_${Date.now()}`;
     const qs = getExamQuestions(st, ex).map((q: any) => ({ ...q, qid: q.id }));
     st.attempts = st.attempts || {};
+    const exEnd = ex.endAt ? new Date(ex.endAt).getTime() : NaN;
+    const durEnd = Date.now() + (ex.duration || 20) * 60 * 1000;
     st.attempts[attemptId] = {
       id: attemptId,
       examId: ex.id,
@@ -985,7 +1371,7 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       userName: me.realName,
       duration: ex.duration || 20,
       startedAt: new Date().toISOString(),
-      deadlineAt: new Date(Date.now() + (ex.duration || 20) * 60 * 1000).toISOString(),
+      deadlineAt: new Date(Number.isFinite(exEnd) ? Math.min(durEnd, exEnd) : durEnd).toISOString(),
       questions: qs,
       answers: {},
       status: 'answering'
@@ -998,7 +1384,9 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
   if (m && method === 'GET') {
     const att = st.attempts?.[m[1]];
     if (!att) throw new Error('答卷不存在');
-    const deadlineMs = att.deadlineAt ? new Date(att.deadlineAt).getTime() : Date.now() + att.duration * 60 * 1000;
+    const attEx = (st.boundExams || []).find((e: any) => e.id === att.examId);
+    const dlList = [att.deadlineAt ? new Date(att.deadlineAt).getTime() : NaN, attEx && attEx.endAt ? new Date(attEx.endAt).getTime() : NaN].filter((x: number) => Number.isFinite(x));
+    const deadlineMs = dlList.length ? Math.min(...dlList) : Date.now() + att.duration * 60 * 1000;
     const questions = (att.questions || []).map((q: any) => ({
       qid: q.qid || q.id,
       id: q.id || q.qid,
@@ -1033,6 +1421,16 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
   if (m && method === 'PATCH') {
     const att = st.attempts?.[m[1]];
     if (att) {
+      if (att.status !== 'answering') throw new Error('答卷已提交，不能再修改答案');
+      const attEx = (st.boundExams || []).find((e: any) => e.id === att.examId);
+      const dlList = [att.deadlineAt ? new Date(att.deadlineAt).getTime() : NaN, attEx && attEx.endAt ? new Date(attEx.endAt).getTime() : NaN].filter((x: number) => Number.isFinite(x));
+      const deadMs = dlList.length ? Math.min(...dlList) : NaN;
+      if (Number.isFinite(deadMs) && Date.now() >= deadMs) {
+        att.submitCause = 'deadline_auto';
+        att.autoSubmitted = true;
+        saveState(st);
+        throw new Error('考试时间已到，已不能再作答');
+      }
       att.answers = { ...(att.answers || {}), ...(body.answers || {}) };
       saveState(st);
     }
@@ -1049,7 +1447,17 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     if (att.status !== 'answering') {
       return { attemptId: att.id, id: att.id, totalScore: att.totalScore, status: att.status, message: '已交卷', already: true };
     }
-    att.answers = { ...(att.answers || {}), ...(body.answers || {}) };
+    /* 超过截止时间：忽略客户端随交卷提交的迟到答案，只按截止前已保存的答案判分 */
+    const attEx = (st.boundExams || []).find((e: any) => e.id === att.examId);
+    const dlList = [att.deadlineAt ? new Date(att.deadlineAt).getTime() : NaN, attEx && attEx.endAt ? new Date(attEx.endAt).getTime() : NaN].filter((x: number) => Number.isFinite(x));
+    const deadMs = dlList.length ? Math.min(...dlList) : NaN;
+    const deadlineExpired = Number.isFinite(deadMs) && Date.now() >= deadMs;
+    if (deadlineExpired) {
+      att.submitCause = 'deadline_auto';
+      att.autoSubmitted = true;
+    } else {
+      att.answers = { ...(att.answers || {}), ...(body.answers || {}) };
+    }
     let totalScore = 0;
     let objScore = 0;
     let objFull = 0;
@@ -1155,7 +1563,15 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     else st.leaderboard.push(lbRow);
 
     saveState(st);
-    return { attemptId: att.id, id: att.id, totalScore, status: 'graded', message: '已交卷' };
+    return {
+      attemptId: att.id,
+      id: att.id,
+      totalScore,
+      status: 'graded',
+      deadlineExpired,
+      autoSubmitted: !!att.autoSubmitted,
+      message: deadlineExpired ? '考试时间已到，已按截止前保存的答案自动交卷' : '已交卷'
+    };
   }
 
   /* ===== 历史评分报告（/api/v1/records，1.3.0 起替代旧 V2 演示报告） ===== */
@@ -1332,6 +1748,7 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       };
     });
     const groups = [{ id: 'g1', name: ex.chapterName || '核心知识点', rate: totalScore / 100, threshold: 0.6, passed: totalScore >= 60 }];
+    const released = isAnswerReleased(ex);
     const report = buildReport(true, totalScore, 100, groups, details);
     return {
       attemptId: id,
@@ -1351,13 +1768,14 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       durationSec: mine.durationSec || 965,
       beatPercent,
       groups,
-      details,
-      report,
-      answersLocked: false
-    };
-  }
+    details,
+    report,
+    endAt: ex ? ex.endAt : null,
+    answersLocked: !released
+  };
+}
 
-  /* ===== 管理员端：方案题库 / 发布组卷 / 异常分析 ===== */
+/* ===== 管理员端：方案题库 / 发布组卷 / 异常分析 ===== */
   if (p === '/api/v1/v2/admin/publish-hub') {
     const withTypeCounts = url.searchParams.get('typeCounts') === '1';
     const banks = (st.banks || []).map((b: any) =>
@@ -1589,7 +2007,17 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
 
   /* 试卷库（离线）：生成试卷移交入库 → 预览 / 发布 */
   if (p === '/api/v1/v2/admin/exams/library' && method === 'GET') {
-    const items = ((st.paperLibrary || []) as any[]).map((e) => ({
+    const statusFilter = String(url.searchParams.get('status') || 'active').trim();
+    const active = ((st.paperLibrary || []) as any[]).filter((e) => !(e.deleted || e.status === 'deleted'));
+    const picked =
+      statusFilter === 'all'
+        ? active
+        : statusFilter === 'archived'
+          ? active.filter((e) => e.status === 'archived')
+          : statusFilter === 'draft' || statusFilter === 'published'
+            ? active.filter((e) => (e.status || 'draft') === statusFilter)
+            : active.filter((e) => e.status !== 'archived');
+    const items = picked.map((e) => ({
       id: e.id,
       title: e.title,
       bankId: e.bankId,
@@ -1600,12 +2028,23 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       totalScore: e.totalScore,
       duration: e.duration || 20,
       status: e.status || 'draft',
+      startAt: e.startAt || '',
+      endAt: e.endAt || '',
       createdAt: e.createdAt,
       publishedAt: e.publishedAt || '',
       publishedExamId: e.publishedExamId || '',
-      publishedExamTitle: e.publishedExamTitle || ''
+      publishedExamTitle: e.publishedExamTitle || '',
+      archivedAt: e.archivedAt || '',
+      archivedFrom: e.archivedFrom || '',
+      withdrawnAt: e.withdrawnAt || ''
     }));
-    return { items, total: items.length, draftCount: items.filter((x) => x.status !== 'published').length };
+    return {
+      items,
+      total: items.length,
+      draftCount: active.filter((e) => (e.status || 'draft') === 'draft').length,
+      publishedCount: active.filter((e) => e.status === 'published').length,
+      archivedCount: active.filter((e) => e.status === 'archived').length
+    };
   }
 
   if (p === '/api/v1/v2/admin/exams/library' && method === 'POST') {
@@ -1668,6 +2107,8 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         unitScores
       },
       status: 'draft',
+      startAt: '',
+      endAt: '',
       createdAt: new Date().toISOString(),
       publishedAt: '',
       publishedExamId: '',
@@ -1687,6 +2128,8 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         totalScore: entry.totalScore,
         duration: entry.duration,
         status: entry.status,
+        startAt: entry.startAt || '',
+        endAt: entry.endAt || '',
         createdAt: entry.createdAt,
         publishedAt: '',
         publishedExamId: '',
@@ -1698,7 +2141,7 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
   m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)$/);
   if (m && method === 'GET') {
     const entry = ((st.paperLibrary || []) as any[]).find((x) => x.id === m![1]);
-    if (!entry) throw new Error('试卷不存在');
+    if (!entry || entry.deleted || entry.status === 'deleted') throw new Error('试卷不存在或已删除');
     const allBankQs: any[] = (st.bankQuestions && st.bankQuestions[entry.bankId]) || [];
     const byId = new Map<string, any>(allBankQs.map((q: any) => [q.id, q]));
     const wrongFreq = new Map<string, number>();
@@ -1732,6 +2175,8 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         totalScore: entry.totalScore,
         duration: entry.duration || 20,
         status: entry.status || 'draft',
+        startAt: entry.startAt || '',
+        endAt: entry.endAt || '',
         createdAt: entry.createdAt,
         publishedAt: entry.publishedAt || '',
         publishedExamId: entry.publishedExamId || '',
@@ -1745,10 +2190,12 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
   m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)\/publish$/);
   if (m && method === 'POST') {
     const entry = ((st.paperLibrary || []) as any[]).find((x) => x.id === m![1]);
-    if (!entry) throw new Error('试卷不存在');
+    if (!entry || entry.deleted || entry.status === 'deleted') throw new Error('试卷不存在或已删除');
+    if (entry.status === 'archived') throw new Error('该试卷已归档，请先撤回归档后再发布');
     if (entry.status === 'published') throw new Error('该试卷已发布，无需重复发布');
     const bank = (st.banks || []).find((b: any) => b.id === entry.bankId);
     if (!bank) throw new Error('来源题库不存在，无法发布该试卷');
+    const sched = offlineScheduleOf(body.startAt, body.endAt);
     const newExam = {
       id: `v2ex_offline_${Date.now()}`,
       bankId: bank.id,
@@ -1766,8 +2213,8 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       questionIds: entry.questionIds,
       questionOrder: 'custom',
       shuffleQuestion: false,
-      startAt: new Date().toISOString(),
-      endAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+      startAt: sched.startAt,
+      endAt: sched.endAt,
       createdAt: new Date().toISOString()
     };
     st.boundExams = [newExam, ...(st.boundExams || [])];
@@ -1775,6 +2222,8 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     entry.publishedAt = newExam.createdAt;
     entry.publishedExamId = newExam.id;
     entry.publishedExamTitle = newExam.title;
+    entry.startAt = sched.startAt;
+    entry.endAt = sched.endAt;
     saveState(st);
     return {
       item: {
@@ -1788,6 +2237,8 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         totalScore: entry.totalScore,
         duration: entry.duration || 20,
         status: entry.status,
+        startAt: entry.startAt,
+        endAt: entry.endAt,
         createdAt: entry.createdAt,
         publishedAt: entry.publishedAt,
         publishedExamId: entry.publishedExamId,
@@ -1796,6 +2247,145 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       exam: newExam,
       composition: entry.composition
     };
+  }
+
+  const offlineLibraryAttempts = (entry: any): number => {
+    if (!entry || !entry.publishedExamId) return 0;
+    return Object.values(st.attempts || {}).filter((a: any) => a && a.examId === entry.publishedExamId).length;
+  };
+
+  const offlineLibrarySummary = (e: any) => ({
+    id: e.id,
+    title: e.title,
+    bankId: e.bankId,
+    bankTitle: e.bankTitle,
+    courseName: e.courseName || '',
+    chapterName: e.chapterName || '',
+    questionCount: e.questionCount || (e.questionIds || []).length,
+    totalScore: e.totalScore,
+    duration: e.duration || 20,
+    status: e.status || 'draft',
+    startAt: e.startAt || '',
+    endAt: e.endAt || '',
+    createdAt: e.createdAt,
+    publishedAt: e.publishedAt || '',
+    publishedExamId: e.publishedExamId || '',
+    publishedExamTitle: e.publishedExamTitle || '',
+    archivedAt: e.archivedAt || '',
+    archivedFrom: e.archivedFrom || '',
+    withdrawnAt: e.withdrawnAt || ''
+  });
+
+  /* 试卷库（离线）· 调整已发布试卷的考试时间：同步更新学生端考试与进行中答卷截止 */
+  m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)\/schedule$/);
+  if (m && method === 'PATCH') {
+    const entry = ((st.paperLibrary || []) as any[]).find((x) => x.id === m![1]);
+    if (!entry || entry.deleted || entry.status === 'deleted') throw new Error('试卷不存在或已删除');
+    if (entry.status !== 'published' || !entry.publishedExamId) throw new Error('仅已发布的试卷可以调整考试时间');
+    if (!body.startAt || !body.endAt) throw new Error('请设置考试开始时间和截止时间');
+    const sched = offlineScheduleOf(body.startAt, body.endAt);
+    entry.startAt = sched.startAt;
+    entry.endAt = sched.endAt;
+    const boundExam = (st.boundExams || []).find((e: any) => e.id === entry.publishedExamId);
+    let adjustedAttempts = 0;
+    if (boundExam) {
+      boundExam.startAt = sched.startAt;
+      boundExam.endAt = sched.endAt;
+      const durationMin = Number(boundExam.duration) || 20;
+      Object.values(st.attempts || {}).forEach((a: any) => {
+        if (!a || a.examId !== boundExam.id || a.status !== 'answering') return;
+        const startMs = new Date(a.startedAt || Date.now()).getTime();
+        const durEndMs = Number.isFinite(startMs) ? startMs + durationMin * 60000 : sched.endMs;
+        a.deadlineAt = new Date(Math.min(durEndMs, sched.endMs)).toISOString();
+        adjustedAttempts += 1;
+      });
+    }
+    saveState(st);
+    return {
+      item: offlineLibrarySummary(entry),
+      exam: { id: entry.publishedExamId, startAt: sched.startAt, endAt: sched.endAt, adjustedAttempts }
+    };
+  }
+
+  /* 试卷库（离线）· 撤回发布：无答卷时撤下考试并退回待发布 */
+  m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)\/withdraw$/);
+  if (m && method === 'POST') {
+    const entry = ((st.paperLibrary || []) as any[]).find((x) => x.id === m![1]);
+    if (!entry || entry.deleted || entry.status === 'deleted') throw new Error('试卷不存在或已删除');
+    if (entry.status === 'archived') throw new Error('该试卷已归档，请先撤回归档后再重新发布');
+    if (entry.status !== 'published') throw new Error('该试卷尚未发布，无需撤回');
+    const attempts = offlineLibraryAttempts(entry);
+    if (attempts > 0) throw new Error(`该试卷已有 ${attempts} 份答卷，不能撤回，请改为归档（保留成绩）`);
+    if (entry.publishedExamId) {
+      st.boundExams = (st.boundExams || []).filter((e: any) => e.id !== entry.publishedExamId);
+    }
+    entry.status = 'draft';
+    entry.publishedAt = '';
+    entry.publishedExamId = '';
+    entry.publishedExamTitle = '';
+    entry.withdrawnAt = new Date().toISOString();
+    saveState(st);
+    return { item: offlineLibrarySummary(entry) };
+  }
+
+  /* 试卷库（离线）· 归档：移出正常列表，已发布考试从学生端下架，历史答卷保留 */
+  m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)\/archive$/);
+  if (m && method === 'POST') {
+    const entry = ((st.paperLibrary || []) as any[]).find((x) => x.id === m![1]);
+    if (!entry || entry.deleted || entry.status === 'deleted') throw new Error('试卷不存在或已删除');
+    if (entry.status === 'archived') throw new Error('该试卷已归档，无需重复归档');
+    const fromStatus = entry.status || 'draft';
+    let examArchived = false;
+    if (entry.publishedExamId) {
+      const exam = (st.boundExams || []).find((e: any) => e.id === entry.publishedExamId);
+      if (exam && exam.status !== 'archived') {
+        exam.status = 'archived';
+        examArchived = true;
+      }
+    }
+    entry.status = 'archived';
+    entry.archivedAt = new Date().toISOString();
+    entry.archivedFrom = fromStatus;
+    saveState(st);
+    return { item: offlineLibrarySummary(entry), examArchived };
+  }
+
+  /* 试卷库（离线）· 撤回归档：恢复到待发布，重新出现在正常列表 */
+  m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)\/restore$/);
+  if (m && method === 'POST') {
+    const entry = ((st.paperLibrary || []) as any[]).find((x) => x.id === m![1]);
+    if (!entry || entry.deleted || entry.status === 'deleted') throw new Error('试卷不存在或已删除');
+    if (entry.status !== 'archived') throw new Error('该试卷未归档，无需撤回归档');
+    entry.status = 'draft';
+    entry.archivedAt = '';
+    entry.archivedFrom = '';
+    entry.publishedAt = '';
+    entry.publishedExamId = '';
+    entry.publishedExamTitle = '';
+    saveState(st);
+    return { item: offlineLibrarySummary(entry) };
+  }
+
+  /* 试卷库（离线）· 删除（软删除）：正常列表与详情不再返回；有答卷时禁止删除 */
+  m = p.match(/^\/api\/v1\/v2\/admin\/exams\/library\/([\w-]+)$/);
+  if (m && method === 'DELETE') {
+    const entry = ((st.paperLibrary || []) as any[]).find((x) => x.id === m![1]);
+    if (!entry || entry.deleted || entry.status === 'deleted') throw new Error('试卷不存在或已删除');
+    const attempts = offlineLibraryAttempts(entry);
+    if (attempts > 0) throw new Error(`该试卷已有 ${attempts} 份答卷，不能删除，请使用归档保留成绩`);
+    const fromStatus = entry.status || 'draft';
+    if (entry.publishedExamId) {
+      st.boundExams = (st.boundExams || []).filter((e: any) => e.id !== entry.publishedExamId);
+      st.attempts = Object.fromEntries(
+        Object.entries(st.attempts || {}).filter(([, a]: [string, any]) => !a || a.examId !== entry.publishedExamId)
+      );
+    }
+    entry.status = 'deleted';
+    entry.deleted = true;
+    entry.deletedAt = new Date().toISOString();
+    entry.deletedFrom = fromStatus;
+    saveState(st);
+    return { id: entry.id, deleted: true };
   }
 
   /* 兼容旧调用：直接按默认题序组卷并发布（不再自动打乱） */
@@ -1862,7 +2452,13 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
 
   if ((p === '/api/v1/v2/admin/anomalies' || p === '/api/v1/v2/teacher/anomalies') && method === 'GET') {
     const eid = url.searchParams.get('examId') || 'ALL';
-    const allAnom = (st.anomalies || []).map((a: any) => ({ ...a, timeline: a.timeline || buildAnomalyTimeline(a) }));
+    const allAnom = (st.anomalies || []).map((a: any) => ({
+      ...a,
+      /* 与在线 BFF 一致：显式已读/未读落库返回布尔值；历史记录未落库返回 null，由前端按通知已读或处置状态推断 */
+      read: a.read !== undefined ? !!a.read : null,
+      readAt: a.readAt || null,
+      timeline: a.timeline || buildAnomalyTimeline(a)
+    }));
     const exams = (st.boundExams || []).map((ex: any) => ({
       id: ex.id,
       title: ex.title,
@@ -1892,6 +2488,37 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     };
   }
 
+  /* 管理员端异常通知：单条已读切换 / 全部已读（与在线 BFF 同语义） */
+  if (p === '/api/v1/v2/admin/anomalies/read-all' && method === 'POST') {
+    const at = new Date().toISOString();
+    let updated = 0;
+    let changed = 0;
+    (st.anomalies || []).forEach((a: any) => {
+      const wasRead = a.read !== undefined ? !!a.read : a.status !== 'pending_confirm';
+      if (!wasRead) updated += 1;
+      if (a.read !== true || !a.readAt) {
+        a.read = true;
+        if (!a.readAt) a.readAt = at;
+        changed += 1;
+      }
+    });
+    if (changed) saveState(st);
+    return {
+      updated,
+      unreadCount: (st.anomalies || []).filter((a: any) => !(a.read !== undefined ? !!a.read : a.status !== 'pending_confirm')).length
+    };
+  }
+  m = p.match(/^\/api\/v1\/v2\/admin\/anomalies\/([\w-]+)\/read$/);
+  if (m && method === 'POST') {
+    const a = (st.anomalies || []).find((x: any) => x.id === m![1]);
+    if (!a) throw new Error('异常记录不存在');
+    const wantRead = !(body && body.read === false);
+    a.read = wantRead;
+    a.readAt = wantRead ? a.readAt || new Date().toISOString() : null;
+    saveState(st);
+    return { id: a.id, read: wantRead, readAt: a.readAt };
+  }
+
   m = p.match(/^\/api\/v1\/v2\/admin\/anomalies\/([\w-]+)\/confirm$/);
   if (m && method === 'POST') {
     const a = (st.anomalies || []).find((x: any) => x.id === m![1]);
@@ -1900,6 +2527,9 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     a.status = body.action === 'send_teacher' ? 'sent_to_teacher' : 'dismissed';
     if (body.action === 'send_teacher') a.feedbackNote = note;
     a.timeline = buildAnomalyTimeline(a);
+    /* 管理员已核实处置：异常通知同步记为已读 */
+    a.read = true;
+    if (!a.readAt) a.readAt = new Date().toISOString();
     if (body.action === 'send_teacher') {
       st.teacherNotices = st.teacherNotices || [];
       st.teacherNotices.unshift({
@@ -2162,7 +2792,7 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         .join('、');
       report = {
         mode: 'report',
-        title: '25网二班全班学情分析',
+        title: '26网安二区全班学情分析',
         summary: `全班共 ${CLASS_ROSTER.length} 名学员，周考参考率 ${examRate}%，全班平均分 ${clsAvg} 分${topRows ? `；当前高分学员：${topRows}` : ''}。`,
         metrics: [
           { label: '班级均分', value: `${clsAvg}分` },
@@ -2196,17 +2826,158 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     return { items, unreadCount: items.filter((x: any) => !x.read).length };
   }
 
+  if (p === '/api/v1/v2/teacher/notices/read-all' && method === 'POST') {
+    const items = st.teacherNotices || [];
+    const at = new Date().toISOString();
+    let updated = 0;
+    items.forEach((x: any) => {
+      if (!x.read) {
+        x.read = true;
+        if (!x.readAt) x.readAt = at;
+        updated += 1;
+      }
+    });
+    if (updated) saveState(st);
+    return { updated, unreadCount: items.filter((x: any) => !x.read).length };
+  }
   m = p.match(/^\/api\/v1\/v2\/teacher\/notices\/([\w-]+)\/read$/);
   if (m && method === 'POST') {
     const item = (st.teacherNotices || []).find((x: any) => x.id === m![1]);
-    if (item) item.read = true;
-    saveState(st);
-    return { ok: true };
+    if (item) {
+      const wantRead = !(body && body.read === false);
+      item.read = wantRead;
+      item.readAt = wantRead ? item.readAt || new Date().toISOString() : null;
+      saveState(st);
+    }
+    return { ok: true, id: m[1], read: item ? !!item.read : false };
   }
 
   if (p === '/api/v1/v2/telemetry/event') return { ok: true };
   if (p === '/api/v1/v2/middleware/status') {
     return { redis: { mode: 'offline-local', hitRate: 96 }, mq: { pending: 0, delivered: (st.teacherNotices || []).length } };
+  }
+
+  /* ===== 管理员端：创建学员 / 教师账号（离线模式与在线端同口径） ===== */
+  if (p === '/api/v1/v2/admin/account-options' && method === 'GET') {
+    if (!(me.roles || []).includes('admin')) throw new Error('仅管理员可执行该操作');
+    const defaultClassId = OFFLINE_CLASSES[0].id;
+    return {
+      classes: OFFLINE_CLASSES.map((c) => ({
+        ...c,
+        studentCount: allDemoUsers(st).filter((u) => u.roles.includes('student') && u.classId === c.id).length,
+        teacherCount: allDemoUsers(st).filter((u) => u.roles.includes('teacher') && ((u.classIds || []).includes(c.id) || u.classId === c.id)).length
+      })),
+      adminClassId: defaultClassId,
+      defaultClassId,
+      roles: [
+        { value: 'student', label: '学员' },
+        { value: 'teacher', label: '教师' }
+      ],
+      passwordPolicy: '选填；留空自动生成 14 位强密码（含大小写字母、数字和符号）'
+    };
+  }
+  if (p === '/api/v1/v2/admin/accounts' && method === 'GET') {
+    if (!(me.roles || []).includes('admin')) throw new Error('仅管理员可执行该操作');
+    const items = allDemoUsers(st)
+      .filter((u) => u.roles.includes('student') || u.roles.includes('teacher'))
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        account: u.account,
+        role: u.roles[0],
+        roleLabel: u.roles.includes('teacher') ? '教师' : '学员',
+        className: (u.classNames && u.classNames[0]) || u.className || '',
+        classNames: u.classNames || (u.className ? [u.className] : []),
+        classId: u.classId || null,
+        classIds: u.classIds || (u.classId ? [u.classId] : []),
+        dept: u.dept || '',
+        createdAt: u.createdAt || '',
+        createdBy: u.createdBy || ''
+      }))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return { items, classes: OFFLINE_CLASSES };
+  }
+  if (p === '/api/v1/v2/admin/accounts' && method === 'POST') {
+    if (!(me.roles || []).includes('admin')) throw new Error('仅管理员可执行该操作');
+    const nm = String(body.name || '').trim();
+    const acc = String(body.account || '').trim();
+    const role = body.role === 'teacher' ? 'teacher' : 'student';
+    if (!nm) throw new Error('请填写姓名');
+    if (nm.length > 20) throw new Error('姓名不能超过 20 个字符');
+    if (!acc) throw new Error('请填写账号');
+    if (!OFFLINE_ACCOUNT_RE.test(acc)) throw new Error('账号格式不正确：2-32 位，以字母、数字或汉字开头，可含字母、数字、汉字、点、下划线、短横线');
+    const users = allDemoUsers(st);
+    if (users.some((u) => u.account.toLowerCase() === acc.toLowerCase())) throw new Error('该账号已存在，请更换账号');
+    if (role === 'student' && users.some((u) => String(u.studentNo || '') === acc)) throw new Error('该学号（账号）已被其他账号占用');
+    const classMap = new Map(OFFLINE_CLASSES.map((c) => [c.id, c]));
+    let pickedClasses: typeof OFFLINE_CLASSES = [];
+    if (role === 'student') {
+      const cid = String(body.classId || OFFLINE_CLASSES[0].id).trim();
+      const hit = classMap.get(cid);
+      if (!hit) throw new Error('所选班级不存在，请刷新后重新选择');
+      pickedClasses = [hit];
+    } else {
+      const raw: any[] = Array.isArray(body.classIds) ? body.classIds : (body.classId ? [body.classId] : []);
+      const ids: string[] = Array.from(new Set<string>(raw.map((x: any) => String(x || '').trim()).filter(Boolean)));
+      if (!ids.length) throw new Error('请至少选择一个任教班级');
+      const bad = ids.find((id) => !classMap.has(id));
+      if (bad) throw new Error('所选班级不存在，请刷新后重新选择');
+      pickedClasses = ids.map((id) => classMap.get(id)!);
+    }
+    const rawPwd = String(body.password || '').trim();
+    if (rawPwd && !offlinePwdValid(rawPwd)) throw new Error('密码至少 10 位，且需包含大写字母、小写字母、数字和符号');
+    const initPwd = rawPwd || genOfflinePassword();
+    const at = new Date().toISOString();
+    const newUser: DemoUser = {
+      id: `u_custom_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      userId: `u_custom_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      account: acc,
+      username: acc,
+      name: nm,
+      realName: nm,
+      studentNo: role === 'student' ? acc : (role === 'teacher' ? '' : acc),
+      dept: role === 'student' ? pickedClasses[0].dept : '任课教师',
+      grade: role === 'teacher' ? '教师' : '学员',
+      roles: [role],
+      permissions:
+        role === 'teacher'
+          ? ['course:read', 'chapter:read', 'exam:read', 'record:read', 'exam:manage', 'stats:read', 'score:push']
+          : ['course:read', 'chapter:read', 'exam:read', 'exam:submit', 'record:read', 'wrongbook:manage', 'admission:read'],
+      perms:
+        role === 'teacher'
+          ? ['course:read', 'chapter:read', 'exam:read', 'record:read', 'exam:manage', 'stats:read', 'score:push']
+          : ['course:read', 'chapter:read', 'exam:read', 'exam:submit', 'record:read', 'wrongbook:manage', 'admission:read'],
+      password: initPwd,
+      classId: pickedClasses[0].id,
+      classIds: role === 'teacher' ? pickedClasses.map((c) => c.id) : [pickedClasses[0].id],
+      className: pickedClasses[0].name,
+      classNames: pickedClasses.map((c) => c.name),
+      createdAt: at,
+      createdBy: `user:${me.account || 'admin'}`
+    };
+    newUser.userId = newUser.id;
+    if (!Array.isArray(st.customUsers)) st.customUsers = [];
+    st.customUsers.push(newUser);
+    st.passwords = st.passwords || {};
+    st.passwords[acc] = initPwd;
+    saveState(st);
+    return {
+      user: {
+        id: newUser.id,
+        name: newUser.name,
+        account: newUser.account,
+        role,
+        roleLabel: role === 'teacher' ? '教师' : '学员',
+        classId: newUser.classId,
+        classIds: newUser.classIds,
+        className: newUser.className,
+        classNames: newUser.classNames,
+        dept: newUser.dept,
+        createdAt: at
+      },
+      initialPassword: initPwd,
+      generatedPassword: !rawPwd
+    };
   }
 
   /* ===== 其它页面兼容接口（离线模式下返回稳定的空数据/本地数据，避免页面白屏） ===== */
@@ -2225,13 +2996,32 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
     return { items: list, total: list.length, page: 1, pageSize: 50 };
   }
   if (p === '/api/v1/v2/admin/notices' && method === 'GET') {
-    const items = st.teacherNotices || [];
+    /* 管理员收件箱仅展示管理员自己的通知（页面切换作弊告警等）；不再复用教师端通知，避免异常预警重复出现 */
+    const items = st.adminNotices || [];
     return { items, unreadCount: items.filter((x: any) => !x.read).length };
+  }
+  if (p === '/api/v1/v2/admin/notices/read-all' && method === 'POST') {
+    const items = st.adminNotices || [];
+    const at = new Date().toISOString();
+    let updated = 0;
+    items.forEach((x: any) => {
+      if (!x.read) {
+        x.read = true;
+        if (!x.readAt) x.readAt = at;
+        updated += 1;
+      }
+    });
+    if (updated) saveState(st);
+    return { updated, unreadCount: items.filter((x: any) => !x.read).length };
   }
   m = p.match(/^\/api\/v1\/v2\/admin\/notices\/([\w-]+)\/read$/);
   if (m && method === 'POST') {
-    const n = (st.teacherNotices || []).find((x: any) => x.id === m![1]);
-    if (n) n.read = true;
+    const n = (st.adminNotices || []).find((x: any) => x.id === m![1]);
+    if (n) {
+      const wantRead = !(body && body.read === false);
+      n.read = wantRead;
+      n.readAt = wantRead ? n.readAt || new Date().toISOString() : null;
+    }
     saveState(st);
     return { ok: true };
   }

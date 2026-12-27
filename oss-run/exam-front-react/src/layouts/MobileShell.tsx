@@ -28,6 +28,8 @@ import ErrorResult from '../components/ErrorResult';
 import { SupportLauncher } from '../components/MobileSupport';
 import { endpoints } from '../api';
 import { useSyncRefresh } from '../contexts/sync';
+import { installSwipeScroll, revealActiveSwipeTabs } from '../utils/swipeScroll';
+import { installSwipeTabs } from '../utils/swipeTabs';
 
 export default function MobileShell() {
   const { user, loading, hasPerm } = useSession();
@@ -57,7 +59,22 @@ export default function MobileShell() {
   }, [user, isTeacher, loc.pathname]);
 
   /* 服务端实时同步：新通知到达 / 通知已读 / 异常复核后，底栏未读红点即时更新，无需刷新页面 */
+  /* 可点击切换的标签 / 胶囊条：手指左右滑（或鼠标拖拽）横向滚动，切页 / 异步渲染后把选中项滚到可见位置 */
+  useEffect(() => installSwipeScroll(), []);
+  useEffect(() => {
+    if (!user) return;
+    const timers = [80, 360, 1000].map((ms) => window.setTimeout(() => revealActiveSwipeTabs(), ms));
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [user, loc.pathname]);
+
   useSyncRefresh(['notice.*', 'anomaly.*'], () => refreshUnread(), 200);
+
+  /* 同页标签左右滑动切换：左滑下一个标签 / 右滑上一个标签，页面与底栏均保持不变；点击切换逻辑不变 */
+  const [contentEl, setContentEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!contentEl) return;
+    return installSwipeTabs(contentEl);
+  }, [contentEl]);
 
   if (loading && !user) return <PageLoading tip="正在校验登录状态…" minHeight={320} />;
   if (!user) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
@@ -139,7 +156,7 @@ export default function MobileShell() {
         </header>
       )}
 
-      <main className={`m-content${isHome ? ' m-content-home' : ''}`}>
+      <main className={`m-content${isHome ? ' m-content-home' : ''}`} ref={setContentEl}>
         <Outlet />
       </main>
 

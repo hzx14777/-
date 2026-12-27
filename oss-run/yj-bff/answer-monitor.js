@@ -24,7 +24,8 @@ const ANOMALY_TYPES = {
   choice_same_option_streak: '选择题连续同选同一选项',
   choice_same_option_dwell: '选择题长时间保持同一选项',
   repeated_meaningless_answer: '简答题无意义重复作答',
-  answer_question_mismatch: '答案与题目明显不符'
+  answer_question_mismatch: '答案与题目明显不符',
+  fast_submit: '极速交卷（用时过短）'
 };
 
 const QUESTION_TYPE_LABELS = {
@@ -79,6 +80,8 @@ const DEFAULT_CONFIG = {
   ruleVersion: 'v1',
   sameOptionStreakThreshold: 5,
   sameOptionDwellMs: 120000,
+  /* 极速交卷：整卷作答用时低于该秒数（默认 120 秒，即页面口径「<2分」；设 0 关闭该规则） */
+  fastSubmitSec: 120,
   dwellCheckMs: 5000,
   textDebounceMs: 1500,
   flushIntervalMs: 15000,
@@ -389,6 +392,7 @@ function createAnswerMonitor(opts = {}) {
   cfg.ruleVersion = String(cfg.ruleVersion || DEFAULT_CONFIG.ruleVersion).slice(0, 20);
   cfg.sameOptionStreakThreshold = toInt(cfg.sameOptionStreakThreshold, DEFAULT_CONFIG.sameOptionStreakThreshold, 2, 100);
   cfg.sameOptionDwellMs = toInt(cfg.sameOptionDwellMs, DEFAULT_CONFIG.sameOptionDwellMs, 0, 24 * 3600 * 1000);
+  cfg.fastSubmitSec = toInt(cfg.fastSubmitSec, DEFAULT_CONFIG.fastSubmitSec, 0, 7200);
   cfg.dwellCheckMs = toInt(cfg.dwellCheckMs, DEFAULT_CONFIG.dwellCheckMs, 500, 60000);
   cfg.textDebounceMs = toInt(cfg.textDebounceMs, DEFAULT_CONFIG.textDebounceMs, 200, 10000);
   cfg.flushIntervalMs = toInt(cfg.flushIntervalMs, DEFAULT_CONFIG.flushIntervalMs, 1000, 120000);
@@ -425,6 +429,7 @@ function createAnswerMonitor(opts = {}) {
       ruleVersion: cfg.ruleVersion,
       sameOptionStreakThreshold: cfg.sameOptionStreakThreshold,
       sameOptionDwellMs: cfg.sameOptionDwellMs,
+      fastSubmitSec: cfg.fastSubmitSec,
       dwellCheckMs: cfg.dwellCheckMs,
       textDebounceMs: cfg.textDebounceMs,
       flushIntervalMs: cfg.flushIntervalMs,
@@ -763,8 +768,10 @@ function createAnswerMonitor(opts = {}) {
   }
 
   function buildNoticePayload(attempt, rec, ctx) {
-    const qLabel = `第 ${rec.questionNo} 题`;
-    const typeLabel = QUESTION_TYPE_LABELS[rec.questionType] || rec.questionType || '题目';
+    const qLabel = rec.anomalyType === 'fast_submit' ? '整卷' : `第 ${rec.questionNo} 题`;
+    const typeLabel = rec.anomalyType === 'fast_submit'
+      ? '整卷作答'
+      : (QUESTION_TYPE_LABELS[rec.questionType] || rec.questionType || '题目');
     const title = `【异常作答提醒】${rec.studentName}（${rec.studentNo}）在「${rec.examTitle}」${rec.anomalyLabel}`;
     const content = `系统于 ${rec.answerAt || rec.receivedAt} 检测到 ${rec.studentName}（学号 ${rec.studentNo || '-'}，${rec.dept || '-'}）`
       + `在「${rec.examTitle}」${qLabel}（${typeLabel}）出现「${rec.anomalyLabel}」。`
@@ -826,7 +833,7 @@ function createAnswerMonitor(opts = {}) {
     const ctx = attemptContext(attempt);
     const t = iso(now());
     const q = questionInfo.question;
-    const questionNo = questionInfo.index + 1;
+    const questionNo = meta.questionNo !== undefined ? meta.questionNo : questionInfo.index + 1;
     const anomalyType = analysis.anomalyType;
     const ruleId = analysis.rule && analysis.rule.id ? analysis.rule.id : anomalyType;
     const existing = allRecords().find((r) =>
@@ -1051,7 +1058,7 @@ function createAnswerMonitor(opts = {}) {
     let created = 0;
     let updated = 0;
     let scanned = 0;
-    const recordOne = (q, idx, answer, analysis) => {
+    const recordOne = (q, idx, answer, analysis, extraMeta = {}) => {
       const ev = {
         eventId: rand('scan'),
         occurredAt: attempt.submittedAt || serverIso,
@@ -1061,11 +1068,11 @@ function createAnswerMonitor(opts = {}) {
         questionType: q.type,
         sessionId: ''
       };
-      const saved = recordAnomaly(attempt, { question: q, index: idx }, ev, analysis, {
+      const saved = recordAnomaly(attempt, { question: q, index: idx }, ev, analysis, Object.assign({
         source: 'server_scan',
         channel: 'server_scan',
         batchId: ''
-      });
+      }, extraMeta));
       if (saved.created) created += 1;
       else if (saved.record) updated += 1;
     };
@@ -1182,6 +1189,37 @@ function createAnswerMonitor(opts = {}) {
         });
       }
     });
+
+    /* 3) 极速交卷：整卷实际作答用时低于阈值（默认 120 秒，页面口径「极速交卷(<2分)」） */
+    if (cfg.fastSubmitSec > 0) {
+      const startedMs = Date.parse(attempt.startedAt || attempt.createdAt || '');
+      const submittedMs = Date.parse(attempt.submittedAt || serverIso);
+      if (Number.isFinite(startedMs) && Number.isFinite(submittedMs) && submittedMs >= startedMs) {
+        const durationSec = Math.floor((submittedMs - startedMs) / 1000);
+        if (durationSec < cfg.fastSubmitSec) {
+          const answeredCount = Object.values(answers).filter((v) => {
+            if (v === undefined || v === null) return false;
+            if (Array.isArray(v)) return v.length > 0;
+            return String(v).trim() !== '';
+          }).length;
+          const virtualQ = { qid: '__attempt__', type: 'attempt', stem: '整卷作答用时' };
+          recordOne(virtualQ, 0, '', {
+            anomalyType: 'fast_submit',
+            anomalyLabel: ANOMALY_TYPES.fast_submit,
+            riskLevel: 'high',
+            rule: {
+              id: 'fast_submit',
+              version: cfg.ruleVersion,
+              label: '极速交卷（用时过短）',
+              threshold: `< ${cfg.fastSubmitSec} 秒`,
+              actual: `${durationSec} 秒`,
+              snapshot: { fastSubmitSec: cfg.fastSubmitSec, durationSec, answeredCount }
+            },
+            metrics: { durationSec, thresholdSec: cfg.fastSubmitSec, answeredCount }
+          }, { questionNo: 0 });
+        }
+      }
+    }
     return { scanned, created, updated };
   }
 

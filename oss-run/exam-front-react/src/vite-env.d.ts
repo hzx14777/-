@@ -29,5 +29,7 @@ interface ImportMeta {
 declare module 'virtual:offline-bridge' {
   export function offlineApi(rawPath: string, opts?: { method?: string; body?: any }): Promise<any>;
   export function offlineLogin(account: string, password: string, redirect?: string): Promise<any>;
+  /** 在线账号登录成功后缓存为本地离线身份（混合包方案 A），返回离线会话用户 */
+  export function offlineAdoptOnlineUser(account: string, password: string, profile: any): any;
   export function offlineCurrentRole(): string;
 }

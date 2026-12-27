@@ -101,7 +101,7 @@ export default function MobileWrongBook() {
 
   return (
     <>
-      <div className="zm-seg" role="tablist" aria-label="错题分类">
+      <div className="zm-seg" data-swipe-tabs role="tablist" aria-label="错题分类">
         <button
           type="button"
           role="tab"

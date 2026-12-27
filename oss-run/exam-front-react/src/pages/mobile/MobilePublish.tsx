@@ -1,13 +1,13 @@
 /**
- * 管理员端：考试与题库发布中心（含题库预览 + 考卷预览 + 考试到时自动下发答案，无手动发答案按钮）
+ * 管理员端：考试与题库发布中心（含题库预览 + 考卷预览；答案开放口径：学员交卷后仅见分数，考试时间结束后自动开放答案与解析）
  */
 import { useEffect, useRef, useState } from 'react';
 import { App as AntApp, Drawer } from 'antd';
-import { ClockCircleOutlined, EyeOutlined, UnlockOutlined } from '@ant-design/icons';
+import { EyeOutlined, LockOutlined, UnlockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
+import { formatDateTime, formatDateTimeRange } from '../../utils/format';
 import { useSyncRefresh } from '../../contexts/sync';
-import { formatDateTime } from '../../utils/format';
 import PageLoading from '../../components/PageLoading';
 import PageError from '../../components/PageError';
 import PageEmpty from '../../components/PageEmpty';
@@ -176,7 +176,7 @@ export default function MobilePublish() {
     <>
       <div className="zm-top">
         <div className="zm-top-row">
-          <div className="zm-tabs">
+          <div className="zm-tabs" data-swipe-tabs role="tablist" aria-label="发放视图切换">
             <button type="button" className={`zm-tab${tab === 'banks' ? ' on' : ''}`} onClick={() => setTab('banks')}>
               题库发放
             </button>
@@ -212,7 +212,7 @@ export default function MobilePublish() {
             </div>
             <div>
               <b style={{ color: '#1677ff' }}>{stats.releasedAnswerCount || 0}</b>
-              <span>已自动发答案</span>
+              <span>已到点开放答案</span>
             </div>
           </div>
         </button>
@@ -269,28 +269,24 @@ export default function MobilePublish() {
         exams.map((ex) => (
           <article key={ex.id} className="kb-exam-item">
             <div className="kb-exam-top">
-              <span className={`kb-tag ${ex.answerReleased ? 'mint' : 'blue'}`}>
-                {ex.answerReleased ? '已开放答案' : '待开放'}
+              <span className={`kb-tag ${ex.answerReleased ? 'mint' : 'orange'}`}>
+                {ex.answerReleased ? '已开放答案' : '考试结束后开放答案'}
               </span>
               <h4 className="kb-exam-title">{ex.title}</h4>
             </div>
             <div className="kb-exam-meta">
               <span>绑定题库：{ex.bankTitle || '标准题库'}</span>
               <span>{(ex.questionIds || []).length || 22} 题 · {ex.totalScore ?? 100} 分 · {ex.duration || 20} 分钟</span>
+              <span>考试时间：{formatDateTimeRange(ex.startAt, ex.endAt)}</span>
             </div>
             <div className="kb-exam-foot">
               <span className="kb-exam-time">
-                {ex.answerReleased ? (
-                  <span style={{ color: '#059669' }}>
-                    <UnlockOutlined style={{ marginRight: 4 }} />
-                    已开放解析报告
-                  </span>
-                ) : (
-                  <>
-                    <ClockCircleOutlined style={{ marginRight: 4 }} />
-                    {ex.endAt ? `${formatDateTime(ex.endAt)} 自动开放答案` : '考试结束自动开放'}
-                  </>
-                )}
+                <span style={{ color: ex.answerReleased ? '#059669' : '#C2761B' }}>
+                  {ex.answerReleased ? <UnlockOutlined style={{ marginRight: 4 }} /> : <LockOutlined style={{ marginRight: 4 }} />}
+                  {ex.answerReleased
+                    ? '答案与解析：已开放'
+                    : `答案与解析：交卷后仅见分数，${ex.endAt ? `${formatDateTime(ex.endAt)} 考试结束后自动开放` : '考试结束后自动开放'}`}
+                </span>
               </span>
               <button type="button" className="kb-pill-btn soft" onClick={() => openExamPreview(ex.id)}>
                 <EyeOutlined />
@@ -330,7 +326,8 @@ export default function MobilePublish() {
                   题序：{previewData.exam.questionOrder === 'custom' ? '按发布时管理员排布固定（整卷 单选→多选→判断→论述，同题型内已打乱，全班同序）' : '默认题序（单选→多选→判断→论述）'}
                 </div>
                 <div style={{ marginTop: 4 }}>
-                  答案开放策略：{previewData.exam.answerReleased ? '已到考试结束时间，系统已自动开放答案' : `将于 ${formatDateTime(previewData.exam.endAt)} 自动开放答案`}
+                  答案开放策略：学员交卷后可立即查看分数，标准答案与解析于本场考试结束
+                  {previewData.exam.endAt ? `（${formatDateTime(previewData.exam.endAt)}）` : ''}后自动开放（每人限作答 1 次，交卷后不可重考）
                 </div>
               </div>
             )}

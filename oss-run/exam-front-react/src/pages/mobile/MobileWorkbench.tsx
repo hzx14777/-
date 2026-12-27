@@ -16,7 +16,7 @@ import {
 } from '@ant-design/icons';
 import { useLocation } from 'react-router-dom';
 import { endpoints } from '../../api';
-import { formatDateTime } from '../../utils/format';
+import { formatDateTime, formatDateTimeRange } from '../../utils/format';
 import { useSyncRefresh } from '../../contexts/sync';
 import PageLoading from '../../components/PageLoading';
 import PageError from '../../components/PageError';
@@ -83,6 +83,23 @@ const PAPER_TOTAL_KEY = 'yj_workbench_paper_total_v1';
 /** 按题库选题：每次拉取 50 题（与服务端题库预览分页上限一致），逐页加载直至题库全部题目 */
 const PICKER_PAGE_SIZE = 50;
 const PICKER_MAX_PAGES = 200;
+
+/** 时间戳 / ISO → `<input type="datetime-local">` 需要的本地时间值 `YYYY-MM-DDTHH:mm` */
+function toDateTimeLocal(v?: string | number | Date | null): string {
+  if (v === undefined || v === null || v === '') return '';
+  const d = new Date(v);
+  if (!Number.isFinite(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 新建考试默认时间窗：当前整分钟开始，48 小时后截止（与后端默认一致） */
+function defaultExamSchedule(): { start: string; end: string } {
+  const start = new Date();
+  start.setSeconds(0, 0);
+  const end = new Date(start.getTime() + 48 * 3600 * 1000);
+  return { start: toDateTimeLocal(start), end: toDateTimeLocal(end) };
+}
 
 function readSavedPaperCounts(): Record<PaperQType, number> {
   try {
@@ -270,15 +287,27 @@ export default function MobileWorkbench() {
   /* 拖拽 / 键盘调序后的读屏播报文案 */
   const [liveMsg, setLiveMsg] = useState('');
 
-  /* 试卷库：已生成并移交入库的试卷（待发布 / 已发布），可预览与发布 */
+  /* 试卷库：已生成并移交入库的试卷（待发布 / 已发布），可预览与发布；已归档单独查看与撤回 */
   const [library, setLibrary] = useState<any[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState(false);
+  const [libStatus, setLibStatus] = useState<'active' | 'archived'>('active');
+  const [libCounts, setLibCounts] = useState({ draftCount: 0, publishedCount: 0, archivedCount: 0 });
+  const [libraryOpId, setLibraryOpId] = useState('');
   const [publishingId, setPublishingId] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPaper, setPreviewPaper] = useState<any>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewExpandedId, setPreviewExpandedId] = useState('');
+
+  /* 发布 / 调整考试时间抽屉：设置考试开始时间 startAt 与截止时间 endAt，发布/保存后同步学生端 */
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedTarget, setSchedTarget] = useState<any>(null);
+  const [schedMode, setSchedMode] = useState<'publish' | 'adjust'>('publish');
+  const [schedStart, setSchedStart] = useState('');
+  const [schedEnd, setSchedEnd] = useState('');
+  const [schedError, setSchedError] = useState('');
+  const [schedSaving, setSchedSaving] = useState(false);
 
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -323,14 +352,27 @@ export default function MobileWorkbench() {
     onCommit: (from, to) => moveQuestion(from, to)
   });
 
-  const loadLibrary = () => {
+  const loadLibrary = (status: 'active' | 'archived' = libStatus) => {
     setLibraryLoading(true);
     setLibraryError(false);
     endpoints
-      .v2PaperLibrary()
-      .then((r: any) => setLibrary(Array.isArray(r?.items) ? r.items : []))
+      .v2PaperLibrary(status)
+      .then((r: any) => {
+        setLibrary(Array.isArray(r?.items) ? r.items : []);
+        setLibCounts({
+          draftCount: Number(r?.draftCount) || 0,
+          publishedCount: Number(r?.publishedCount) || 0,
+          archivedCount: Number(r?.archivedCount) || 0
+        });
+      })
       .catch(() => setLibraryError(true))
       .finally(() => setLibraryLoading(false));
+  };
+
+  const switchLibStatus = (status: 'active' | 'archived') => {
+    if (status === libStatus) return;
+    setLibStatus(status);
+    loadLibrary(status);
   };
 
   const load = () => {
@@ -365,7 +407,7 @@ export default function MobileWorkbench() {
   }, [reloadKey]);
 
   /* 服务端实时同步：发布试卷 / 题库变化 / 试卷库变化 → 发布组卷中心自动刷新（已生成草稿不受影响） */
-  useSyncRefresh(['exam.published', 'bank.published'], () => setReloadKey((k) => k + 1));
+  useSyncRefresh(['exam.published', 'exam.status', 'bank.published'], () => setReloadKey((k) => k + 1));
 
   /* 总分输入框与当前生效总分保持同步（题量/总分被外部调整时刷新输入框文案） */
   useEffect(() => {
@@ -941,7 +983,8 @@ export default function MobileWorkbench() {
       setArrangeOpen(false);
       setDraft(null);
       setExpandedId('');
-        loadLibrary();
+      setLibStatus('active');
+      loadLibrary('active');
       setMode('library');
       const count = r?.item?.questionCount ?? draft.items.length;
       message.success(`试卷已移交到试卷库（${count} 题），可在试卷库预览并发布`);
@@ -973,31 +1016,163 @@ export default function MobileWorkbench() {
       .finally(() => setPreviewLoading(false));
   };
 
-  /** 发布试卷：正式生成考试并通知三端，学生端即可收到该考试 */
-  const handlePublishLibraryPaper = (paper: any) => {
+  /** 发布试卷：先打开时间设置抽屉（起始 / 截止），确认后正式生成考试并同步学生端 */
+  const openPublishSchedule = (paper: any) => {
+    const d = defaultExamSchedule();
+    setSchedTarget(paper);
+    setSchedMode('publish');
+    setSchedStart(d.start);
+    setSchedEnd(d.end);
+    setSchedError('');
+    setSchedOpen(true);
+  };
+
+  /** 调整已发布试卷的考试时间：起始 / 截止同步到学生端大厅、详情与进行中答卷截止 */
+  const openAdjustSchedule = (paper: any) => {
+    const d = defaultExamSchedule();
+    setSchedTarget(paper);
+    setSchedMode('adjust');
+    setSchedStart(paper?.startAt ? toDateTimeLocal(paper.startAt) : d.start);
+    setSchedEnd(paper?.endAt ? toDateTimeLocal(paper.endAt) : d.end);
+    setSchedError('');
+    setSchedOpen(true);
+  };
+
+  const closeSchedule = () => {
+    if (schedSaving) return;
+    setSchedOpen(false);
+    setSchedTarget(null);
+  };
+
+  /** 快捷设置截止时间：以当前所选开始时间为起点，自动填写 X 小时后截止 */
+  const applyEndAfterHours = (hours: number) => {
+    const base = schedStart ? new Date(schedStart) : new Date();
+    const baseMs = Number.isFinite(base.getTime()) ? base.getTime() : Date.now();
+    setSchedEnd(toDateTimeLocal(new Date(baseMs + hours * 3600 * 1000)));
+    setSchedError('');
+  };
+
+  const submitSchedule = async () => {
+    const paper = schedTarget;
+    if (!paper || schedSaving) return;
+    const startDate = schedStart ? new Date(schedStart) : null;
+    const endDate = schedEnd ? new Date(schedEnd) : null;
+    if (!startDate || !Number.isFinite(startDate.getTime())) {
+      setSchedError('请选择考试开始时间');
+      return;
+    }
+    if (!endDate || !Number.isFinite(endDate.getTime())) {
+      setSchedError('请选择考试截止时间');
+      return;
+    }
+    if (endDate.getTime() <= startDate.getTime()) {
+      setSchedError('截止时间必须晚于开始时间');
+      return;
+    }
+    setSchedError('');
+    setSchedSaving(true);
+    setPublishingId(paper.id);
+    const isPublish = schedMode === 'publish';
+    try {
+      const payload = { startAt: startDate.toISOString(), endAt: endDate.toISOString() };
+      if (isPublish) {
+        await endpoints.v2PublishLibraryPaper(paper.id, payload);
+        message.success('试卷已发布，学生端已同步考试开始与截止时间');
+      } else {
+        await endpoints.v2AdjustLibraryPaperTime(paper.id, payload);
+        message.success('考试时间已更新，学生端已同步');
+      }
+      setSchedOpen(false);
+      setSchedTarget(null);
+      loadLibrary(libStatus);
+      setReloadKey((k) => k + 1);
+    } catch (e: any) {
+      setSchedError((e && (e.message || e.msg)) || '操作失败，请检查网络后重试');
+    } finally {
+      setSchedSaving(false);
+      setPublishingId('');
+    }
+  };
+
+  /** 试卷库操作统一执行：按钮级 loading、成功提示、刷新列表；失败提示由接口层统一弹出 */
+  const runLibraryAction = async (paper: any, action: () => Promise<any>, okMsg: string) => {
+    setLibraryOpId(paper.id);
+    try {
+      await action();
+      message.success(okMsg);
+      loadLibrary(libStatus);
+    } catch {
+      /* 错误提示由接口层统一弹出 */
+    } finally {
+      setLibraryOpId('');
+    }
+  };
+
+  /** 撤回发布：仅无答卷的已发布试卷可撤回，撤下学生端考试并退回待发布 */
+  const handleWithdrawLibraryPaper = (paper: any) => {
     modal.confirm({
-      title: '发布试卷',
+      title: '撤回发布',
       content: (
         <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-          确认发布《<b>{paper.title}</b>》？<br />
-          共 {paper.questionCount} 题 · {paper.totalScore} 分 · {paper.duration || 20} 分钟，发布后学生端将立即收到该考试。
+          确认撤回《<b>{paper.title}</b>》的发布？<br />
+          撤回后学生端考试大厅将立即下架该考试，试卷退回“待发布”，可重新发布；已有学生作答的试卷不能撤回，请改用归档。
         </div>
       ),
-      okText: '确认发布',
+      okText: '确认撤回',
       cancelText: '取消',
-      onOk: async () => {
-        setPublishingId(paper.id);
-        try {
-          await endpoints.v2PublishLibraryPaper(paper.id, {});
-          message.success('试卷已发布，学生端已收到该考试');
-          loadLibrary();
-          setReloadKey((k) => k + 1);
-        } catch {
-          /* 错误提示由接口层统一弹出 */
-        } finally {
-          setPublishingId('');
-        }
-      }
+      onOk: () =>
+        runLibraryAction(paper, () => endpoints.v2WithdrawLibraryPaper(paper.id), '已撤回发布，试卷退回待发布')
+    });
+  };
+
+  /** 归档试卷：移出正常试卷库列表，可在“已归档”中查看并撤退；已发布考试同时从学生端下架 */
+  const handleArchiveLibraryPaper = (paper: any) => {
+    const published = paper.status === 'published';
+    modal.confirm({
+      title: '归档试卷',
+      content: (
+        <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+          确认归档《<b>{paper.title}</b>》？<br />
+          归档后该试卷将从正常试卷库列表移出，可在“已归档”中查看并撤回。
+          {published ? '已发布试卷会同步从学生端考试大厅下架，历史答卷与成绩保留。' : ''}
+        </div>
+      ),
+      okText: '确认归档',
+      cancelText: '取消',
+      onOk: () => runLibraryAction(paper, () => endpoints.v2ArchiveLibraryPaper(paper.id), '试卷已归档')
+    });
+  };
+
+  /** 撤回归档：恢复到待发布，重新出现在正常试卷库列表 */
+  const handleRestoreLibraryPaper = (paper: any) => {
+    modal.confirm({
+      title: '撤回归档',
+      content: (
+        <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+          确认撤回归档《<b>{paper.title}</b>》？<br />
+          撤回后试卷恢复为“待发布”并重新出现在试卷库列表；归档时下架的考试不会自动重新上架，如需发布请重新点击“发布试卷”。
+        </div>
+      ),
+      okText: '确认撤回',
+      cancelText: '取消',
+      onOk: () => runLibraryAction(paper, () => endpoints.v2RestoreLibraryPaper(paper.id), '已撤回归档，恢复为待发布')
+    });
+  };
+
+  /** 删除试卷：软删除，列表与详情不再返回；已有答卷的试卷不允许删除，需归档保留成绩 */
+  const handleDeleteLibraryPaper = (paper: any) => {
+    modal.confirm({
+      title: '删除试卷',
+      content: (
+        <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+          确认删除《<b>{paper.title}</b>》？<br />
+          删除后该试卷不再出现在试卷库列表和预览中，且不可恢复；已有答卷的试卷不能删除，请使用归档保留成绩。
+        </div>
+      ),
+      okText: '确认删除',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: () => runLibraryAction(paper, () => endpoints.v2DeleteLibraryPaper(paper.id), '试卷已删除')
     });
   };
 
@@ -1033,7 +1208,7 @@ export default function MobileWorkbench() {
 
   return (
     <>
-      <div className="zm-seg zm-seg-3">
+      <div className="zm-seg zm-seg-3" data-swipe-tabs role="tablist" aria-label="组卷视图切换">
         <button type="button" className={mode === 'generate' ? 'on' : ''} onClick={() => setMode('generate')}>
           发布题库
         </button>
@@ -1340,15 +1515,42 @@ export default function MobileWorkbench() {
             <div>
               <b>试卷库</b>
               <span>
-                共 {library.length} 份
-                {library.filter((p) => p.status !== 'published').length > 0
-                  ? ` · 待发布 ${library.filter((p) => p.status !== 'published').length} 份`
-                  : ''}
+                {libStatus === 'archived'
+                  ? `已归档 ${libCounts.archivedCount} 份`
+                  : `共 ${libCounts.draftCount + libCounts.publishedCount} 份${
+                      libCounts.publishedCount ? ` · 已发布 ${libCounts.publishedCount} 份` : ''
+                    }${libCounts.draftCount ? ` · 待发布 ${libCounts.draftCount} 份` : ''}`}
               </span>
             </div>
-            <button type="button" className="kb-pill-btn soft" onClick={loadLibrary} disabled={libraryLoading}>
+            <button
+              type="button"
+              className="kb-pill-btn soft"
+              onClick={() => loadLibrary(libStatus)}
+              disabled={libraryLoading}
+            >
               <ReloadOutlined />
               {libraryLoading ? '刷新中…' : '刷新'}
+            </button>
+          </div>
+
+          <div className="paper-lib-tabs" role="tablist" aria-label="试卷库状态筛选">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={libStatus === 'active'}
+              className={libStatus === 'active' ? 'on' : ''}
+              onClick={() => switchLibStatus('active')}
+            >
+              正常试卷（{libCounts.draftCount + libCounts.publishedCount}）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={libStatus === 'archived'}
+              className={libStatus === 'archived' ? 'on' : ''}
+              onClick={() => switchLibStatus('archived')}
+            >
+              已归档（{libCounts.archivedCount}）
             </button>
           </div>
 
@@ -1357,22 +1559,29 @@ export default function MobileWorkbench() {
           ) : libraryError && !library.length ? (
             <div className="m-card paper-lib-empty">
               试卷库加载失败，
-              <button type="button" className="paper-lib-link" onClick={loadLibrary}>
+              <button type="button" className="paper-lib-link" onClick={() => loadLibrary(libStatus)}>
                 点击重试
               </button>
             </div>
           ) : !library.length ? (
             <div className="m-card paper-lib-empty">
-              试卷库暂无试卷。请先在「生成试卷」中生成试卷并移交到试卷库。
+              {libStatus === 'archived'
+                ? '暂无已归档试卷。归档后的试卷会出现在这里，可撤回归档或删除。'
+                : '试卷库暂无试卷。请先在「生成试卷」中生成试卷并移交到试卷库。'}
             </div>
           ) : (
             library.map((p) => {
+              const archived = p.status === 'archived';
               const published = p.status === 'published';
+              const busy = libraryOpId === p.id || publishingId === p.id;
+              const statusLabel = archived ? '已归档' : published ? '已发布' : '待发布';
               return (
                 <div key={p.id} className="m-card paper-lib-card">
                   <div className="paper-lib-hd">
                     <b>{p.title}</b>
-                    <span className={`paper-lib-status${published ? ' on' : ''}`}>{published ? '已发布' : '待发布'}</span>
+                    <span className={`paper-lib-status${published ? ' on' : ''}${archived ? ' archived' : ''}`}>
+                      {statusLabel}
+                    </span>
                   </div>
                   <div className="paper-lib-meta">
                     <span>来源题库：{p.bankTitle || '—'}</span>
@@ -1381,24 +1590,108 @@ export default function MobileWorkbench() {
                     </span>
                     <span>生成时间：{p.createdAt ? formatDateTime(p.createdAt) : '—'}</span>
                     {published && p.publishedAt ? <span>发布时间：{formatDateTime(p.publishedAt)}</span> : null}
+                    {published ? (
+                      <span className="paper-lib-sched">
+                        {p.startAt || p.endAt
+                          ? `考试时间：${formatDateTimeRange(p.startAt, p.endAt)}`
+                          : '考试时间：未设置'}
+                        <button
+                          type="button"
+                          className="paper-lib-link"
+                          disabled={busy}
+                          onClick={() => openAdjustSchedule(p)}
+                        >
+                          {p.startAt || p.endAt ? '修改时间' : '设置时间'}
+                        </button>
+                      </span>
+                    ) : null}
+                    {archived && p.archivedAt ? <span>归档时间：{formatDateTime(p.archivedAt)}</span> : null}
                   </div>
                   <div className="paper-lib-actions">
-                    <button type="button" className="kb-pill-btn soft" onClick={() => openLibraryPreview(p)}>
+                    <button
+                      type="button"
+                      className="kb-pill-btn soft"
+                      disabled={busy}
+                      onClick={() => openLibraryPreview(p)}
+                    >
                       预览
                     </button>
-                    {!published ? (
-                      <button
-                        type="button"
-                        className="kb-pill-btn pri"
-                        disabled={publishingId === p.id}
-                        onClick={() => handlePublishLibraryPaper(p)}
-                      >
-                        {publishingId === p.id ? '发布中…' : '发布试卷'}
-                      </button>
+                    {archived ? (
+                      <>
+                        <button
+                          type="button"
+                          className="kb-pill-btn pri"
+                          disabled={busy}
+                          onClick={() => handleRestoreLibraryPaper(p)}
+                        >
+                          {libraryOpId === p.id ? '处理中…' : '撤回归档'}
+                        </button>
+                        <button
+                          type="button"
+                          className="kb-pill-btn danger"
+                          disabled={busy}
+                          onClick={() => handleDeleteLibraryPaper(p)}
+                        >
+                          删除
+                        </button>
+                      </>
+                    ) : !published ? (
+                      <>
+                        <button
+                          type="button"
+                          className="kb-pill-btn pri"
+                          disabled={busy}
+                          onClick={() => openPublishSchedule(p)}
+                        >
+                          {publishingId === p.id ? '发布中…' : '发布试卷'}
+                        </button>
+                        <button
+                          type="button"
+                          className="kb-pill-btn gray"
+                          disabled={busy}
+                          onClick={() => handleArchiveLibraryPaper(p)}
+                        >
+                          归档
+                        </button>
+                        <button
+                          type="button"
+                          className="kb-pill-btn danger"
+                          disabled={busy}
+                          onClick={() => handleDeleteLibraryPaper(p)}
+                        >
+                          删除
+                        </button>
+                      </>
                     ) : (
-                      <span className="paper-lib-done">
-                        <CheckCircleFilled /> 学生端已收到考试
-                      </span>
+                      <>
+                        <button
+                          type="button"
+                          className="kb-pill-btn gray"
+                          disabled={busy}
+                          onClick={() => handleWithdrawLibraryPaper(p)}
+                        >
+                          {libraryOpId === p.id ? '处理中…' : '撤回发布'}
+                        </button>
+                        <button
+                          type="button"
+                          className="kb-pill-btn gray"
+                          disabled={busy}
+                          onClick={() => handleArchiveLibraryPaper(p)}
+                        >
+                          归档
+                        </button>
+                        <button
+                          type="button"
+                          className="kb-pill-btn danger"
+                          disabled={busy}
+                          onClick={() => handleDeleteLibraryPaper(p)}
+                        >
+                          删除
+                        </button>
+                        <span className="paper-lib-done">
+                          <CheckCircleFilled /> 学生端已收到考试
+                        </span>
+                      </>
                     )}
                   </div>
                 </div>
@@ -2041,6 +2334,111 @@ export default function MobileWorkbench() {
         ) : (
           <div className="m-card paper-lib-empty">试卷内容加载失败</div>
         )}
+      </Drawer>
+
+      {/* 发布试卷 / 调整考试时间：起始时间与截止时间，保存后学生端大厅、详情与答卷截止同步 */}
+      <Drawer
+        open={schedOpen && !!schedTarget}
+        onClose={closeSchedule}
+        placement="bottom"
+        height={540}
+        maskClosable={!schedSaving}
+        title={
+          <div className="paper-drawer-title">
+            <span>{schedMode === 'publish' ? '发布试卷' : '调整考试时间'}</span>
+            <small>{schedMode === 'publish' ? '设置考试开始时间与截止时间' : '修改后学生端同步更新'}</small>
+          </div>
+        }
+        styles={{
+          header: { padding: '12px 14px 8px' },
+          body: { padding: '8px 14px 14px', background: '#f5f7fa' },
+          footer: { padding: '10px 14px calc(10px + env(safe-area-inset-bottom, 0px))', background: '#fff' }
+        }}
+        footer={
+          schedTarget ? (
+            <div className="paper-drawer-foot">
+              <button
+                type="button"
+                className="kb-pill-btn gray"
+                style={{ flex: 1, height: 44, justifyContent: 'center', fontSize: 14 }}
+                onClick={closeSchedule}
+                disabled={schedSaving}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="kb-pill-btn pri"
+                style={{ flex: 1.7, height: 44, justifyContent: 'center', fontSize: 14.5 }}
+                onClick={submitSchedule}
+                disabled={schedSaving}
+              >
+                {schedSaving
+                  ? schedMode === 'publish'
+                    ? '发布中…'
+                    : '保存中…'
+                  : schedMode === 'publish'
+                    ? '确认发布'
+                    : '保存时间'}
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {schedTarget ? (
+          <div className="exam-sched">
+            <div className="exam-sched-paper">
+              <b>{schedTarget.title}</b>
+              <span>
+                {schedTarget.questionCount} 题 · {schedTarget.totalScore} 分 · {schedTarget.duration || 20} 分钟
+              </span>
+            </div>
+            <p className="exam-sched-tip">
+              {schedMode === 'publish'
+                ? '发布后学生端立即收到考试：到达开始时间后才能开考，到达截止时间后不能再答题，未交卷的答卷将自动交卷；学员交卷后可立即看分数，标准答案与解析在截止时间到达后自动开放。'
+                : '保存后学生端考试大厅、考试详情与进行中答卷的截止时间会同步更新，标准答案与解析的开放时间也随之同步。'}
+            </p>
+            <label className="exam-sched-field">
+              <span>考试开始时间</span>
+              <input
+                type="datetime-local"
+                value={schedStart}
+                onChange={(e) => {
+                  setSchedStart(e.target.value);
+                  setSchedError('');
+                }}
+              />
+            </label>
+            <label className="exam-sched-field">
+              <span>考试截止时间</span>
+              <input
+                type="datetime-local"
+                value={schedEnd}
+                min={schedStart || undefined}
+                onChange={(e) => {
+                  setSchedEnd(e.target.value);
+                  setSchedError('');
+                }}
+              />
+            </label>
+            <div className="exam-sched-quick">
+              <span>截止快捷设置</span>
+              {[2, 24, 48, 168].map((h) => (
+                <button key={h} type="button" onClick={() => applyEndAfterHours(h)} disabled={schedSaving}>
+                  {h === 168 ? '7 天' : h === 48 ? '2 天' : h === 24 ? '1 天' : `${h} 小时`}
+                </button>
+              ))}
+            </div>
+            {schedError ? (
+              <div className="exam-sched-error" role="alert">
+                {schedError}
+              </div>
+            ) : null}
+            <div className="exam-sched-summary">
+              每场考试时长 {schedTarget.duration || 20} 分钟；答卷截止时间取「开考 + 时长」与「考试截止时间」中较早者。
+            </div>
+          </div>
+        ) : null}
       </Drawer>
 
       {/* 读屏播报：调序结果 */}

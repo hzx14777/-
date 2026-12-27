@@ -1,17 +1,30 @@
 package cn.edu.jy.exam;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.provider.MediaStore;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -19,6 +32,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -53,6 +69,8 @@ public class YjNativePlugin extends Plugin {
     private volatile boolean pluginResumed = false;
     private volatile boolean windowFocused = true;
     private Runnable pendingFocusLoss;
+    /** 打印用离屏 WebView（保持强引用直到系统打印完成，避免被 GC 回收） */
+    private WebView printWebView;
 
     @Override
     public void load() {
@@ -364,6 +382,168 @@ public class YjNativePlugin extends Plugin {
         JSObject data = new JSObject();
         data.put("visible", false);
         notifyListeners("visibility", data);
+    }
+
+    /* ---------------- 跨端兼容：文件保存 / 系统打印 / 剪贴板 ---------------- */
+
+    /**
+     * 保存文本/二进制文件（前端经 base64 传入）。
+     * - Android 10+：写入系统「下载」目录（Download/桂警智慧考试/），相册/文件管理器可直接看到，无需存储权限；
+     * - Android 7~9：写入应用专属下载目录并调起系统分享面板，由用户「保存到文件」或发送给其它应用。
+     * 解决 WebView 不支持 blob a[download] 导致前端导出（CSV 报告 / 试卷 HTML / Word）无反应的问题。
+     */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String filename = call.getString("filename", "download.txt");
+        String mime = call.getString("mime", "application/octet-stream");
+        String b64 = call.getString("base64", "");
+        if (filename == null || filename.trim().isEmpty()) filename = "download.txt";
+        filename = filename.trim().replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_");
+        if (mime == null || mime.trim().isEmpty()) mime = "application/octet-stream";
+        final String plainMime = mime.split(";")[0].trim();
+        try {
+            final byte[] data = Base64.decode(b64 == null ? "" : b64, Base64.DEFAULT);
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                values.put(MediaStore.Downloads.MIME_TYPE, plainMime);
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/桂警智慧考试");
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new Exception("无法创建下载文件");
+                OutputStream os = getContext().getContentResolver().openOutputStream(uri);
+                if (os == null) throw new Exception("无法写入下载文件");
+                try {
+                    os.write(data);
+                    os.flush();
+                } finally {
+                    os.close();
+                }
+                values.clear();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContext().getContentResolver().update(uri, values, null, null);
+                final String savedPath = "下载/桂警智慧考试/" + filename;
+                toast("已保存到 " + savedPath);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("path", savedPath);
+                call.resolve(ret);
+            } else {
+                File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) dir = new File(getContext().getFilesDir(), "downloads");
+                if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建下载目录");
+                File out = new File(dir, filename);
+                FileOutputStream fos = new FileOutputStream(out);
+                try {
+                    fos.write(data);
+                    fos.flush();
+                } finally {
+                    fos.close();
+                }
+                toast("文件已生成，请在分享面板中保存或发送");
+                shareFile(out, plainMime);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("path", out.getAbsolutePath());
+                call.resolve(ret);
+            }
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "保存文件失败" : e.getMessage());
+        }
+    }
+
+    /**
+     * 调起系统打印服务（Android 4.4+ 系统打印框架，支持「另存为 PDF」与已配置的打印机）。
+     * 替代 WebView 内不可用的 window.open 打印。
+     */
+    @PluginMethod
+    public void printHtml(PluginCall call) {
+        final String html = call.getString("html", "");
+        final String title = call.getString("title", "文档");
+        if (html == null || html.trim().isEmpty()) {
+            call.reject("没有可打印的内容");
+            return;
+        }
+        final Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("当前页面不可用");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                WebView webView = new WebView(activity);
+                webView.getSettings().setJavaScriptEnabled(false);
+                webView.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        try {
+                            String job = (title == null || title.trim().isEmpty()) ? "文档" : title.trim();
+                            PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+                            if (pm == null) throw new Exception("打印服务不可用");
+                            PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(job);
+                            pm.print(job, adapter, new PrintAttributes.Builder().build());
+                            JSObject ret = new JSObject();
+                            ret.put("ok", true);
+                            call.resolve(ret);
+                        } catch (Exception e) {
+                            call.reject(e.getMessage() == null ? "调起打印失败" : e.getMessage());
+                        }
+                    }
+                });
+                printWebView = webView;
+                webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "调起打印失败" : e.getMessage());
+            }
+        });
+    }
+
+    /** 写入系统剪贴板（navigator.clipboard 在部分 WebView / 非安全上下文下不可用） */
+    @PluginMethod
+    public void copyText(PluginCall call) {
+        String text = call.getString("text", "");
+        try {
+            ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) {
+                call.reject("剪贴板不可用");
+                return;
+            }
+            cm.setPrimaryClip(ClipData.newPlainText("yj", text == null ? "" : text));
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? "复制失败" : e.getMessage());
+        }
+    }
+
+    private void toast(final String message) {
+        final Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {
+                /* 页面已销毁时忽略 */
+            }
+        });
+    }
+
+    private void shareFile(final File file, final String mime) {
+        final Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", file);
+                Intent it = new Intent(Intent.ACTION_SEND);
+                it.setType(mime);
+                it.putExtra(Intent.EXTRA_STREAM, uri);
+                it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                activity.startActivity(Intent.createChooser(it, "保存或分享文件"));
+            } catch (Exception ignored) {
+                /* 分享面板无法调起时文件仍保留在应用目录 */
+            }
+        });
     }
 
     private SharedPreferences prefs() {

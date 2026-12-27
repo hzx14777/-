@@ -96,10 +96,28 @@ export const endpoints = {
   accountsImport: (body: any) => api('/api/v1/accounts/import', { method: 'POST', body }),
   accountsImportTemplate: () => api('/api/v1/accounts/import'),
 
+  /* ==================== 管理员端创建学员 / 教师账号 ==================== */
+  /** 可选班级目录 + 管理员默认班级（管理员端不另设班级，只选现有班级） */
+  v2AdminAccountOptions: () => api('/api/v1/v2/admin/account-options'),
+  /** 已创建的学员 / 教师账号列表 */
+  v2AdminAccounts: () => api('/api/v1/v2/admin/accounts'),
+  /** 创建学员 / 教师账号：学员默认与管理员同班；教师可挂多个班级 */
+  v2CreateAdminAccount: (body: {
+    name: string;
+    account: string;
+    role: 'student' | 'teacher';
+    classId?: string;
+    classIds?: string[];
+    password?: string;
+  }) => api('/api/v1/v2/admin/accounts', { method: 'POST', body }),
+
   /* ==================== V2.5 三端移动端核心业务接口 ==================== */
   v2MiddlewareStatus: () => api('/api/v1/v2/middleware/status'),
   v2GetProfile: () => api('/api/v1/v2/profile'),
   v2UpdateProfile: (body: { avatarUrl?: string; bio?: string }) => api('/api/v1/v2/profile', { method: 'POST', body }),
+  /** 学员自助修改姓名（仅学员角色可用，服务端同步更新 users / studentsMeta / leaderboard） */
+  v2UpdateProfileName: (body: { realName: string }) =>
+    api('/api/v1/v2/profile/name', { method: 'POST', body }),
   v2ChangePassword: (body: { oldPassword: string; newPassword: string }) =>
     api('/api/v1/v2/profile/password', { method: 'POST', body }),
   /** 反馈问题：学生 / 教师提交问题反馈给管理员端 */
@@ -115,8 +133,30 @@ export const endpoints = {
     api(`/api/v1/v2/admin/feedback/${id}/reply`, { method: 'POST', body: { reply } }),
   v2StudentBanks: () => api('/api/v1/v2/student/banks'),
   v2BankQuestions: (bankId: string, limit = 50) => api(`/api/v1/v2/student/banks/${bankId}/questions?limit=${limit}`),
-  v2PracticeSubmit: (bankId: string, body: { questionId: string; answer: any; checkOnly?: boolean }) =>
-    api(`/api/v1/v2/student/banks/${bankId}/practice`, { method: 'POST', body }),
+  v2PracticeSubmit: (
+    bankId: string,
+    body: { questionId: string; answer: any; checkOnly?: boolean; index?: number; clientAt?: number }
+  ) => api(`/api/v1/v2/student/banks/${bankId}/practice`, { method: 'POST', body }),
+  /** 刷题会话：保存退出前所在题目与作答 / 草稿，供「继续刷题」恢复进度与做题痕迹 */
+  v2PracticeSaveSession: (
+    bankId: string,
+    body: {
+      lastQuestionId?: string;
+      lastIndex?: number;
+      answers?: Record<string, any>;
+      clientAt?: number;
+    },
+    opts: { keepalive?: boolean; silent?: boolean } = {}
+  ) =>
+    api(`/api/v1/v2/student/banks/${bankId}/session`, {
+      method: 'PUT',
+      body,
+      keepalive: !!opts.keepalive,
+      silent: opts.silent !== false
+    }),
+  /** 刷题会话：「再刷一轮」时清空本轮做题痕迹（累计练习进度保留） */
+  v2PracticeResetSession: (bankId: string) =>
+    api(`/api/v1/v2/student/banks/${bankId}/session`, { method: 'DELETE', silent: true }),
   v2WrongRewrites: () => api('/api/v1/v2/student/wrong-rewrites'),
   v2SubmitWrongRewrite: (
     qid: string,
@@ -140,15 +180,31 @@ export const endpoints = {
   v2ComposeExamDraft: (body: any) => api('/api/v1/v2/admin/exams/draft', { method: 'POST', body }),
   /** 按管理员确认后的 questionIds 顺序发布试卷（题序固定，不再自动打乱） */
   v2PublishComposedExam: (body: any) => api('/api/v1/v2/admin/exams/publish', { method: 'POST', body }),
-  /** 试卷库：列出已生成并移交入库的试卷（待发布 / 已发布） */
-  v2PaperLibrary: () => api('/api/v1/v2/admin/exams/library'),
+  /** 试卷库：列出已生成并移交入库的试卷（默认 active=待发布+已发布；archived 仅已归档） */
+  v2PaperLibrary: (status: 'active' | 'draft' | 'published' | 'archived' | 'all' = 'active') =>
+    api(`/api/v1/v2/admin/exams/library${status && status !== 'active' ? `?status=${status}` : ''}`),
   /** 试卷库：将「生成试卷」产出的排布移交入库（不发布） */
   v2SavePaperToLibrary: (body: any) => api('/api/v1/v2/admin/exams/library', { method: 'POST', body }),
   /** 试卷库：单份试卷预览（完整题目、选项、答案与解析） */
   v2PaperLibraryDetail: (id: string) => api(`/api/v1/v2/admin/exams/library/${id}`),
-  /** 试卷库：发布试卷（学生端收到考试） */
+  /** 试卷库：发布试卷（学生端收到考试；可设置考试开始 / 截止时间） */
   v2PublishLibraryPaper: (id: string, body: any = {}) =>
     api(`/api/v1/v2/admin/exams/library/${id}/publish`, { method: 'POST', body }),
+  /** 试卷库：调整已发布试卷的考试时间（学生端大厅 / 详情 / 答卷截止同步） */
+  v2AdjustLibraryPaperTime: (id: string, body: { startAt: string; endAt: string }) =>
+    api(`/api/v1/v2/admin/exams/library/${id}/schedule`, { method: 'PATCH', body }),
+  /** 试卷库：撤回发布（无答卷时撤下考试并退回待发布） */
+  v2WithdrawLibraryPaper: (id: string) =>
+    api(`/api/v1/v2/admin/exams/library/${id}/withdraw`, { method: 'POST', body: {} }),
+  /** 试卷库：归档试卷（移出正常列表，已发布考试从学生端下架） */
+  v2ArchiveLibraryPaper: (id: string) =>
+    api(`/api/v1/v2/admin/exams/library/${id}/archive`, { method: 'POST', body: {} }),
+  /** 试卷库：撤回归档（恢复到待发布） */
+  v2RestoreLibraryPaper: (id: string) =>
+    api(`/api/v1/v2/admin/exams/library/${id}/restore`, { method: 'POST', body: {} }),
+  /** 试卷库：删除试卷（软删除；已有答卷的试卷不可删除） */
+  v2DeleteLibraryPaper: (id: string) =>
+    api(`/api/v1/v2/admin/exams/library/${id}`, { method: 'DELETE' }),
   /** 兼容旧调用：直接按默认题序组卷并发布 */
   v2AiComposeExam: (body: any) => api('/api/v1/v2/admin/ai-compose-exam', { method: 'POST', body }),
   v2AdminPublishHub: (opts?: { typeCounts?: boolean }) =>
@@ -159,8 +215,13 @@ export const endpoints = {
     api(`/api/v1/v2/admin/banks/${bankId}/preview${query ? `?${query}` : ''}`),
   v2PreviewExam: (examId: string) => api(`/api/v1/v2/admin/exams/${examId}/preview`),
   v2AdminAnomalies: (examId = 'ALL') => api(`/api/v1/v2/admin/anomalies?examId=${encodeURIComponent(examId)}`),
-  v2ConfirmAnomaly: (id: string, body: { action: 'send_teacher' | 'dismiss'; note?: string }) =>
+  v2ConfirmAnomaly: (id: string, body: { action: 'send_teacher' | 'dismiss' | 'withdraw_push' | 'restore'; note?: string }) =>
     api(`/api/v1/v2/admin/anomalies/${id}/confirm`, { method: 'POST', body }),
+  /* 异常通知已读：read=true 标记已读；read=false 再次点击恢复未读（按钮回到「标记已读」） */
+  v2ReadAdminAnomaly: (id: string, read = true) =>
+    api(`/api/v1/v2/admin/anomalies/${id}/read`, { method: 'POST', body: { read } }),
+  v2ReadAllAdminAnomalies: () =>
+    api('/api/v1/v2/admin/anomalies/read-all', { method: 'POST', body: {} }),
   v2TrackEvent: (body: any) => api('/api/v1/v2/telemetry/event', { method: 'POST', body }),
 
   v2TeacherOverview: () => api('/api/v1/v2/teacher/overview'),
@@ -191,19 +252,27 @@ export const endpoints = {
   v2TeacherAiRejectAction: (actionId: string) =>
     api(`/api/v1/v2/teacher/ai-agent/actions/${actionId}/reject`, { method: 'POST', body: {} }),
   v2TeacherNotices: () => api('/api/v1/v2/teacher/notices'),
-  v2ReadTeacherNotice: (id: string) => api(`/api/v1/v2/teacher/notices/${id}/read`, { method: 'POST', body: {} }),
+  /* read=true 标记已跟进；read=false 再次点击已跟进恢复为未读（按钮回到「标记已跟进」） */
+  v2ReadTeacherNotice: (id: string, read = true) =>
+    api(`/api/v1/v2/teacher/notices/${id}/read`, { method: 'POST', body: { read } }),
+  v2ReadAllTeacherNotices: () =>
+    api('/api/v1/v2/teacher/notices/read-all', { method: 'POST', body: {} }),
 
   /* ==================== 防作弊 · 页面切换检测 ==================== */
   /** 答卷防作弊汇总（离开次数、状态、时间线、通知与复核） */
   proctorAttempt: (attemptId: string) => api(`/api/v1/proctor/attempts/${attemptId}`),
   /** 教师/管理员：页面切换违规记录列表（作弊嫌疑置顶） */
   proctorRecords: (examId = 'ALL') => api(`/api/v1/proctor/records?examId=${encodeURIComponent(examId)}`),
-  /** 教师/管理员复核：confirm_cheat 确认作弊 / dismiss 撤销误报（幂等） */
-  proctorReview: (attemptId: string, body: { action: 'confirm_cheat' | 'dismiss'; note?: string }) =>
+  /** 教师/管理员复核：confirm_cheat 确认作弊 / dismiss 撤销误报 / withdraw 撤回结论恢复待复核（幂等） */
+  proctorReview: (attemptId: string, body: { action: 'confirm_cheat' | 'dismiss' | 'withdraw'; note?: string }) =>
     api(`/api/v1/proctor/records/${attemptId}/review`, { method: 'POST', body }),
   /** 管理员端通知收件箱（页面切换作弊告警等） */
   v2AdminNotices: () => api('/api/v1/v2/admin/notices'),
-  v2ReadAdminNotice: (id: string) => api(`/api/v1/v2/admin/notices/${id}/read`, { method: 'POST', body: {} }),
+  /* read=true 标记已读；read=false 再次点击已读恢复为未读 */
+  v2ReadAdminNotice: (id: string, read = true) =>
+    api(`/api/v1/v2/admin/notices/${id}/read`, { method: 'POST', body: { read } }),
+  v2ReadAllAdminNotices: () =>
+    api('/api/v1/v2/admin/notices/read-all', { method: 'POST', body: {} }),
 
   /* ==================== 异常作答监测（埋点识别 + 教师端提醒） ==================== */
   /** 异常作答监测规则（阈值可配置，客户端也可从答卷接口 answerMonitor.rules 获取） */

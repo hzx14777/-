@@ -1,7 +1,7 @@
 {
   "name": "exam-front-react",
   "private": true,
-  "version": "1.6.6",
+  "version": "1.7.4",
   "description": "警院智慧考试平台前端（五平台约束规范 V1.0 技术基线：React + TypeScript + Vite + Ant Design 5 + GSAP 3）",
   "type": "module",
   "scripts": {
@@ -22,6 +22,7 @@
     "@capacitor/android": "^6.2.4",
     "@capacitor/cli": "^6.2.4",
     "@capacitor/core": "^6.2.4",
+    "@capacitor/ios": "^6.2.4",
     "antd": "^5.21.0",
     "dayjs": "^1.11.13",
     "gsap": "^3.12.5",

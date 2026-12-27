@@ -19,6 +19,8 @@ import {
   ThunderboltOutlined
 } from '@ant-design/icons';
 import { endpoints } from '../api';
+import { saveTextFile } from '../native/bridge';
+import { readFileText } from '../utils/fileText';
 import { dict } from '../constants/dictionary';
 import { PageContainer, DataTable, StatCard } from '../components';
 
@@ -84,13 +86,9 @@ function toCsv(items: ImportItem[]) {
   return '\uFEFF' + [head, ...body].map((r) => r.map(esc).join(',')).join('\r\n');
 }
 
+/** 下载：Web 走浏览器下载，App 壳（Android / iOS / 鸿蒙）走原生保存到系统下载目录或分享面板 */
 function download(name: string, content: string, type = 'text/csv;charset=utf-8') {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
+  return saveTextFile(name, content, type);
 }
 
 export default function AccountsImport() {
@@ -146,7 +144,7 @@ export default function AccountsImport() {
   };
 
   const pickFile = async (file: File) => {
-    const raw = await file.text();
+    const raw = await readFileText(file);
     if (!raw.trim()) {
       msg.error('文件内容为空');
       return;
@@ -160,7 +158,8 @@ export default function AccountsImport() {
   const loadTemplate = async () => {
     try {
       const r = await endpoints.accountsImportTemplate();
-      download('账户导入模板.csv', '\uFEFF' + r.template);
+      const ok = await download('账户导入模板.csv', '\uFEFF' + r.template);
+      if (!ok) msg.warning('当前环境无法直接保存文件');
     } catch {
       /* 已由请求层提示 */
     }
@@ -208,7 +207,10 @@ export default function AccountsImport() {
         <Space wrap>
           <Button icon={<DownloadOutlined />} onClick={loadTemplate}>下载模板</Button>
           {plan && (
-            <Button icon={<DownloadOutlined />} onClick={() => download(`账户导入报告-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(plan.items))}>
+            <Button icon={<DownloadOutlined />} onClick={async () => {
+              const ok = await download(`账户导入报告-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(plan.items));
+              if (!ok) msg.warning('当前环境无法直接保存文件');
+            }}>
               导出报告
             </Button>
           )}

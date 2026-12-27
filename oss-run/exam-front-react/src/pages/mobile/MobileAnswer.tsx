@@ -71,6 +71,8 @@ export default function MobileAnswer() {
   const warningOpenRef = useRef(false);
   const cheatShownRef = useRef(false);
   const autoModalShownRef = useRef(false);
+  /** 到点自动交卷只触发一次 */
+  const deadlineAutoRef = useRef(false);
   /* 防小窗守护状态与弹窗去重（首次警告单独确认，不与切屏警告混用） */
   const overlayWarnOpenRef = useRef(false);
   const smallWindowBlurRef = useRef(false);
@@ -94,6 +96,7 @@ export default function MobileAnswer() {
         setA(r);
         setAnswers(r.answers || {});
         setRemain(r.remainSeconds || 0);
+        setTimeUp(r.status === 'answering' && (r.remainSeconds || 0) <= 0);
         deadlineRef.current = r.deadlineAt ? new Date(r.deadlineAt).getTime() : null;
         if (r.proctor) setProctor(r.proctor);
         answerRulesRef.current = r.answerMonitor?.rules || null;
@@ -146,17 +149,35 @@ export default function MobileAnswer() {
 
   /* ---- 自动保存（20s，与 PC 相同频率） ---- */
   const save = useCallback(async () => {
-    if (!attemptId || !a || a.status !== 'answering') return;
+    if (!attemptId || !a || a.status !== 'answering' || timeUp) return;
     setSaveState('saving');
     try {
       await endpoints.saveAnswers(attemptId, answersRef.current);
       setSaveState('saved');
       setSavedAt(new Date().toTimeString().slice(0, 5));
-    } catch {
-      /* 失败由下个周期静默重试，不打断作答 */
+    } catch (err: any) {
+      /* 服务端判定已过截止时间并自动交卷：锁定作答并刷新为已提交视图 */
+      if (err?.code === 'DEADLINE_EXCEEDED' || err?.code === 'CONFLICT') {
+        setTimeUp(true);
+        setRemain(0);
+        endpoints.attempt(attemptId).then((r: any) => setA(r)).catch(() => {});
+      }
+      /* 其他失败由下个周期静默重试，不打断作答 */
       setSaveState('idle');
     }
-  }, [attemptId, a?.id, a?.status]);
+  }, [attemptId, a?.id, a?.status, timeUp]);
+
+  /* ---- 到点自动交卷：只提交一次，交卷后切换为已提交视图 ---- */
+  useEffect(() => {
+    if (!timeUp || !a || a.status !== 'answering' || deadlineAutoRef.current || !attemptId) return;
+    deadlineAutoRef.current = true;
+    message.warning('考试时间已到，系统正在自动交卷…');
+    endpoints.submitAttempt(attemptId, answersRef.current)
+      .catch(() => { /* 服务端到期巡检同样会自动交卷，失败不阻断刷新 */ })
+      .finally(() => {
+        endpoints.attempt(attemptId).then((r: any) => setA(r)).catch(() => {});
+      });
+  }, [timeUp, a?.id, a?.status, attemptId, message]);
 
   useEffect(() => {
     if (!a || a.status !== 'answering') return;
@@ -406,7 +427,7 @@ export default function MobileAnswer() {
           : prev
       );
       modal.warning({
-        title: bySmallWindow ? '已自动交卷：再次检测到开启小窗' : '已自动交卷：检测到再次离开考试页面',
+        title: bySmallWindow ? '已自动交卷：再次检测到开启小窗' : '已自动交卷：累计离开考试页面达 3 次',
         width: 360,
         centered: true,
         closable: false,
@@ -431,7 +452,7 @@ export default function MobileAnswer() {
     if (proctor.status === 'cheat_suspect' && !cheatShownRef.current) {
       cheatShownRef.current = true;
       modal.warning({
-        title: bySmallWindow ? '已记录：再次检测到开启小窗' : '已记录：检测到再次离开考试页面',
+        title: bySmallWindow ? '已记录：再次检测到开启小窗' : '已记录：累计离开考试页面达 3 次',
         width: 360,
         centered: true,
         closable: false,
@@ -452,8 +473,8 @@ export default function MobileAnswer() {
   }, [proctor, modal, nav, attemptId]);
 
   const setAnswer = (qid: string, val: any) => {
-    /* 已自动交卷后锁定作答：后续输入一律忽略 */
-    if (autoModalShownRef.current) return;
+    /* 已自动交卷或考试时间已到：锁定作答，后续输入一律忽略 */
+    if (autoModalShownRef.current || timeUp || remain <= 0) return;
     setAnswers((prev) => ({ ...prev, [qid]: val }));
     answerMonitorRef.current?.notifyAnswerChange(qid, val);
   };
@@ -557,7 +578,8 @@ export default function MobileAnswer() {
   }
 
   if (a.status !== 'answering') {
-    const auto = a.submitCause === 'proctor_cheat_auto' || !!proctor?.autoSubmitted;
+    const deadlineAuto = a.submitCause === 'deadline_auto';
+    const auto = deadlineAuto || a.submitCause === 'proctor_cheat_auto' || !!proctor?.autoSubmitted;
     const autoBySmallWindow = auto && proctor?.cheatTriggerMethod === 'floating_window';
     return (
       <div className="m-exam-done">
@@ -565,9 +587,11 @@ export default function MobileAnswer() {
         <h2>{auto ? '已自动交卷' : '该答卷已提交'}</h2>
         <p>
           {auto
-            ? autoBySmallWindow
-              ? '因再次检测到开启小窗/悬浮窗，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
-              : '因再次离开考试页面，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
+            ? deadlineAuto
+              ? '考试时间已到，系统已自动提交您的答卷并锁定作答，截止前已保存的作答已参与判分。'
+              : autoBySmallWindow
+                ? '因再次检测到开启小窗/悬浮窗，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
+                : '因累计离开考试页面达 3 次，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
             : '客观题已判分，简答题确认后可查看完整成绩。'}
         </p>
         <Button type="primary" size="large" block onClick={() => nav(`/result/${a.id}`)}>
@@ -584,6 +608,7 @@ export default function MobileAnswer() {
   const groupName = a.groups.find((g: any) => g.id === q.group)?.name;
   const progress = total ? Math.round((answeredCount / total) * 100) : 0;
   const urgent = remain <= 300;
+  const locked = timeUp || remain <= 0;
   const canBack = a.allowBacktrack && cur > 0;
 
   const toggleFlag = () =>
@@ -613,6 +638,7 @@ export default function MobileAnswer() {
                 type="button"
                 role="radio"
                 aria-checked={on}
+                disabled={locked}
                 className={`m-opt${on ? ' on' : ''}`}
                 onClick={() => setAnswer(q.qid, o.id)}
               >
@@ -636,6 +662,7 @@ export default function MobileAnswer() {
                 key={o.id}
                 type="button"
                 aria-pressed={on}
+                disabled={locked}
                 className={`m-opt m-opt-multi${on ? ' on' : ''}`}
                 onClick={() => setAnswer(q.qid, on ? arr.filter((x) => x !== o.id) : [...arr, o.id])}
               >
@@ -657,6 +684,7 @@ export default function MobileAnswer() {
               <span>第 {i + 1} 空</span>
               <Input
                 size="large"
+                disabled={locked}
                 placeholder="填写答案"
                 style={{ fontSize: 16 }}
                 autoComplete="off"
@@ -677,6 +705,7 @@ export default function MobileAnswer() {
       <div>
         <Input.TextArea
           rows={6}
+          disabled={locked}
           style={{ fontSize: 16, lineHeight: 1.7 }}
           value={ans || ''}
           onChange={(e) => setAnswer(q.qid, e.target.value)}
@@ -721,8 +750,8 @@ export default function MobileAnswer() {
             </span>
           )}
         </div>
-        {(timeUp || remain === 0) && (
-          <div className="m-exam-alert">考试时间已到，请立即交卷（已作答内容不会丢失）。</div>
+        {locked && (
+          <div className="m-exam-alert">考试时间已到，系统已自动交卷并锁定作答，无法继续答题。</div>
         )}
       </header>
 
@@ -763,7 +792,7 @@ export default function MobileAnswer() {
 
         <div className="m-qfoot-tip">
           {a.allowBacktrack ? '本场允许回查修改，答案每 20 秒自动保存。' : '本场禁止回查，提交前请确认当前题。'}
-          {' '}切屏首次警告，再次离开将立即自动交卷并锁定作答；开启小窗/悬浮窗首次警告，再次开启将立即自动交卷。
+          {' '}切屏首次警告，累计离开达 3 次将立即自动交卷并锁定作答；开启小窗/悬浮窗首次警告，再次开启将立即自动交卷。
           {saveState === 'saved' && ` 已保存 ${savedAt}`}
           {saveState === 'saving' && ' 正在保存…'}
         </div>

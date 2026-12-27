@@ -62,8 +62,8 @@ export default function Stats() {
           color="#0F9D76"
           note={`${Math.round((s.passRate || 0) * (s.attendees || 0))} 人通过`}
         />
-        <StatCard label="优秀率（≥85）" value={formatPercent(s.excellentRate)} color="#C89B3C" note="含重考最高分" />
-        <StatCard label="最高 / 最低" value={`${formatScore(s.max)} / ${formatScore(s.min)}`} note="取历次最高分聚合" />
+        <StatCard label="优秀率（≥85）" value={formatPercent(s.excellentRate)} color="#C89B3C" note="按有效成绩统计" />
+        <StatCard label="最高 / 最低" value={`${formatScore(s.max)} / ${formatScore(s.min)}`} note="按单场有效成绩统计" />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 14 }}>

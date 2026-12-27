@@ -37,6 +37,10 @@ export interface SessionUser {
   permissions: string[];
   organizationId: string | null;
   classId: string | null;
+  /** 教师可挂多个班级（学员仅 classId 单班） */
+  classIds?: string[];
+  className?: string;
+  classNames?: string[];
   dept?: string;
   avatarColor?: string;
   /** /api/v1/me 额外下发的登录账号（用户名，非敏感字段） */
@@ -51,6 +55,7 @@ export type ApiErrorCode =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'CONFLICT'
+  | 'DEADLINE_EXCEEDED'
   | 'BUSINESS_ERROR'
   | 'SERVICE_UNAVAILABLE'
   | 'INTERNAL_ERROR';

@@ -14,9 +14,12 @@ import {
   CheckOutlined,
   EditOutlined,
   FileTextOutlined,
+  IdcardOutlined,
   LockOutlined,
   LogoutOutlined,
   RightOutlined,
+  TeamOutlined,
+  UserAddOutlined,
   UserOutlined
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
@@ -65,7 +68,7 @@ function compressAvatar(file: File): Promise<string> {
 }
 
 export default function MobileProfile() {
-  const { user, signOut } = useSession();
+  const { user, signOut, reload } = useSession();
   const { message, modal } = AntApp.useApp();
   const nav = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -79,6 +82,8 @@ export default function MobileProfile() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [bioOpen, setBioOpen] = useState(false);
   const [bioDraft, setBioDraft] = useState('');
+  const [nameOpen, setNameOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const [pwdOpen, setPwdOpen] = useState(false);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -129,6 +134,23 @@ export default function MobileProfile() {
 
   const roleLabel = dict('role', user.roles?.[0]).label || '学员';
   const unread = notices.filter((n) => !n.read);
+  const myClassNames =
+    Array.isArray(user.classNames) && user.classNames.length
+      ? user.classNames
+      : user.className
+        ? [user.className]
+        : [];
+  const classLine = isTeacher
+    ? myClassNames.length
+      ? `任教班级：${myClassNames.join('、')}`
+      : ''
+    : isAdmin
+      ? myClassNames.length
+        ? `管理班级：${myClassNames.join('、')}`
+        : ''
+      : myClassNames.length
+        ? `所在班级：${myClassNames.join('、')}`
+        : '';
 
   const handleAvatarUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const f = ev.target.files?.[0];
@@ -160,6 +182,26 @@ export default function MobileProfile() {
       message.success('个人简介已保存');
     } catch {
       message.error('个人简介保存失败，请检查网络后重试');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /* 与后端同口径：2–20 个字符，仅中文 / 字母 / 数字 / 间隔号·，不能为纯数字 */
+  const nameTrimmed = nameDraft.trim();
+  const nameValid = /^[\u4e00-\u9fa5A-Za-z0-9·]{2,20}$/.test(nameTrimmed) && !/^\d+$/.test(nameTrimmed);
+  const nameChanged = nameTrimmed !== String(user.realName || '').trim();
+
+  const saveName = async () => {
+    if (!nameValid || !nameChanged || saving) return;
+    setSaving(true);
+    try {
+      await endpoints.v2UpdateProfileName({ realName: nameTrimmed });
+      await reload();
+      setNameOpen(false);
+      message.success('姓名已更新');
+    } catch (e: any) {
+      message.error(e?.message || '姓名修改失败，请稍后重试');
     } finally {
       setSaving(false);
     }
@@ -261,6 +303,9 @@ export default function MobileProfile() {
               {user.dept || '桂警智慧考试平台'}
               {user.studentNo ? ` · ${user.studentNo}` : ''}
             </p>
+            {classLine && (
+              <p style={{ margin: '3px 0 0', fontSize: 12.5, color: '#667386' }}>{classLine}</p>
+            )}
             {profileState === 'loading' && !profile.bio ? (
               <p style={{ margin: '6px 0 0', fontSize: 12.5, color: '#8a97ad' }}>简介加载中…</p>
             ) : profile.bio ? (
@@ -338,8 +383,66 @@ export default function MobileProfile() {
         </section>
       )}
 
+      {/* 管理员端专属：创建学员 / 教师账号（管理员端不另设班级） */}
+      {isAdmin && (
+        <div className="m-card" style={{ padding: '4px 16px' }}>
+          <button type="button" className="m-pf-link-row" onClick={() => nav('/accounts/create')}>
+            <UserAddOutlined style={{ color: '#1677ff', fontSize: 17 }} />
+            <span className="m-pf-link-main">
+              <b>创建学员 / 教师账号</b>
+              <em>填写姓名、账号与班级即可开通，当前仅开放 26网安二区</em>
+            </span>
+            <RightOutlined style={{ color: '#c4cddc', fontSize: 12 }} />
+          </button>
+          <button
+            type="button"
+            className="m-pf-link-row"
+            style={{ borderBottom: 'none' }}
+            onClick={() => nav('/accounts/import')}
+          >
+            <TeamOutlined style={{ color: '#1677ff', fontSize: 17 }} />
+            <span className="m-pf-link-main">
+              <b>批量导入账号</b>
+              <em>使用 CSV 模板批量创建或更新学员 / 教师账号</em>
+            </span>
+            <RightOutlined style={{ color: '#c4cddc', fontSize: 12 }} />
+          </button>
+        </div>
+      )}
+
       {/* 账号与资料设置 */}
       <div className="m-card" style={{ padding: '4px 16px' }}>
+        {isStudent && (
+          <button
+            type="button"
+            onClick={() => {
+              setNameDraft(user.realName || '');
+              setNameOpen(true);
+            }}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '13px 0',
+              border: 'none',
+              borderBottom: '1px solid #f1f4f9',
+              background: 'transparent',
+              fontSize: 14,
+              color: '#111827',
+              cursor: 'pointer',
+              textAlign: 'left'
+            }}
+          >
+            <IdcardOutlined style={{ color: '#1677ff' }} />
+            <span style={{ flex: 1, fontWeight: 600 }}>修改姓名</span>
+            <span style={{ fontSize: 12.5, color: '#8a97ad', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user.realName}
+            </span>
+            <RightOutlined style={{ color: '#c4cddc', fontSize: 12 }} />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => !avatarBusy && fileRef.current?.click()}
@@ -448,6 +551,51 @@ export default function MobileProfile() {
         <Button type="primary" block shape="round" size="large" loading={saving} style={{ marginTop: 16 }} onClick={saveBio}>
           保存简介
         </Button>
+      </Drawer>
+
+      {/* 修改姓名抽屉（仅学员可见） */}
+      <Drawer
+        open={nameOpen}
+        onClose={() => !saving && setNameOpen(false)}
+        placement="bottom"
+        height="auto"
+        title="修改姓名"
+        styles={{ body: { padding: '14px 16px calc(26px + env(safe-area-inset-bottom))' } }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+          <div className="m-pwd-field">
+            <label htmlFor="pf-real-name">新姓名</label>
+            <Input
+              id="pf-real-name"
+              size="large"
+              maxLength={20}
+              showCount
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onPressEnter={() => saveName()}
+              placeholder="请输入新的姓名（2–20 个字符）"
+            />
+          </div>
+          <p style={{ margin: 0, fontSize: 12, color: '#667386', lineHeight: 1.6 }}>
+            姓名会同步显示在教师端成员列表、排行榜与成绩记录中；仅支持中文、字母、数字与间隔号「·」，2–20 个字符，不能为纯数字。
+          </p>
+          {!!nameTrimmed && !nameValid && (
+            <p className="m-pwd-err" style={{ margin: 0 }}>
+              请输入 2–20 个字符的中文、字母或数字（不能为纯数字或含特殊符号）
+            </p>
+          )}
+          <Button
+            type="primary"
+            block
+            shape="round"
+            size="large"
+            disabled={!nameValid || !nameChanged}
+            loading={saving}
+            onClick={saveName}
+          >
+            保存姓名
+          </Button>
+        </div>
       </Drawer>
 
       {/* 修改密码抽屉：带标签字段 + 实时规则清单 */}

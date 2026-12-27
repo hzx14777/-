@@ -119,16 +119,12 @@ export default function Hall() {
         </Button>
       );
     if (e.bestAttemptId && e.bestScore !== null) {
+      /* 交卷后仅见分数，答案考试结束后开放，每人限作答一次；已交卷后只提供查看成绩入口，不再提供重考 */
       return (
         <div style={{ display: 'flex', gap: 8, width: block ? '100%' : undefined, justifyContent: 'flex-end' }}>
-          <Button onClick={() => nav(`/result/${e.bestAttemptId}`)} icon={<UnorderedListOutlined />}>
+          <Button type="primary" onClick={() => nav(`/result/${e.bestAttemptId}`)} icon={<UnorderedListOutlined />}>
             查看成绩
           </Button>
-          {e.unlocked && (
-            <Button type="primary" onClick={() => nav(`/exam/${e.id}`)} icon={<ArrowRightOutlined />}>
-              再考一次
-            </Button>
-          )}
         </div>
       );
     }
@@ -199,7 +195,7 @@ export default function Hall() {
             )}
             {featured.bestPassed && (
               <div className="yj-hero-gap" style={{ color: '#a8e6d0', background: 'rgba(15,157,118,.14)', borderColor: 'rgba(15,157,118,.35)' }}>
-                <CheckCircleFilled /> 双达标已通过，再考一次可刷新最高分
+                <CheckCircleFilled /> 双达标已通过
               </div>
             )}
           </div>
@@ -269,6 +265,11 @@ export default function Hall() {
                     <ClockCircleOutlined /> {e.duration} 分钟 · 及格线 {formatScore(e.passLine)} 分 · 取历次最高
                   </div>
                   <div>
+                    <ClockCircleOutlined /> {e.startAt || e.endAt
+                      ? `开始 ${e.startAt ? formatDateTime(e.startAt) : '—'} · 截止 ${e.endAt ? formatDateTime(e.endAt) : '—'}`
+                      : '考试时间待定'}
+                  </div>
+                  <div>
                     <AimOutlined /> {e.groups.length ? `知识点组：${e.groups.map((g: any) => g.name).join('、')}` : '未设置知识点组'}
                   </div>
                   {(e.unlockPolicy?.type === 'learning_progress' || e.unlockPolicy?.threshold != null) && (
@@ -308,7 +309,7 @@ export default function Hall() {
                     ) : (
                       <>
                         <b>尚未作答</b>
-                        <div>已考 {e.attemptCount} 次 · 取历次最高分</div>
+                        <div>已考 {e.attemptCount} 次 · 每人限作答一次</div>
                       </>
                     )}
                   </div>

@@ -2,7 +2,8 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- interactive-widget=resizes-content：Android WebView 108+ / Chrome 108+ 软键盘弹出时压缩视口而非遮盖输入框 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#ffffff" />
     <title>警院智慧考试平台</title>
@@ -55,6 +56,30 @@
           var el = document.documentElement;
           el.setAttribute('data-device', mode);
           el.className += mode === 'mobile' ? ' yj-mobile' : ' yj-desktop';
+
+          /* 跨端（iOS / 鸿蒙 / 安卓）平台标记：样式按平台做安全区、输入框防缩放等适配。
+           * iPadOS 13+ 的 Safari / WKWebView UA 伪装成 Mac，需要靠触点数补充判定。 */
+          var uaAll = navigator.userAgent || '';
+          var isIPadOS = /Macintosh/i.test(uaAll) && (navigator.maxTouchPoints || 0) > 1;
+          var isIOS = /iPhone|iPad|iPod/i.test(uaAll) || isIPadOS;
+          var isHarmony = /HarmonyOS|OpenHarmony|ArkWeb/i.test(uaAll);
+          var isAndroid = /Android/i.test(uaAll) && !isHarmony;
+          if (isIOS) el.className += ' yj-ios';
+          if (isHarmony) el.className += ' yj-harmony';
+          if (isAndroid) el.className += ' yj-android';
+
+          /* 视口高度兜底：iOS 15.4 以前的 WKWebView / 旧版鸿蒙 WebView 不支持 100dvh，
+           * 用 innerHeight 写入 --yj-vh 供 height: var(--yj-vh, 100dvh) 使用（键盘弹出不改变 iOS 的 innerHeight）。 */
+          var setVh = function () {
+            try {
+              el.style.setProperty('--yj-vh', window.innerHeight + 'px');
+            } catch (e) {}
+          };
+          setVh();
+          window.addEventListener('resize', setVh);
+          window.addEventListener('orientationchange', function () {
+            setTimeout(setVh, 120);
+          });
         } catch (e) {
           /* 判定失败时不写标记，React 侧仍会按 device.tsx 的判定渲染 */
         }

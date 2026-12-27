@@ -46,11 +46,12 @@ function offlineBridgePlugin(enabled: boolean): Plugin {
     load(id) {
       if (id !== RESOLVED_ID) return null;
       if (enabled) {
-        return "export { offlineApi, offlineLogin, offlineCurrentRole } from '/src/api/offlineDemo.ts';\n";
+        return "export { offlineApi, offlineLogin, offlineAdoptOnlineUser, offlineCurrentRole } from '/src/api/offlineDemo.ts';\n";
       }
       return [
         "export async function offlineApi() { throw new Error('当前构建未内置离线数据'); }",
         "export async function offlineLogin() { return { code: 'OFFLINE_DISABLED', message: '当前构建未内置离线数据', data: null }; }",
+        "export function offlineAdoptOnlineUser() { return null; }",
         "export function offlineCurrentRole() { return ''; }"
       ].join('\n');
     }
@@ -92,6 +93,9 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: isApp ? 'dist-app' : 'dist',
       chunkSizeWarningLimit: 2048,
+      /* 跨端兼容：iOS 13~14 WKWebView、旧版鸿蒙 ArkWeb / Android 系统 WebView 不支持过新的 JS 语法，
+       * 统一降级到 ES2019（Chrome 70 / Safari 13），覆盖 Android 5+ 与 iOS 13+ */
+      target: ['es2019', 'chrome70', 'safari13'],
       /* §14 生产环境不输出调试信息 */
       minify: isProdLike ? 'esbuild' : false,
       sourcemap: !isProdLike

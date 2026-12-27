@@ -75,6 +75,12 @@ interface HarmonyYjNative {
   secureRemove?: (key: string) => unknown;
   openExternal?: (url: string) => unknown;
   exit?: () => void;
+  /** 保存文件到系统下载目录（可选：鸿蒙壳实现后自动启用，未实现时降级浏览器下载） */
+  saveFile?: (payload: { filename: string; mime: string; base64: string }) => unknown;
+  /** 调起系统打印（可选） */
+  printHtml?: (payload: { html: string; title: string }) => unknown;
+  /** 写入系统剪贴板（可选） */
+  copyText?: (text: string) => unknown;
 }
 
 declare global {
@@ -389,7 +395,8 @@ export async function getExamGuardStatus(): Promise<ExamGuardStatus> {
     const plug = getCapPlugin();
     if (plug) {
       const r = await plug.examGuardStatus();
-      return { ...toGuardStatus(r), supported: true };
+      /* 原生可返回 supported=false（如 iOS：系统不开放悬浮窗/无障碍窗口检测），此时前端不显示守护引导 */
+      return toGuardStatus(r);
     }
   } catch {
     /* 原生未实现时按不支持处理 */
@@ -404,7 +411,8 @@ export async function startExamGuard(): Promise<ExamGuardStatus | null> {
     const plug = getCapPlugin();
     if (plug) {
       const r = await plug.startExamGuard();
-      return { ...toGuardStatus(r), supported: true, active: true };
+      const st = toGuardStatus(r);
+      return st.supported ? { ...st, active: true } : st;
     }
   } catch {
     /* 忽略：不影响答题 */
@@ -436,6 +444,206 @@ export async function openAccessibilitySettings(): Promise<boolean> {
     /* 忽略 */
   }
   return false;
+}
+
+/* ---------------- 跨平台文件保存 / 打印 / 剪贴板（Android / iOS / 鸿蒙 / Web 同一套调用） ---------------- */
+
+/** UTF-8 文本 → base64（不依赖 btoa 的 Latin-1 限制；分块处理避免大文本参数栈溢出） */
+export function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  const chunk = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunk) {
+    const part = bytes.subarray(i, Math.min(i + chunk, bytes.length));
+    binary += String.fromCharCode.apply(null, part as unknown as number[]);
+  }
+  return btoa(binary);
+}
+
+/** 文件名清洗：去掉各平台文件系统不允许的字符 */
+function safeFileName(name: string): string {
+  const s = String(name || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim();
+  return s || 'download.txt';
+}
+
+/** 浏览器下载（Web 端 / 桌面浏览器；异步兼容壳内降级） */
+function browserDownload(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * 保存文本文件（CSV / HTML / Word / 纯文本）。
+ * - App 壳：走原生 saveFile（Android 存入系统「下载」目录；iOS 弹出系统分享面板，可存到「文件」/ 发给好友；鸿蒙壳实现后同理）；
+ * - Web：沿用 a[download]；
+ * - 返回 true 表示已交给系统保存（壳内原生失败时返回 false，由调用方提示，不再静默失败）。
+ */
+export async function saveTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): Promise<boolean> {
+  const name = safeFileName(filename);
+  if (config.shell) {
+    try {
+      const plug = getCapPlugin();
+      if (plug && typeof plug.saveFile === 'function') {
+        const r = await plug.saveFile({ filename: name, mime, base64: utf8ToBase64(content) });
+        if (r && r.ok !== false) return true;
+      }
+    } catch {
+      /* 原生未实现或调用失败：继续尝试 Web 兜底 */
+    }
+    try {
+      if (window.YjNative?.saveFile) {
+        const r = await Promise.resolve(window.YjNative.saveFile({ filename: name, mime, base64: utf8ToBase64(content) }));
+        const obj = (typeof r === 'string' ? JSON.parse(r) : r) as { ok?: boolean } | null;
+        if (obj && obj.ok !== false) return true;
+      }
+    } catch {
+      /* 忽略 */
+    }
+    /* Capacitor 安卓 WebView 不支持 blob a[download]，壳内原生失败直接返回 false，避免「提示成功实际没保存」 */
+    return false;
+  }
+  try {
+    browserDownload(name, content, mime);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Web 端打印：新窗口打印，弹窗被拦截时降级为隐藏 iframe 打印 */
+function browserPrint(html: string): boolean {
+  const w = window.open('', '_blank', 'width=900,height=1000');
+  if (w) {
+    try {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      w.focus();
+      setTimeout(() => {
+        try {
+          w.print();
+        } catch {
+          /* 忽略 */
+        }
+      }, 400);
+      return true;
+    } catch {
+      /* 新窗口不可写时降级 iframe */
+    }
+  }
+  try {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument || frame.contentWindow?.document;
+    if (!doc) {
+      frame.remove();
+      return false;
+    }
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } catch {
+        /* 忽略 */
+      }
+      setTimeout(() => frame.remove(), 60000);
+    }, 300);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 打印 HTML 文档。
+ * - App 壳：原生打印（Android 系统打印服务可「另存为 PDF」/ 连接打印机；iOS  AirPrint 面板）；
+ * - Web：新窗口打印 / iframe 兜底。
+ */
+export async function printHtml(html: string, title = '文档'): Promise<boolean> {
+  if (config.shell) {
+    try {
+      const plug = getCapPlugin();
+      if (plug && typeof plug.printHtml === 'function') {
+        const r = await plug.printHtml({ html, title });
+        return !!(r && r.ok !== false);
+      }
+    } catch {
+      /* 忽略：返回 false 由调用方提示 */
+    }
+    try {
+      if (window.YjNative?.printHtml) {
+        const r = await Promise.resolve(window.YjNative.printHtml({ html, title }));
+        const obj = (typeof r === 'string' ? JSON.parse(r) : r) as { ok?: boolean } | null;
+        return !!(obj && obj.ok !== false);
+      }
+    } catch {
+      /* 忽略 */
+    }
+    return false;
+  }
+  return browserPrint(html);
+}
+
+/** 复制文本到系统剪贴板（原生优先；Web / 旧 WebView 依次降级 navigator.clipboard → execCommand） */
+export async function copyText(text: string): Promise<boolean> {
+  const value = String(text ?? '');
+  if (!value) return false;
+  if (config.shell) {
+    try {
+      const plug = getCapPlugin();
+      if (plug && typeof plug.copyText === 'function') {
+        const r = await plug.copyText({ text: value });
+        if (r && r.ok !== false) return true;
+      }
+    } catch {
+      /* 降级 Web 实现 */
+    }
+    try {
+      if (window.YjNative?.copyText) {
+        const r = await Promise.resolve(window.YjNative.copyText(value));
+        const obj = (typeof r === 'string' ? JSON.parse(r) : r) as { ok?: boolean } | null;
+        if (obj && obj.ok !== false) return true;
+      }
+    } catch {
+      /* 忽略 */
+    }
+  }
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    /* 权限 / 焦点问题，继续降级 */
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function exitApp(): Promise<void> {

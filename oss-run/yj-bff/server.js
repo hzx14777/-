@@ -373,8 +373,9 @@ const CONFIG = (() => {
     proctor: {
       enabled: process.env.YJ_PROCTOR_ENABLED !== '0',
       warnThreshold: Number(process.env.YJ_PROCTOR_WARN_THRESHOLD || 1),
-      cheatThreshold: Number(process.env.YJ_PROCTOR_CHEAT_THRESHOLD || 2),
-      /* 第二次（达到 cheatThreshold）离开时立即自动提交试卷并锁定作答；设为 0 可关闭，仅告警不交卷 */
+      /* 高频切屏口径「≥3 次」：第 3 次有效离开判定作弊嫌疑并自动交卷（小窗口径独立，仍为第 2 次） */
+      cheatThreshold: Number(process.env.YJ_PROCTOR_CHEAT_THRESHOLD || 3),
+      /* 达到 cheatThreshold 时立即自动提交试卷并锁定作答；设为 0 可关闭，仅告警不交卷 */
       autoSubmitOnCheat: process.env.YJ_PROCTOR_AUTO_SUBMIT_ON_CHEAT !== '0',
       /* 移动端小窗/悬浮窗单独计数：首次警告、第二次判定作弊并自动交卷（与切屏计数互不混合） */
       smallWindowWarnThreshold: Number(process.env.YJ_PROCTOR_SMALL_WINDOW_WARN_THRESHOLD || 1),
@@ -398,6 +399,8 @@ const CONFIG = (() => {
       ruleVersion: process.env.YJ_ANSWER_RULE_VERSION || 'v1',
       sameOptionStreakThreshold: Number(process.env.YJ_ANSWER_SAME_OPTION_STREAK || 5),
       sameOptionDwellMs: Number(process.env.YJ_ANSWER_SAME_OPTION_DWELL_MS || 120000),
+      /* 极速交卷阈值（秒）：整卷作答用时低于该值记入异常，默认 120 秒（页面口径「<2分」） */
+      fastSubmitSec: Number(process.env.YJ_ANSWER_FAST_SUBMIT_SEC || 120),
       dwellCheckMs: Number(process.env.YJ_ANSWER_DWELL_CHECK_MS || 5000),
       textDebounceMs: Number(process.env.YJ_ANSWER_TEXT_DEBOUNCE_MS || 1500),
       flushIntervalMs: Number(process.env.YJ_ANSWER_FLUSH_INTERVAL_MS || 15000),
@@ -695,6 +698,8 @@ const iso = (d) => {
 };
 const userById = (id) => DB.users.find((u) => u.id === id);
 DB = load();
+/* 启动时把历史真实异常（异常作答记录 / ≥3 次切屏记录）回填到 v2 异常分析数据源，避免旧数据在 AI 异常分析页仍显示 0 例 */
+try { v2Domain.syncAnomaliesFromDB(DB); } catch (e) { /* 回填失败不影响启动，后续查询/上报会再次兜底汇聚 */ }
 
 /* ---------------- 主观题 AI 评分实例 ----------------
  * 交卷后入队异步批改；AI 进入终态后由服务端自动生成最终成绩（无需教师确认），见 finalizeAttemptAfterAi。 */
@@ -796,7 +801,11 @@ const answerMonitor = createAnswerMonitor({
   iso,
   now,
   log: (m) => logLine(m),
-  publishAnomaly: (payload) => v2Domain.publishAnswerAnomaly(payload)
+  publishAnomaly: (payload) => {
+    /* 异常作答落库后先汇聚进 v2 异常分析数据源（s.anomalies），再投递两端通知；单点异常不影响主流程 */
+    try { v2Domain.syncAnomaliesFromDB(DB, { broadcast: true }); } catch (e) { logLine(`[ANOMALY-SYNC] 异常汇聚失败 ${e.message}`); }
+    return v2Domain.publishAnswerAnomaly(payload);
+  }
 });
 
 /* ---------------- 登录标识：用户名 / 邮箱双通道（2026-11-07） ----------------
@@ -909,18 +918,37 @@ function unlockState(exam, userId, opts = {}) {
         progressSource: gate.source, lockCourseId: pol.courseId
       };
     }
-    const t = iso(now());
-    if (exam.startAt && t < exam.startAt) return { unlocked: false, reason: '尚未到开放时间' };
-    if (exam.endAt && t > exam.endAt) return { unlocked: false, reason: '已超过考试截止时间' };
+    const t = now().getTime();
+    if (Number.isFinite(windowStartMs(exam)) && t < windowStartMs(exam)) return { unlocked: false, reason: '尚未到考试开始时间' };
+    if (Number.isFinite(windowEndMs(exam)) && t > windowEndMs(exam)) return { unlocked: false, reason: '考试已结束' };
     return {
       unlocked: true, reason: '', progress: gate.progress, unlockThreshold: pol.threshold,
       progressSource: gate.source, lockCourseId: pol.courseId
     };
   }
-  const t = iso(now());
-  if (exam.startAt && t < exam.startAt) return { unlocked: false, reason: '尚未到开放时间' };
-  if (exam.endAt && t > exam.endAt) return { unlocked: false, reason: '已超过考试截止时间' };
+  const t = now().getTime();
+  if (Number.isFinite(windowStartMs(exam)) && t < windowStartMs(exam)) return { unlocked: false, reason: '尚未到考试开始时间' };
+  if (Number.isFinite(windowEndMs(exam)) && t > windowEndMs(exam)) return { unlocked: false, reason: '考试已结束' };
   return { unlocked: true, reason: '' };
+}
+
+/** 考试开放时间窗（毫秒时间戳）：按时间戳比较，避免混用 +08:00 / Z 两种 ISO 字符串时字典序误判 */
+function windowStartMs(exam) {
+  if (!exam || !exam.startAt) return NaN;
+  return new Date(exam.startAt).getTime();
+}
+function windowEndMs(exam) {
+  if (!exam || !exam.endAt) return NaN;
+  return new Date(exam.endAt).getTime();
+}
+
+/** 考试阶段（服务端时钟）：未开始 / 进行中 / 已结束，学生端大厅与详情页统一展示 */
+function examPhaseOf(exam, nowMs = Date.now()) {
+  const startMs = windowStartMs(exam);
+  const endMs = windowEndMs(exam);
+  if (Number.isFinite(startMs) && nowMs < startMs) return 'upcoming';
+  if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
+  return 'ongoing';
 }
 
 /* 管理员测试开考：管理员账号要验证「入考 → 作答 → 交卷 → 判分 → 成绩」全链路，
@@ -953,6 +981,7 @@ function examCard(exam, userId, opts = {}) {
     duration: exam.duration,
     startAt: exam.startAt,
     endAt: exam.endAt,
+    phase: examPhaseOf(exam),
     abilityScope: exam.abilityScope || [],
     groups: (paper ? paper.groups : []).map((g) => ({ id: g.id, name: g.name, weight: g.weight, threshold: g.threshold })),
     attemptCount: list.length,
@@ -1901,11 +1930,24 @@ const LEGACY_DEMO_LOGIN = process.env.YJ_ALLOW_LEGACY_DEMO_LOGIN === '1'
  * 账号锁定策略下线后，暴力破解只能靠网关限流；直连 BFF 部署时没有网关，这里补一层进程内滑动窗口限流。
  * 只限速、不锁号：同一账号 5 分钟内失败 ≥ 8 次，或同一来源 IP 5 分钟内失败 ≥ 20 次，后续尝试返回 429，
  * 窗口过后自动恢复；登录成功即清空该账号计数。阈值可用 YJ_LOGIN_MAX_FAIL_PER_ACCOUNT / YJ_LOGIN_MAX_FAIL_PER_IP 调整。
+ * 来源 IP 必须取真实客户端 IP（nginx 反代下用 X-Real-IP，回退 X-Forwarded-For 最右一跳，最后才用 socket 地址）；
+ * 否则所有用户都会共用 ip:127.0.0.1 这一个桶，任意账号连续输错就会把整站登录一起限流。
  */
 const LOGIN_FAIL_WINDOW_MS = Math.max(10000, Number(process.env.YJ_LOGIN_FAIL_WINDOW_MS) || 5 * 60 * 1000);
 const LOGIN_MAX_FAIL_ACCOUNT = Math.max(1, Number(process.env.YJ_LOGIN_MAX_FAIL_PER_ACCOUNT) || 8);
 const LOGIN_MAX_FAIL_IP = Math.max(1, Number(process.env.YJ_LOGIN_MAX_FAIL_PER_IP) || 20);
 const loginFails = new Map();
+/** 真实来源 IP：X-Real-IP（反代覆写，不可伪造）→ X-Forwarded-For 最右一跳（反代追加）→ socket 地址 */
+function requestClientIp(req) {
+  const real = String((req.headers && req.headers['x-real-ip']) || '').trim();
+  if (real) return real;
+  const xff = String((req.headers && req.headers['x-forwarded-for']) || '').trim();
+  if (xff) {
+    const hops = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (hops.length) return hops[hops.length - 1];
+  }
+  return (req.socket && req.socket.remoteAddress) || '';
+}
 function loginFailKeys(ip, account) {
   const keys = [];
   if (ip) keys.push({ key: `ip:${String(ip).slice(0, 64)}`, max: LOGIN_MAX_FAIL_IP });
@@ -2422,7 +2464,7 @@ if (QUICK && QUICK.auto) {
       }
 
       const u = findUserByLoginId(account);
-      const consentIp = (req.socket && req.socket.remoteAddress) || '';
+      const consentIp = requestClientIp(req);
       if (loginThrottled(consentIp, account)) {
         audit(account, 'guest', '统一认证登录限流', account, '登录失败次数过多，已临时限流');
         return fail(res, 'TOO_MANY_REQUESTS', '登录尝试过于频繁，请稍后再试', 429);
@@ -2996,6 +3038,13 @@ function finalizeAttemptAfterAi(a, aiStatus) {
  * 学生端只接收本函数生成的结果，不在本地重新算分或判定通过与否。
  * 同时对学生结果做 AI 字段脱敏：不返回评分要点、权重、命中清单、置信度、是否建议复核等内部评分规则/元数据。
  */
+/** 答案开放口径：学员交卷后即可查看分数，标准答案/解析/评分反馈在本场考试结束时间 endAt 到达后自动开放 */
+function isAnswerReleasedByExamEnd(exam, atMs = now().getTime()) {
+  if (!exam || !exam.endAt) return true;
+  const endMs = new Date(exam.endAt).getTime();
+  return Number.isFinite(endMs) ? atMs >= endMs : true;
+}
+
 function publicAiFeedback(ai) {
   if (!ai) return null;
   const source = String(ai.source || '');
@@ -3133,10 +3182,90 @@ function applyAnswersToAttempt(a, raw) {
   return n;
 }
 
+/* ==================== 考试截止时间（P0-1 / F-04） ====================
+ * 有效截止时刻 = min(答卷自身截止 deadlineAt, 考试场次截止 exam.endAt)。
+ * 到达/超过截止时刻后：
+ *   1) PATCH /attempts/:id/answers 一律拒绝，不再接受任何答案修改（并触发到期自动交卷）；
+ *   2) 随事件上报 / 交卷请求携带的 answers 不再写入，只认截止前已保存的答案；
+ *   3) 答卷按已保存答案自动交卷并锁定（submitCause='deadline_auto'），后台巡检兜底无请求场景。 */
+function attemptDeadlineMs(a, exam) {
+  const list = [];
+  if (a && a.deadlineAt) {
+    const ms = new Date(a.deadlineAt).getTime();
+    if (Number.isFinite(ms)) list.push(ms);
+  }
+  if (exam && exam.endAt) {
+    const ms = new Date(exam.endAt).getTime();
+    if (Number.isFinite(ms)) list.push(ms);
+  }
+  return list.length ? Math.min(...list) : null;
+}
+
+function attemptDeadlineExpired(a, exam, atMs = now().getTime()) {
+  const ms = attemptDeadlineMs(a, exam);
+  return ms !== null && atMs >= ms;
+}
+
+function attemptOwnerActor(a) {
+  const u = (DB.users || []).find((x) => x.id === (a && a.userId)) || {};
+  return {
+    id: (a && a.userId) || u.id,
+    name: u.name || u.realName || u.account || (a && a.userId) || '',
+    role: u.role || 'student',
+    account: u.account || ''
+  };
+}
+
+/* 到期自动交卷：只按已保存答案判分，不接受任何迟到答案；调用方保证幂等（finalize 内部有状态守卫） */
+function finalizeExpiredAttempt(a, exam, opts = {}) {
+  if (!a || a.status !== 'answering') return { already: true, expired: true };
+  if (!attemptDeadlineExpired(a, exam, opts.atMs)) return { already: false, expired: false };
+  const out = finalizeAttemptSubmission(a, attemptOwnerActor(a), {
+    auto: true,
+    cause: 'deadline',
+    requestId: opts.requestId
+  });
+  return { already: !!out.already, expired: true, out };
+}
+
+function deadlineFail(res, a) {
+  return json(res, 409, {
+    code: 'DEADLINE_EXCEEDED',
+    message: '考试时间已到，已不能再作答，系统已自动交卷并锁定答卷',
+    data: {
+      attemptId: a.id,
+      status: a.status,
+      deadlineAt: a.deadlineAt,
+      submittedAt: a.submittedAt || null,
+      submitCause: a.submitCause || 'deadline_auto',
+      autoSubmitted: true
+    }
+  });
+}
+
+/* 后台巡检：对已到期待交卷的答卷自动交卷（防止学生关闭页面后一直停留在 answering） */
+function sweepExpiredAttempts(atMs = now().getTime()) {
+  let n = 0;
+  for (const a of (DB.attempts || [])) {
+    if (!a || a.status !== 'answering') continue;
+    const exam = examById(a.examId);
+    if (!attemptDeadlineExpired(a, exam, atMs)) continue;
+    try {
+      const r = finalizeExpiredAttempt(a, exam, { atMs });
+      if (r.expired && !r.already) n += 1;
+    } catch (e) {
+      logLine(`[DEADLINE] 到期自动交卷异常 attempt=${a.id} ${e && e.message ? e.message : e}`);
+    }
+  }
+  return n;
+}
+
 function finalizeAttemptSubmission(a, actor, opts = {}) {
   if (a.status !== 'answering') return { already: true, result: null, hasEssay: false };
   const who = actor || {};
   const auto = !!opts.auto;
+  const autoByDeadline = auto && opts.cause === 'deadline';
+  const submitCause = auto ? (autoByDeadline ? 'deadline_auto' : 'proctor_cheat_auto') : 'manual';
   if (opts.answers) applyAnswersToAttempt(a, opts.answers);
   const paper = paperById(a.paperId);
   const exam = examById(a.examId);
@@ -3146,7 +3275,7 @@ function finalizeAttemptSubmission(a, actor, opts = {}) {
   Object.assign(a, {
     status: 'submitted',
     submittedAt,
-    submitCause: auto ? 'proctor_cheat_auto' : 'manual',
+    submitCause,
     autoSubmitted: auto,
     ...(auto ? { autoSubmittedAt: submittedAt } : {}),
     objectiveScore: result.objective,
@@ -3164,8 +3293,10 @@ function finalizeAttemptSubmission(a, actor, opts = {}) {
   if (hasEssay) aiGrader.prepare(a);
   const actorName = who.name || who.account || who.id || a.userId;
   const actorRole = who.role || 'student';
-  audit(actorName, actorRole, auto ? '自动交卷' : '提交答卷', a.id, auto
-    ? `第 ${opts.leaveCount || 2} 次离开考试页面，系统自动提交答卷「${exam.title}」，客观题 ${result.objective} 分；已保留已答内容并锁定作答`
+  audit(actorName, actorRole, autoByDeadline ? '到期自动交卷' : (auto ? '自动交卷' : '提交答卷'), a.id, auto
+    ? (autoByDeadline
+      ? `超过考试截止时间，系统自动提交答卷「${exam.title}」，仅保留截止前已保存的作答并锁定作答`
+      : `第 ${opts.leaveCount || 2} 次离开考试页面，系统自动提交答卷「${exam.title}」，客观题 ${result.objective} 分；已保留已答内容并锁定作答`)
     : `「${exam.title}」客观题 ${result.objective} 分`);
   /* 交卷只记审计留痕，不产生跨平台事件：§11.3 清单里没有 exam.submitted，
      对外联动只发 exam.passed / exam.failed（成绩生效时由下方 emitBusiness 统一发出） */
@@ -3208,6 +3339,8 @@ function finalizeAttemptSubmission(a, actor, opts = {}) {
   /* 异常作答兜底扫描：对最终提交答案做确定性复检（客户端离线/漏报时仍能记录并通知教师） */
   try {
     answerMonitor.scanAttemptAnswers(a, { channel: 'server_scan' });
+    /* 交卷扫描可能新增极速交卷 / 主观题敷衍等异常：立即汇聚进 AI 异常分析并广播两端 */
+    try { v2Domain.syncAnomaliesFromDB(DB, { broadcast: true }); } catch (e) { logLine(`[ANOMALY-SYNC] 交卷异常汇聚失败 ${e.message}`); }
   } catch (e) {
     logLine(`[ANSWER-MONITOR] 交卷兜底扫描异常 attempt=${a.id} ${e.message}`);
   }
@@ -3894,7 +4027,7 @@ const server = http.createServer(async (req, res) => {
       if (isEmailLoginId(account) && !LOGIN_EMAIL_RE.test(account)) {
         return fail(res, 'VALIDATION_ERROR', '邮箱格式不正确，请检查后重试', 400);
       }
-      const ip = (req.socket && req.socket.remoteAddress) || '';
+      const ip = requestClientIp(req);
       if (loginThrottled(ip, account)) {
         audit(account, 'guest', '统一认证登录限流', account, '登录失败次数过多，已临时限流');
         return fail(res, 'TOO_MANY_REQUESTS', '登录尝试过于频繁，请稍后再试', 429);
@@ -4055,6 +4188,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/v1/me') {
       need(me, expired);
+      const classInfo = v2Domain.classInfoOf(DB, me);
       return ok(res, {
         userId: me.id,
         studentNo: me.studentNo || (me.role === 'student' ? me.account : null),
@@ -4062,7 +4196,10 @@ const server = http.createServer(async (req, res) => {
         roles: [me.role],
         permissions: me.permissions || [],
         organizationId: me.organizationId || null,
-        classId: me.classId || null,
+        classId: classInfo.classId,
+        classIds: classInfo.classIds,
+        className: classInfo.className,
+        classNames: classInfo.classNames,
         account: me.account,
         dept: me.dept,
         avatarColor: me.avatarColor,
@@ -4082,6 +4219,7 @@ const server = http.createServer(async (req, res) => {
       return ok(res, {
         courses: DB.courses,
         exams: list.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''))),
+        serverNow: iso(now()),
         stats: {
           available: list.filter((x) => x.unlocked).length,
           done: list.filter((x) => x.bestScore !== null).length,
@@ -4184,9 +4322,10 @@ const server = http.createServer(async (req, res) => {
           shuffleQuestion: exam.shuffleQuestion ?? exam.rules?.shuffleQuestion ?? false,
           shuffleOption: exam.shuffleOption ?? exam.rules?.shuffleOption ?? true,
           cheatLevel: exam.cheatLevel ?? exam.rules?.cheatLevel ?? 'medium',
-          answerPolicy: exam.answerPolicy ?? 'after_grading',
+          /* 答案开放口径：学员交卷后即可查看分数，标准答案与解析待本场考试结束时间 endAt 到达后自动开放；每人限作答一次 */
+          answerPolicy: exam.answerPolicy || 'after_exam_end',
           partialScore: true,
-          retryLimit: '不限次数，取历次最高分'
+          retryLimit: '每人限作答 1 次，交卷后仅见分数，考试结束后开放答案与解析，不可重考'
         },
         history
       });
@@ -4249,12 +4388,33 @@ const server = http.createServer(async (req, res) => {
         if (!gate.ok) return fail(res, gate.code, gate.message, gate.http || 403);
       }
       const exists = DB.attempts.find((a) => a.examId === exam.id && a.userId === me.id && a.status === 'answering');
-      if (exists) return ok(res, { attemptId: exists.id, resumed: true });
+      if (exists) {
+        /* 已过期未交卷的答卷先按截止前已保存内容自动交卷，避免返回一个永远 0 秒但仍在作答中的会话 */
+        if (attemptDeadlineExpired(exists, exam)) finalizeExpiredAttempt(exists, exam);
+        return ok(res, {
+          attemptId: exists.id,
+          resumed: true,
+          deadlineAt: exists.deadlineAt,
+          status: exists.status,
+          submitCause: exists.submitCause || null,
+          autoSubmitted: !!exists.autoSubmitted
+        });
+      }
+      /* 防刷分（D-3）：交卷后即可查看标准答案，故每名学员每场考试仅允许一次正式作答；
+         已交卷（含待阅卷）后再次开考一律拒绝，管理员测试开考不受限。 */
+      const finished = DB.attempts.find((a) => a.examId === exam.id && a.userId === me.id && a.status !== 'answering');
+      if (finished && !tester) {
+        return fail(res, 'BUSINESS_ERROR', '本场考试已交卷，每人限作答一次，不可重新开考');
+      }
       const paper = paperById(exam.paperId);
       const seedNum = Math.floor(Math.random() * 9999) + 1;
       let snap = snapshotOf(paper, seedNum);
       if (exam.shuffleQuestion) snap = seededShuffleByType(snap, seedNum);
       const started = now();
+      /* 答卷截止 = min(开考 + 考试时长, 场次结束时间)，保证前端倒计时与后端强制截止口径一致 */
+      const durationEndMs = started.getTime() + exam.duration * 60000;
+      const examEndMs = exam.endAt ? new Date(exam.endAt).getTime() : NaN;
+      const deadlineMs = Number.isFinite(examEndMs) ? Math.min(durationEndMs, examEndMs) : durationEndMs;
       const att = {
         id: uid('att'),
         createdAt: iso(started),
@@ -4264,7 +4424,7 @@ const server = http.createServer(async (req, res) => {
         userId: me.id,
         status: 'answering',
         startedAt: iso(started),
-        deadlineAt: iso(new Date(started.getTime() + exam.duration * 60000)),
+        deadlineAt: iso(new Date(deadlineMs)),
         submittedAt: null,
         snapshot: snap,
         answers: {},
@@ -4290,8 +4450,11 @@ const server = http.createServer(async (req, res) => {
       const a = DB.attempts.find((x) => x.id === m[1]);
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
       if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可访问他人答卷', 403);
-      const exam = examById(a.examId);
-      const remain = Math.max(0, Math.round((new Date(a.deadlineAt) - now()) / 1000));
+      const exam = examById(a.examId) || {};
+      /* 已超过截止时间的作答中答卷：读取时即按截止前已保存答案自动交卷并锁定 */
+      if (a.status === 'answering' && attemptDeadlineExpired(a, exam)) finalizeExpiredAttempt(a, exam);
+      const deadlineMs = attemptDeadlineMs(a, exam);
+      const remain = deadlineMs === null ? 0 : Math.max(0, Math.round((deadlineMs - now().getTime()) / 1000));
       return ok(res, {
         id: a.id,
         examId: a.examId,
@@ -4301,7 +4464,7 @@ const server = http.createServer(async (req, res) => {
         autoSubmitted: !!a.autoSubmitted,
         autoSubmittedAt: a.autoSubmittedAt || null,
         submittedAt: a.submittedAt || null,
-        deadlineAt: a.deadlineAt,
+        deadlineAt: deadlineMs === null ? a.deadlineAt : iso(new Date(deadlineMs)),
         remainSeconds: a.status === 'answering' ? remain : 0,
         /* 历史移动端周考只写了 rules.allowBacktrack，这里兼容回退，保证「上一题」与答题卡可回看已答题 */
         allowBacktrack: exam.allowBacktrack ?? exam.rules?.allowBacktrack ?? true,
@@ -4331,10 +4494,21 @@ const server = http.createServer(async (req, res) => {
     m = p.match(/^\/api\/v1\/attempts\/([\w-]+)\/answers$/);
     if (m && method === 'PATCH') {
       need(me, expired);
+      /* 先读完请求体再做状态与截止时间判断：期间若已交卷或已到截止时间，迟到答案一律不写入 */
+      const b = await body(req);
       const a = DB.attempts.find((x) => x.id === m[1]);
       if (!a || a.userId !== me.id) return fail(res, 'FORBIDDEN', '不可保存他人答卷', 403);
-      if (a.status !== 'answering') return fail(res, 'CONFLICT', '答卷已提交');
-      const b = await body(req);
+      const exam = examById(a.examId) || {};
+      const expiredNow = attemptDeadlineExpired(a, exam);
+      if (a.status !== 'answering') {
+        /* 已因到期自动交卷：仍返回明确截止错误码，前端据此切到“已自动交卷”视图 */
+        if (a.submitCause === 'deadline_auto') return deadlineFail(res, a);
+        return fail(res, 'CONFLICT', '答卷已提交');
+      }
+      if (expiredNow) {
+        finalizeExpiredAttempt(a, exam, { requestId: res.rid });
+        return deadlineFail(res, a);
+      }
       if (rejectClientScoreFields(res, b)) return true;
       applyAnswersToAttempt(a, b.answers || {});
       save();
@@ -4351,8 +4525,9 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       if (rejectClientScoreFields(res, b)) return true;
       /* 最新答案可随事件一并上报：第二次离开触发自动交卷时，确保已答内容（含尚未等到 20 秒自动保存的作答）一并保留并参与判分。
-         仅答卷本人、作答中有效；字段经白名单裁剪且只接受试卷内题号。 */
-      if (b && b.answers && a.status === 'answering' && a.userId === me.id) {
+         仅答卷本人、作答中且未超过截止时间时有效；字段经白名单裁剪且只接受试卷内题号。 */
+      if (b && b.answers && a.status === 'answering' && a.userId === me.id
+        && !attemptDeadlineExpired(a, examById(a.examId) || {})) {
         try { applyAnswersToAttempt(a, b.answers); } catch (e) { logLine(`[PROCTOR] 随事件合并答案失败 attempt=${a.id} ${e.message}`); }
       }
       const list = Array.isArray(b.events) ? b.events : [b];
@@ -4366,6 +4541,8 @@ const server = http.createServer(async (req, res) => {
       const handled = proctoring.handleEvents(a, me, list);
       if (handled.error) return fail(res, handled.error.code, handled.error.message, handled.error.http || 400);
       save();
+      /* 切屏累计达阈值（默认第 3 次）→ 汇聚为「高频切屏」异常并广播管理员端与教师端 */
+      try { v2Domain.syncAnomaliesFromDB(DB, { broadcast: true }); } catch (e) { logLine(`[ANOMALY-SYNC] 切屏异常汇聚失败 ${e.message}`); }
       /* 三端实时同步：学生考试中离开页面 / 触发作弊嫌疑等异常 → 服务端立即广播给教师端、管理员端 */
       try {
         const results = Array.isArray(handled.results) ? handled.results : [];
@@ -4506,8 +4683,8 @@ const server = http.createServer(async (req, res) => {
       if (me.role !== 'teacher' && me.role !== 'admin') return fail(res, 'FORBIDDEN', '仅教师或管理员可复核作弊记录', 403);
       const b = await body(req);
       const action = String(b.action || '');
-      if (action !== 'confirm_cheat' && action !== 'dismiss') {
-        return fail(res, 'VALIDATION_ERROR', 'action 仅支持 confirm_cheat / dismiss', 400);
+      if (action !== 'confirm_cheat' && action !== 'dismiss' && action !== 'withdraw') {
+        return fail(res, 'VALIDATION_ERROR', 'action 仅支持 confirm_cheat / dismiss / withdraw', 400);
       }
       const r = proctoring.review(m[1], action, me, b.note);
       if (!r.ok) return fail(res, r.code || 'BAD_REQUEST', r.message || '复核失败', r.http || 400);
@@ -4521,7 +4698,7 @@ const server = http.createServer(async (req, res) => {
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
       /* §8.2 数据范围：只能交自己的答卷 */
       if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可提交他人答卷', 403);
-      /* 提交幂等：已交卷（含第二次离开触发自动交卷后）再次提交直接返回，不改写成绩与作答内容 */
+      /* 提交幂等：已交卷（含第二次离开 / 到期自动交卷后）再次提交直接返回，不改写成绩与作答内容 */
       if (a.status !== 'answering') {
         return ok(res, {
           alreadySubmitted: true,
@@ -4530,25 +4707,61 @@ const server = http.createServer(async (req, res) => {
           submittedAt: a.submittedAt,
           submitCause: a.submitCause || null,
           autoSubmitted: !!a.autoSubmitted,
-          message: a.submitCause === 'proctor_cheat_auto'
-            ? '检测到再次离开考试页面，答卷已由系统自动提交并锁定，不可重复交卷'
+          deadlineExpired: a.submitCause === 'deadline_auto',
+          message: a.submitCause === 'deadline_auto'
+            ? '考试时间已到，答卷已由系统自动提交并锁定，无需重复交卷'
+            : (a.submitCause === 'proctor_cheat_auto'
+              ? '检测到再次离开考试页面，答卷已由系统自动提交并锁定，不可重复交卷'
+              : '答卷已提交，无需重复交卷')
+        });
+      }
+      const exam = examById(a.examId) || {};
+      const b = await body(req);
+      if (rejectClientScoreFields(res, b)) return true;
+      /* 请求体读取期间可能刚跨过截止时间或已被到期巡检自动交卷：重新校验，超时后不再接受任何迟到答案 */
+      if (a.status !== 'answering') {
+        return ok(res, {
+          alreadySubmitted: true,
+          attemptId: a.id,
+          status: a.status,
+          submittedAt: a.submittedAt,
+          submitCause: a.submitCause || null,
+          autoSubmitted: !!a.autoSubmitted,
+          deadlineExpired: a.submitCause === 'deadline_auto',
+          message: a.submitCause === 'deadline_auto'
+            ? '考试时间已到，答卷已由系统自动提交并锁定，无需重复交卷'
             : '答卷已提交，无需重复交卷'
         });
       }
-      const b = await body(req);
-      if (rejectClientScoreFields(res, b)) return true;
+      const deadlineExpired = attemptDeadlineExpired(a, exam);
       const out = finalizeAttemptSubmission(a, me, {
-        answers: b && b.answers,
+        /* 超过截止时间：忽略客户端随交卷提交的迟到答案，仅按截止前已保存的作答判分 */
+        answers: deadlineExpired ? undefined : (b && b.answers),
+        auto: deadlineExpired,
+        cause: deadlineExpired ? 'deadline' : undefined,
         requestId: res.rid
       });
       if (out.already) {
-        return ok(res, { alreadySubmitted: true, attemptId: a.id, status: a.status, message: '答卷已提交，无需重复交卷' });
+        return ok(res, {
+          alreadySubmitted: true,
+          attemptId: a.id,
+          status: a.status,
+          submittedAt: a.submittedAt,
+          submitCause: a.submitCause || null,
+          autoSubmitted: !!a.autoSubmitted,
+          deadlineExpired: a.submitCause === 'deadline_auto' || deadlineExpired,
+          message: '答卷已提交，无需重复交卷'
+        });
       }
       const result = out.result;
       const hasEssay = out.hasEssay;
       const ag = a.aiGrading || null;
       let message = hasEssay ? '简答题已进入 AI 评分' : '成绩已生效';
-      if (hasEssay && a.status === 'graded') {
+      if (deadlineExpired) {
+        message = hasEssay
+          ? '考试时间已到，已按截止前保存的答案自动交卷；简答题已进入 AI 评分'
+          : '考试时间已到，已按截止前保存的答案自动交卷';
+      } else if (hasEssay && a.status === 'graded') {
         const st = ag && ag.status;
         message = st === AI_GRADING_STATUS.DONE || st === AI_GRADING_STATUS.PARTIAL
           ? '主观题 AI 评分已完成，成绩已生效'
@@ -4567,6 +4780,9 @@ const server = http.createServer(async (req, res) => {
         objectiveScore: result.objective,
         totalScore: a.status === 'graded' ? a.totalScore : result.total,
         status: a.status,
+        deadlineExpired,
+        autoSubmitted: deadlineExpired,
+        submitCause: a.submitCause || (deadlineExpired ? 'deadline_auto' : 'manual'),
         needReview: hasEssay && a.status !== 'graded',
         aiGrading: publicAiGrading(a),
         message
@@ -4580,12 +4796,18 @@ const server = http.createServer(async (req, res) => {
       if (!a) return fail(res, 'NOT_FOUND', '答卷不存在');
       /* §8.2 数据范围：成绩单只对本人开放，教师/管理员可查（阅卷与统计需要） */
       if (a.userId !== me.id && me.role === 'student') return fail(res, 'FORBIDDEN', '不可查看他人成绩单', 403);
+      /* 已超时仍显示作答中的答卷：查看成绩前先按截止前已保存答案自动交卷，保证成绩与状态一致 */
+      if (a.status === 'answering' && attemptDeadlineExpired(a, examById(a.examId) || {})) {
+        finalizeExpiredAttempt(a, examById(a.examId) || {});
+      }
       ensureLegacyAiGrading(a);
       const exam = examById(a.examId);
       const paper = paperById(a.paperId);
       const graded = a.status === 'graded';
-      const policy = exam.answerPolicy;
-      const canSeeAnswer = graded || policy === 'after_submit';
+      /* 答案开放口径：学员交卷后立即可见分数，标准答案/解析/评分反馈须等本场考试 endAt 到达后自动开放；
+         教师/管理员因阅卷与复核需要直接进入答案。 */
+      const isStaff = ['admin', 'teacher'].includes(me.role) || (Array.isArray(me.roles) && me.roles.some((r) => ['admin', 'teacher'].includes(r)));
+      const canSeeAnswer = isStaff || isAnswerReleasedByExamEnd(exam);
       const admission = DB.admissions.find((x) => x.attemptId === a.id);
       const aiGrading = publicAiGrading(a);
       const passLine = round1(paper.totalScore * paper.passRate);
@@ -4632,6 +4854,8 @@ const server = http.createServer(async (req, res) => {
         admission: admission || null,
         canSeeAnswer,
         answersLocked: !canSeeAnswer,
+        endAt: exam.endAt || null,
+        answerReleaseAt: exam.endAt || null,
         details: (a.details || []).map((d) => {
           const snap = a.snapshot.find((s) => s.qid === d.qid);
           return {
@@ -4645,12 +4869,12 @@ const server = http.createServer(async (req, res) => {
             groupName: (a.groups || []).find((g) => g.id === d.group)?.name || '',
             answer: canSeeAnswer ? snap.answer : null,
             analysis: canSeeAnswer ? snap.analysis : null,
-            myAnswer: d.answer,
+            myAnswer: canSeeAnswer ? d.answer : null,
             wrong: Number(d.awarded || 0) < Number(d.score || 0),
-            /* 学生成绩单只下发 AI 反馈文本，不下发评分要点/权重/命中清单等评分规则 */
-            ai: publicAiFeedback(d.ai),
-            aiGradingError: d.aiGradingError ? { message: String(d.aiGradingError.message || 'AI 评分未完成') } : null,
-            review: (a.reviews || []).find((r) => r.qid === d.qid) || null,
+            /* 学生成绩单只下发 AI 反馈文本，不下发评分要点/权重/命中清单等评分规则；答案未开放时连反馈一起锁定 */
+            ai: canSeeAnswer ? publicAiFeedback(d.ai) : null,
+            aiGradingError: canSeeAnswer && d.aiGradingError ? { message: String(d.aiGradingError.message || 'AI 评分未完成') } : null,
+            review: canSeeAnswer ? ((a.reviews || []).find((r) => r.qid === d.qid) || null) : null,
             chapterId: snap.chapterId,
             kp: snap.kp
           };
@@ -4722,8 +4946,9 @@ const server = http.createServer(async (req, res) => {
             durationSec,
             wrongCount: report.wrongCount,
             chapterName,
-            /* 成绩单/报告页均可查看；标准答案是否可见仍由成绩单的 answerPolicy/answersLocked 控制 */
-            answerReleased: a.status !== 'answering',
+            /* 成绩单/报告页均可查看；标准答案须等本场考试结束时间到达后才开放 */
+            answerReleased: a.status !== 'answering' && isAnswerReleasedByExamEnd(exam),
+            answerReleaseAt: exam ? exam.endAt || null : null,
             canViewReport: a.status !== 'answering',
             status: a.status
           };
@@ -4812,13 +5037,15 @@ const server = http.createServer(async (req, res) => {
             const snap = a.snapshot.find((s) => s.qid === d.qid);
             const key = d.qid;
             const prev = map.get(key);
+            /* 考试未结束时，错题本只保留错题痕迹与自作答，不提前泄露标准答案与解析 */
+            const released = isAnswerReleasedByExamEnd(examById(a.examId));
             const item = {
               qid: d.qid,
               stem: snap.stem,
               type: d.type,
               options: snap.options,
-              answer: snap.answer,
-              analysis: snap.analysis,
+              answer: released ? snap.answer : (prev ? prev.answer : null),
+              analysis: released ? snap.analysis : (prev ? prev.analysis : null),
               myAnswer: d.answer,
               kp: snap.kp,
               chapterId: snap.chapterId,
@@ -5531,7 +5758,8 @@ const server = http.createServer(async (req, res) => {
         shuffleQuestion: !!b.shuffleQuestion,
         shuffleOption: b.shuffleOption !== false,
         cheatLevel: ['low', 'medium', 'high'].includes(b.cheatLevel) ? b.cheatLevel : 'medium',
-        answerPolicy: b.answerPolicy === 'immediately' ? 'immediately' : 'after_grading',
+        /* 统一口径：学员交卷后立即可见分数，标准答案与解析在本场考试结束时间 endAt 到达后自动开放 */
+        answerPolicy: 'after_exam_end',
         status: 'published',
         remark: String(b.remark || '').trim() || `发布于 ${iso(now()).replace('T', ' ').slice(0, 16)}`,
         documentId: d.id,
@@ -6140,11 +6368,32 @@ const server = http.createServer(async (req, res) => {
         return ok(res, { dryRun: true, mode: opts.mode, summary: planned.summary, items: planned.items });
       }
       const out = accountsImport.apply(DB, planned, { actor: `user:${me.account}` });
+      /* D-4：批量导入同步写入 v2 学员元数据（studentsMeta），否则教师端成员/学情/个人主页看不到导入学员 */
+      const touchedIds = Array.from(new Set(out.items
+        .filter((x) => x.action === 'created' || x.action === 'updated')
+        .map((x) => x.userId)
+        .filter(Boolean)));
+      let syncedStudents = 0;
+      if (touchedIds.length) {
+        const touchedUsers = DB.users.filter((u) => touchedIds.includes(u.id));
+        syncedStudents = v2Domain.syncImportedAccounts(DB, touchedUsers);
+      }
       save();
       audit(me.name, me.role, '账户批量导入', `批次 ${rows.length} 行`,
         `新增 ${out.summary.created} · 更新 ${out.summary.updated} · 跳过 ${out.summary.skipped} · 失败 ${out.summary.failed}`
         + `（冲突策略 ${opts.mode}${opts.allowWeakPassword ? ' · 已允许弱口令' : ''}）`);
-      return ok(res, { dryRun: false, mode: opts.mode, summary: out.summary, items: out.items });
+      if (touchedIds.length) {
+        /* 三端实时同步：导入账号 → 管理员端刷新最近账号列表；教师端依赖 admin.account 刷新成员/学情 */
+        try {
+          syncHub.publish('admin.account', {
+            roles: ['admin'],
+            data: { source: 'import', created: out.summary.created, updated: out.summary.updated, syncedStudents }
+          });
+        } catch {
+          /* 同步广播失败不影响导入结果 */
+        }
+      }
+      return ok(res, { dryRun: false, mode: opts.mode, summary: out.summary, items: out.items, syncedStudents });
     }
     /* ==================== 学习平台对接（预留接口，§11 跨平台联动） ====================
      * 链路：学习平台(selfstudy) → API 网关 /gw/selfstudy/... → 本平台 /yjapi/api/v1/integration/learning/*
@@ -6621,7 +6870,7 @@ function listen(port, retry) {
     startIntegrationTimers();
     /* 防作弊：心跳兜底巡检（仅扫描作答中且已启动监测的答卷，失联超阈值记一次疑似离开） */
     const pc = CONFIG.proctor || {};
-    logLine(`[PROCTOR] 页面切换检测 enabled=${pc.enabled !== false} 警告阈值=${pc.warnThreshold || 1} 作弊阈值=${pc.cheatThreshold || 2} `
+    logLine(`[PROCTOR] 页面切换检测 enabled=${pc.enabled !== false} 警告阈值=${pc.warnThreshold || 1} 作弊阈值=${pc.cheatThreshold || 3} `
       + `归并=${pc.mergeWindowMs ?? 0}ms 失焦确认=${pc.blurConfirmMs ?? 0}ms 心跳=${pc.heartbeatIntervalMs || 10000}ms/超时${pc.heartbeatTimeoutMs || 25000}ms `
       + `限频=${pc.rateLimitPerMinute || 120}次/分钟`);
     if (pc.enabled !== false) {
@@ -6630,6 +6879,18 @@ function listen(port, retry) {
       }, Math.max(1000, Number(pc.heartbeatSweepMs) || 5000));
       if (sweep.unref) sweep.unref();
     }
+    /* 考试截止时间巡检（与防作弊开关无关）：到期仍未交卷的答卷按已保存答案自动交卷并锁定 */
+    const deadlineSweepMs = Math.max(500, Number(process.env.YJ_DEADLINE_SWEEP_MS) || 5000);
+    const deadlineSweep = setInterval(() => {
+      try {
+        const n = sweepExpiredAttempts();
+        if (n > 0) logLine(`[DEADLINE] 到期自动交卷 ${n} 份`);
+      } catch (e) {
+        logLine(`[DEADLINE] 巡检异常 ${e && e.message ? e.message : e}`);
+      }
+    }, deadlineSweepMs);
+    if (deadlineSweep.unref) deadlineSweep.unref();
+    logLine(`[DEADLINE] 截止时间强制生效：保存答案/交卷校验 deadlineAt 与 exam.endAt；巡检查询间隔=${deadlineSweepMs}ms`);
   });
 }
 

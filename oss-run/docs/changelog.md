@@ -1,5 +1,380 @@
 # 变更记录（约束规范 §15 联调问题与变更记录、§18 规范变更规则）
 
+## V1.37 · 2026-12-26 · 教师端消息通知 UI 精简 + 重复消息合并（1.6.22 / 10622）
+
+**需求**：简化教师端「消息通知」页面，把重复收到的同类提醒（如错题逾期）合并到一条消息里展示。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 服务端去重收敛 | `yj-bff/v2-mobile-domain.js` | 新增 `teacherNoticeKey` / `wrongOverdueCoursesOf` / `consolidateTeacherNotices`：同一学员的错题逾期提醒合并为一条（`courses` 记录所有涉及题库），作弊/异常作答按 `attemptId` 归并；`load()` 启动时一次性收敛历史重复通知并累计 `mergedCount`；`notice.wrong_overdue` 订阅命中同类时更新最近时间、涉及题库与计数、恢复未读提醒，不再新增重复卡片。底栏/「我的」未读红点随之按合并后条数显示。 |
+| 前端精简与防御合并 | `exam-front-react/src/pages/mobile/MobileTeacherNotices.tsx` | 去掉冗余头部说明与「通知中心」重复标题，改为「N 条未读 + 全部已读」单行操作条；筛选缩短为 5 个并支持左右滑；卡片默认收起，去掉「未读」胶囊与冗余来源行，重复消息以 `×N` 徽标合并展示，展开后注明「同类提醒已合并 N 条」与「涉及题库」；标记跟进覆盖该组全部原始记录；保留作弊确认与异常作答明细。 |
+| 样式 | `exam-front-react/src/mobile-kaoshibao.css` | 用 `.nt-*` 精简样式替换 `.notice-collapse-*`，紧凑卡片、蓝色未读左边线、弱化已读文字、统一详情面板。 |
+| 验收脚本 | `oss-run/pw/verify-notices-simple.cjs` | 注入 27 条含重复的历史通知，验证服务端收敛到 5 条、错题逾期合并计数 ×21、页面卡片/未读与接口一致、展开/筛选/左右滑/标记跟进/全部已读与零控制台错误（13/13 通过）。 |
+
+### 二、验证与上线
+
+- `verify-notices-simple.cjs` 13/13 通过；`verify-swipe-tabs.cjs` 回归 84/84 通过。
+- 版本 `1.6.22 / 10622`；Web `dist`（`index-D4Gj4YyC.js` + `index-CIxuxNLT.css`）与混合包 `dist-app`（`index-Bs89pyCR.js`）已构建并同步 Android assets。
+- APK `output/mobile-apk/yj-exam-1.6.22-hybrid-iptest.apk`（4,012,010 bytes，sha256 `acd4d5e8345fe703622f15a2c88d17b2a879ff87ba01b7101cc2a364bce4039e`）已上传 `http://<SERVER_IP>/download/yj-exam-1.6.22-hybrid-iptest.apk`（200）。
+- 线上发布包 `deploy/out/yj-exam-20261226-192513.tar.gz` 安装完成，健康检查通过，线上 dist md5 与本地一致；历史通知 60 条自动收敛为 13 条，未读 26 → 3（错题逾期合并为 1 条 ×25，涉及 6 个题库）；备份 `backup/db.json.20261226-192527`、回滚快照 `rollback/code-20261226-1925.tar.gz`。
+
+## V1.36 · 2026-12-26 · 左右滑屏改为「同页标签切换」，三端页面与底栏保持不变（1.6.21 / 10621）
+
+**需求**：将 V1.35 的底栏一级页面左右滑切页，改为只切换当前页面内的标签组——教师端学情页仅切换红框内「历次考试 / 各周题库 / 异常监测」，整个学情页（全班学情总览、底栏、路由）不变；学生端、管理员端同样按同页标签切换处理。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 同页标签手势（新增） | `exam-front-react/src/utils/swipeTabs.ts` | `installSwipeTabs(root)` 替代 `swipeNav.ts`：左滑切下一个标签、右滑切上一个标签，首末不越界不循环；沿用单指 / 8px 轴向锁 / 48–72px 最小位移 / ≤900ms / 350ms 吞幽灵点击等防误触判定；优先命中 `[data-swipe-tabs]`，回退首个可见且单选高亮的 `.zm-seg/.zm-tabs/.m-chips/.anom-status-chips/.paper-lib-tabs/.paper-pick-filters/.m-dl-tabs`；起点在目标标签条内则直接切标签，其它横滚容器（学生首页周考轮播等）仍保留原生横滑。 |
+| 底栏接入 | `exam-front-react/src/layouts/MobileShell.tsx` | 移除 `SWIPE_TABS` 与 `installSwipeNav`，`<main ref={setContentEl}>` 挂载 `installSwipeTabs`；路由、底栏与点击切换逻辑不变。 |
+| 兼容修复 | `exam-front-react/src/utils/swipeScroll.ts` | 点击捕获放行 `!e.isTrusted` 的程序点击，避免滑动后抑制误触逻辑吞掉手势触发的标签 `.click()`。 |
+| 三端主标签标记 | `MobileTeacherOverview` / `MobileTeacherMembers` / `MobileHall` / `MobileWrongBook` / `MobilePublish` / `MobileAiBank` / `MobileWorkbench` / `MobileAnomalies` | 主标签组添加 `data-swipe-tabs` 与 `role="tablist"`；其余二级页单选标签条由选择器自动覆盖。 |
+| 验收脚本 | `oss-run/pw/verify-swipe-tabs.cjs` | 隔离 BFF + CDP 真实触控，覆盖三端同页标签左右滑、首末边界、直接标签条起手、防误触（轻触/30px/斜向/慢拖/纵向滚动）、底栏点击、学生首页周考轮播保留与无控制台错误。 |
+
+### 二、验证与上线
+
+- 触控验收：`verify-swipe-tabs.cjs` **84/84 PASS**（390×844，截图 `output/verify-swipe-tabs/`）；`node scripts/mobile/version.mjs --check` PASS。
+- 产物：版本 1.6.21 / 10621；Web `dist/assets/index-DF1X5LfO.js`（md5 `7bec5bd1a9df185ea7ef469228250b4f`）+ `index-ACtHKgBu.css`（md5 `3d601a19fbd15eb6299613cbdf984a7b`）；混合包 `dist-app/assets/index-ClrS5Hgg.js`（含 `ai_tutor`），已 `cap copy android`；APK `output/mobile-apk/yj-exam-1.6.21-hybrid-iptest.apk`（4,011,829 bytes，sha256 `a9bb674461b6577fd4cc4f775b45aace073b8b7c5e6b2a0c9381003fc410d90f`，versionName 1.6.21 / versionCode 10621，包内含 `data-swipe-tabs`）；发布包 `deploy/out/yj-exam-20261226-111413.tar.gz`。
+- 部署：已上传执行 `server-install.sh`；备份 `backup/db.json.20261226-111504`、回滚 `rollback/code-20261226-1115.tar.gz`；线上 dist 两资源 md5 与本地一致，`/yj/login` 200、`/api/v1/health` 200、`yj-exam` active；APK 已放 `/opt/yj-exam/downloads/`，公网 `http://<SERVER_IP>/download/yj-exam-1.6.21-hybrid-iptest.apk` 200 且 sha256 与本地一致。
+
+## V1.35 · 2026-12-25 · 三端底栏一级页面支持手指左右滑动切换（随 1.6.20 / 10620 合并发布）
+
+**需求**：移动端增加触控左右滑动切换：手指在屏幕上向左滑切换到导航栏下一页、向右滑切回上一页，并同步更新底栏选中态；保留原有点击切换与页面结构/内容，仅在明确横向滑动时触发（避免轻触、误滑、影响页面原有滚动），到达首末页不越界。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 滑切手势工具（新增） | `exam-front-react/src/utils/swipeNav.ts` | `installSwipeNav(root, onSwipe)`：在 `.m-content` 上监听触摸事件，不 `preventDefault`、不拦截原生纵向滚动；单指、首次明显移动锁定方向（横向位移 ≥ 纵向 1.35 倍）、终点位移 ≥ 内容宽 15%（限制 48–72px）且 ≥ 纵向 1.6 倍、时长 ≤ 900ms 才触发；一次手势仅触发一次；触发后 350ms 内吞掉一次幽灵点击。起点落在输入框 / 横向滚动容器（`overflow-x:auto/scroll` 且可滚动）/ `touch-action:none` / 拖拽排序区域（`[data-sort-id]`、`.paper-q-item` 等）/ `[data-swipe-nav="off"]` 时忽略，保留原有横滑与拖拽交互。 |
+| 底栏接入 | `exam-front-react/src/layouts/MobileShell.tsx` | 新增 `SWIPE_TABS`（管理员 `/publish→/ai-bank→/workbench→/anomalies→/me`；教师 `/teacher-overview→/teacher-members→/teacher-ai→/me`；学生 `/hall→/wrong→/leaderboard→/me`，与底栏渲染顺序一致）；`<main className="m-content" ref={setContentEl}>` 挂载手势，仅当前路径精确命中底栏一级页面时安装监听（详情页 / 答题页 / 二级页不触发）；左右滑调用 `nav(target)`，首末页目标越界时直接忽略；底栏高亮由既有 `activeMenuKey(loc.pathname)` 驱动自动同步。页面 DOM 结构、样式、点击切换逻辑均未改动。 |
+| 验收脚本 | `oss-run/pw/verify-swipe-nav.cjs`（同 `.workbuddy/tmp/verify-swipe-nav.cjs`） | 三端触屏滑切全流程 + 首末页边界 + 轻触 / 30px 小溜 / 斜向（dx=80,dy=60）/ 慢拖 1.2s 不触发 + 竖向滑动可正常滚动不切页 + 横向滚动容器（`.zm-tabs` / `.vac-hero-track`）上起手不切页仍横滑 + 二级页（`/teacher-notices`）不触发 + 底栏点击仍生效 + 无控制台报错。 |
+
+### 二、验证与上线
+
+- 滑动切换专项：`verify-swipe-nav.cjs` **40/40 PASS**（390×844 触屏模拟，CDP 派发真实触摸事件；管理员 5 页前进后退与首末页边界、教师 4 页、学生 4 页；截图 `output/verify-swipe-nav/01~22*.png`）。
+- 合并构建回归：并发会话的新版异常卡片页 `verify-anom-cards.cjs` **12/12 PASS**（本版同包发布）；`verify-notice-toggle` 26/26、`verify-anomaly-collapse` 41/41、`verify-title-dedupe` 5/5、`verify-focus-ring` 13/13 在滑切改动落地时通过（新版异常分析页替换原收件箱后，交互相应改由 `verify-anom-cards` 覆盖）。
+- 产物：版本 1.6.20 / 10620（`node scripts/mobile/version.mjs --check` PASS）；Web `dist/assets/index-ExeeUyab.js` + `index-ACtHKgBu.css`；混合包 `dist-app/assets/index-CyvUHpHA.js`（含 `ai_tutor`）；APK `output/mobile-apk/yj-exam-1.6.20-hybrid-iptest.apk`（4,011,351 bytes，sha256 `18ee4f3c6b9053d590d795ea7503c89b3853a3b14d0bc99b8af50c3ef7869c1f`，versionName 1.6.20 / versionCode 10620，包内含 `data-swipe-nav` 与新版异常卡片页，旧「通知收件箱」已移除）；发布包 `deploy/out/yj-exam-20261225-235417.tar.gz`。
+- 部署：已上传并执行 `server-install.sh`；备份 `backup/db.json.20261225-235434`、回滚 `rollback/code-20261225-2354.tar.gz`；线上 `dist/index.html`、`index-ExeeUyab.js`、`index-ACtHKgBu.css` md5 与本地一致（`b44e6aa1…` / `329496e9…` / `3d601a19…`）；APK 已放 `/opt/yj-exam/downloads/` 且公网下载 200（4,011,351 bytes，sha256 一致）；`/yj/login` 200、`/yjapi/api/v1/health` 200、`systemctl is-active yj-exam` = active。
+
+## V1.34 · 2026-12-25 · 管理员端「AI 异常分析」通知收件箱整合异常分布并按事件去重（随 1.6.19 / 10619 合并发布）
+
+**需求**：管理员端「AI 异常分析」页太长：通知收件箱里收到的考试异常通知重复内容多，下方又单独摆「页面切换作弊记录 / 异常类型分布 / 状态筛选 / 异常卡片列表」，同一事件出现两遍。保留「通知收件箱」大框架，把通知箱功能与异常分布分类整合到一起，点进去可按异常分布类型选择查看。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 统一收件箱页面 | `exam-front-react/src/pages/mobile/MobileAnomalies.tsx` | 重写列表：只保留「考场行为监测」大盘 + 唯一的「通知收件箱」大框（内含「异常分布」筛选 + 统一通知列表）+ 证据/流程线抽屉；删除独立的页面切换作弊记录卡片、异常类型分布卡片、状态筛选 chips 与底部异常卡片列表。列表按事件去重：异常记录与其历史「考试异常」通知按学员 + 场次（examId 或标题/正文含场次名）合并，同一异常多条重复通知优先采用未读一条；页面切换作弊告警通知与页面切换违规记录按 attemptId 合并为「作弊告警」一条；其余通知（如错题逾期）归入「其他通知」。每条只展示一次（类型标签 + 可选状态标签 + 时间 + 简洁标题），默认折叠摘要行，点击展开且手风琴（同时只展开一条）；异常展开显示 AI 摘要 + 命中规则明细 + 「查看证据与处置」（打开原抽屉）+ 标记已读；作弊告警展开显示合并后的考试/离开次数/首次离开/时间线/复核 + 确认作弊/撤销误报 + 标记已读。 |
+| 异常分布筛选 | 同上 | 收件箱内「异常分布」chips：全部 + 各异常规则类型（全选同一选项 / 主观题敷衍乱写 / 极速交卷(<2分) / 高频切屏(≥3次)）+ 作弊告警 + 其他通知，计数由统一列表实时统计（命中多项规则的异常分别计入对应类型），点选即筛选；选定单个考核场次时通知同样只保留该场次。 |
+| 后端异常已读 | `yj-bff/v2-mobile-domain.js` | `buildAnomalyView` 返回 `read`（显式落库返回布尔值，历史未落库返回 null 由前端按通知已读/处置状态推断）与 `readAt`；新增 `POST /api/v1/v2/admin/anomalies/:id/read`（支持 `read:false` 恢复未读）与 `POST /api/v1/v2/admin/anomalies/read-all`（全部标已读并落库、发 `notice.read` 同步）；确认/忽略异常时自动记已读；已读接口在 `HYBRID_ADMIN_DELEGATE_RE` 放行范围内。 |
+| 离线引擎 | `exam-front-react/src/api/offlineDemo.ts` | 同步实现异常 `read` 字段与 `/admin/anomalies/:id/read`、`/admin/anomalies/read-all`；`/admin/notices`、`/admin/notices/read-all`、`/admin/notices/:id/read` 改为读写管理员自己的 `st.adminNotices`（不再复用教师端 `teacherNotices`，消除历史异常预警/错题逾期的串入与重复）；确认异常时自动已读。 |
+| 前端 API 与工具 | `exam-front-react/src/api/index.ts`、`src/utils/format.ts` | 新增 `v2ReadAdminAnomaly`、`v2ReadAllAdminAnomalies`；`cleanNoticeTitle()` 追加去除冒号类型前缀（如「考试异常预警：」「系统通知：」）。 |
+| 样式 | `exam-front-react/src/mobile-kaoshibao.css` | 新增 `.notice-dist / .notice-dist-head / .notice-dist-chips / .notice-chip(.on)`、`.notice-inbox-time`、`.notice-inbox-flags`、`.notice-inbox-error`、`.notice-inbox-empty` 等；`.notice-dist-chips` 后续随 V1.33 统一为单行横滑。 |
+| 验收脚本 | `.workbuddy/tmp/verify-anomaly-collapse.cjs`、`oss-run/pw/verify-notice-toggle.cjs`、`.workbuddy/tmp/verify-title-dedupe.cjs`、`.workbuddy/tmp/verify-offline-inbox.cjs` | 脚本按新交互重写/更新，并构造历史重复「考试异常预警」通知验证合并去重。 |
+
+### 二、验证与上线
+
+- `.workbuddy/tmp/verify-anomaly-collapse.cjs`：**41/41 PASS**（单一大框、无独立旧区块、去重后 7 条 = 3 作弊告警 + 3 异常 + 1 错题逾期、分布 chips 计数与筛选、历史重复异常通知合并与已读沿用、手风琴展开、证据抽屉、单条已读↔未读、全部已读与恢复、考核场次筛选联动；截图 `output/verify-anomaly-collapse/01~09-*.png`）。
+- `oss-run/pw/verify-notice-toggle.cjs`：**26/26 PASS**（教师端原有用例 + 管理员端统一收件箱初始 5 条未读 / 6 条通知、异常与作弊告警单条已读↔未读、全部已读与恢复）。
+- `.workbuddy/tmp/verify-title-dedupe.cjs`：**5/5 PASS**；`.workbuddy/tmp/verify-focus-ring.cjs`：**13/13 PASS**；`.workbuddy/tmp/verify-offline-inbox.cjs`：**7/7 PASS**（混合包离线引擎：3 条异常、初始 2 条未读、分布筛选、已读切换与刷新后持久化）。
+- `tsc --noEmit` 与 eslint（改动文件）通过；`node --check yj-bff/v2-mobile-domain.js` 通过；线上 `POST /api/v1/v2/admin/anomalies/read-all`、`/anomalies/:id/read` 未登录返回 401（路由已生效）。
+- 发布（与 V1.33 同批合并为 1.6.19 / 10619）：Web `index-B1XbSU7S.js`（md5 `0e10f181…`）+ `index-C3c3I-tk.css`；混合包 `index-kE7OZvIf.js`；APK `output/mobile-apk/yj-exam-1.6.19-hybrid-iptest.apk`（4,009,899 bytes，sha256 `1d466212…b4116`）；发布包 `deploy/out/yj-exam-20261225-230521.tar.gz` 已上线，线上 `v2-mobile-domain.js`（md5 `dce81b45…`）与 dist 资源 md5 均与本地一致，`/yj/login` 200，公网 APK 200 且 sha256 一致；回滚快照 `rollback/code-20261225-2305.tar.gz`。
+
+## V1.33 · 2026-12-25 · 三端可点击切换的标签 / 筛选条统一支持手指左右滑横向滚动（1.6.19 / 10619）
+
+**需求**：管理员端「题库发放 / 绑定周考」「全部方向 / Web 安全 / 应用开发…」这类可点击切换的顶部标签与筛选胶囊条，管理员端、教师端、学生端所有此类页面都要支持手指左右滑滚动。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 全局滑动样式 | `exam-front-react/src/mobile-kaoshibao.css` | 末尾统一为 `.zm-tabs`、`.m-chips`、`.m-dl-cat-chips`、`.notice-dist-chips`、`.paper-lib-tabs`、`.paper-pick-filters`、`.support-chips` 启用单行不换行、`overflow-x:auto`、惯性滚动、`overscroll-behavior-x:contain`、隐藏滚动条；子项 `flex:0 0 auto; white-space:nowrap` 不被压缩 |
+| 全局手势增强 | `exam-front-react/src/utils/swipeScroll.ts`（新增）、`src/layouts/MobileShell.tsx` | 触摸横滑后抑制一次误触点击（避免滑标签却误切标签）；鼠标拖拽也可横向滚动；点击标签 / 路由切换 / 异步渲染后自动把当前选中项滚到可见居中位置 |
+| 方案题库顶栏修复 | `exam-front-react/src/pages/mobile/MobileAiBank.tsx` | 顶栏改用 `.zm-top-row`，标签条约束为可收缩区域，修复「应用开发」被「上传方案」按钮压住/截断的问题 |
+
+### 二、验证与上线
+
+- Playwright（390×844 触屏模拟，dist-app 离线登录）：`/ai-bank` 标签条 `overflow-x:auto; flex-wrap:nowrap`，4 个方向完整可滑（scrollWidth 321 > clientWidth 262），CDP 触摸左滑后 `scrollLeft` 0→59，标签条与「上传方案」按钮无重叠；点击末尾「电子取证」正常切换且可见；`/publish` 为两标签横排；学生端 `/hall` 课程标签同为横向可滑滚动；截图 `output/verify-1.6.19/`。
+- 产物/部署：1.6.19 / 10619；Web `index-B1XbSU7S.js`（md5 0e10f181…）+ `index-C3c3I-tk.css`（md5 625bcb33…）；混合包 `index-kE7OZvIf.js` + 同 CSS，含 `aiServiceAccount:"ai_tutor"`；APK `output/mobile-apk/yj-exam-1.6.19-hybrid-iptest.apk`（4,009,899 bytes，sha256 1d466212…4116）；发布包 `deploy/out/yj-exam-20261225-230521.tar.gz` 已上线，`/yj/login` 200、线上 dist md5 与本地一致，APK 已上传并公网下载 200。
+
+## V1.32 · 2026-12-25 · 班级成员姓名横向展示 + 混合包重新接入在线 AI（1.6.18 / 10618）
+
+**问题**：1) 教师端「班级成员」窄屏下姓名被逐字竖排；2) AI 助手提示「在线 AI 暂不可用（在线 AI 登录状态已失效）」，降级本地规则。
+
+**根因**：1) 姓名 `b` 处于可收缩 flex 行内且未禁止换行；2) 1.6.17 APK 误用 `--mode app-prod` + `VITE_OFFLINE_DEMO=true` 构建，未加载 `.env.app-hybrid` 的 `VITE_AI_SERVICE_ACCOUNT/PASSWORD`，编译后 `aiServiceAccount:""`，离线登录的教师口令无法登录在线服务，AI 通道鉴权失败。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 班级成员姓名 | `exam-front-react/src/pages/mobile/MobileTeacherMembers.tsx` | 姓名 + 学号包进 `white-space: nowrap; flex: 0 0 auto` 的横向组，风险标签放不下时整体换行，姓名不再竖排 |
+| 离线学情标题 | `exam-front-react/src/api/offlineDemo.ts` | 本地规则报告标题「25网二班」改为「26级网安二区」 |
+| 混合包构建 | 按 `.env.app-hybrid` 执行 `npm run build:app:hybrid` | 产物 `dist-app` 重新包含 `aiServiceAccount:"ai_tutor"` 与数据同步配置 |
+
+### 二、验证与上线
+
+- 构建产物 Playwright（390×844，离线登录 T1001 → 在线接口）：7 名学员姓名均 `45×24 nowrap` 单行横向；AI 助手显示「DeepSeek 在线」，实际调用 `/teacher/ai-agent/stream` 返回在线学情分析，未出现降级提示；截图 `output/verify-1.6.18/`。
+- 产物/部署：1.6.18 / 10618；Web `index-CuzoSG6t.js`（md5 94769cc0…）+ `index-ydl4JVYp.css`；混合包 `index-CQkks0b3.js`；APK `output/mobile-apk/yj-exam-1.6.18-hybrid-iptest.apk`（4,006,329 bytes，sha256 26d15412…09fc）；发布包 `deploy/out/yj-exam-20261225-223512.tar.gz` 已上线（备份 `backup/db.json.20261225-223534`、回滚 `rollback/code-20261225-2235.tar.gz`），`/yj/login` 200，APK 已上传 `/opt/yj-exam/downloads/`，公网下载 200 且 sha256 一致。
+
+## V1.31 · 2026-12-24 · 创建账号班级目录仅保留「26级网安二区」并将测试学员统一归班（1.6.17 / 10617）
+
+**需求**：管理员端创建账号页的「所在班级」删减为只有一个「26级网安二区」；「最近创建的账号」中此前用于测试的学员账号，班级统一改为「26级网安二区」。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 后端班级目录 | `yj-bff/v2-mobile-domain.js` | `CLASS_CATALOG` 删除「数据警务学院 · 2023 级」「网络安全学院 · 2023 级」，仅保留 `cls_2026_wa2`「26级网安二区」；`classCatalogOf()` 改为只统计目录内班级，不再从历史账号的旧 `classId` 反向扩充出旧班级选项；创建学员 / 教师的班级校验自然拒绝已下线旧班级；内置演示数据 `studentsMeta` 与示例 dept 同步改为 26级网安二区 |
+| 离线引擎（混合包 / APK） | `exam-front-react/src/api/offlineDemo.ts`、`offlineDemoData.json` | `OFFLINE_CLASSES` 仅保留 26级网安二区；默认学员与 `CLASS_ROSTER` 班级改为 26级网安二区；排行榜 / 异常示例 dept 同步 |
+| 页面文案 | `exam-front-react/src/pages/mobile/MobileAccountCreate.tsx`、`MobileProfile.tsx` | 创建页说明与提示改为「当前仅开放 26级网安二区」；「我的」页创建账号入口说明同步去掉「教师可挂多个班级」 |
+| 种子与本地数据 | `yj-bff/seed.js`、`yj-bff/data/db.json`、`yj-bff/data/v2-domain.json` | 种子与本地学员账号（张予安 / 李明轩 / 王思远等）统一为 `cls_2026_wa2` / 26级网安二区 / `org_ns`，`studentsMeta` 补 `classId/className` |
+| 线上数据迁移 | `/opt/yj-exam/yj-bff/data/db.json`、`v2-domain.json` | 9 个学员账号（张予安、李明轩、王思远、赵佳琪、liang、oyu、admin02、黄振轩、冯俞凯）的 `classId/dept/organizationId` 统一为 `cls_2026_wa2` / 26级网安二区 / `org_ns`；7 条 `studentsMeta` 同步；教师 / 管理员账号保持未分配班级不变 |
+| 验收脚本 | `yj-bff/scripts/verify-admin-accounts.js`、`pw/verify-account-ui.cjs` | 断言改为班级目录仅 1 个班级、旧班级创建被拒、教师唯一任教班级；UI 增加「所在班级仅保留唯一选项」检查 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.17 / 10617 |
+
+### 二、验证与发布
+
+- `node yj-bff/scripts/verify-admin-accounts.js`：**10/10 PASS**（唯一班级目录、旧班级被拒、学员默认/显式归班、教师唯一任教班级、教师成员列表全部 `cls_2026_wa2`）。
+- `node pw/verify-account-ui.cjs`（Web `dist`）：**32/32 PASS**——班级选项仅 1 个「26级网安二区」、学员/教师创建成功回执与 `/api/v1/me` 班级正确；截图 `output/verify-account-ui/` 已刷新。
+- 线上接口校验：`GET /api/v1/v2/admin/account-options` 返回 `classes=[{id:'cls_2026_wa2',name:'26级网安二区',studentCount:9,teacherCount:0}]`，`defaultClassId=cls_2026_wa2`；`GET /api/v1/v2/admin/accounts` 中 9 个学员均为「26级网安二区」，3 个教师保持「未分配班级」。
+- 产物：Web `dist/assets/index-BSxz24-a.js` + `index-ydl4JVYp.css`；混合包 `dist-app/assets/index-OhjKcDB8.js` + 同 CSS；APK `output/mobile-apk/yj-exam-1.6.17-hybrid-iptest.apk`（4,005,653 bytes，sha256 `8c34e67f5057f8bff2294f8db6bf4c93bf2e80c3cba173ad14c4bc06b66ef865`，包内 `assets/public` 与 `dist-app` 一致）。
+- 部署：发布包 `deploy/out/yj-exam-20261224-224051.tar.gz`（WITH_DATA=0）已线上安装，服务 active、健康检查 OK，`/yj/login` 200 并引用 `index-BSxz24-a.js`；数据迁移前备份 `backup/db.json.20261224-224122`、`backup/class-migrate-20261224-224132.tar.gz`，代码回滚快照 `rollback/code-20261224-2241.tar.gz`；APK 已上传 `/opt/yj-exam/downloads/`，`http://<SERVER_IP>/download/yj-exam-1.6.17-hybrid-iptest.apk` 返回 200（4,005,653 bytes，sha256 与本地一致）。
+
+## V1.30 · 2026-12-24 · 全局消除移动端点击/聚焦蓝色方框与系统点击高亮（1.6.16 / 10616）
+
+**问题**：移动端（App 与手机网页）点击部分按钮、卡片入口、列表行后出现蓝色焦点方框，与之前底部导航栏的问题同类。
+**根因**：底部导航栏此前只做了局部屏蔽；页面中仍有通用交互元素受浏览器/WebView 默认 `:focus` 焦点环、页面自定义 `:focus-visible` 蓝色描边（2px）、antd Button 的 `:focus-visible` 4px 蓝色描边，以及 Android 默认点击高亮影响。
+
+### 改动
+- `exam-front-react/src/mobile-kaoshibao.css`：在 `html.yj-mobile` 作用域下全局设置 `-webkit-tap-highlight-color: transparent`，并对所有元素的 `:focus` / `:focus-visible` 统一 `outline: none !important`（含 antd 按钮、标签页、分段器、开关、链接、`[role=button]`、`[tabindex]` 等），仅在移动端生效，不影响 PC 端键盘焦点样式。
+
+### 验证与发布
+- 新增验收脚本 `.workbuddy/tmp/verify-focus-ring.cjs`：三端 13 个页面共 407 个可点击元素检查，13/13 通过（元素聚焦后 outline 为 none、点击高亮透明；底部导航、创建账号页按钮/分段器真实点击后无焦点方框）。
+- 回归：通知折叠 24/24、异常记录折叠 7/7、账号页 31/31、混合包账号登录 19/19。
+- 版本 1.6.16 / 10616；Web `index-CgsRVhny.js` + `index-ydl4JVYp.css`（线上 md5 一致）；APK `output/mobile-apk/yj-exam-1.6.16-hybrid-iptest.apk`（4,006,294 字节，sha256 `3d3dbce4…6f885c25`）已上传并可公网下载。
+
+## V1.29 · 2026-12-24 · 修复管理员新建账号在 App 登录页无法登录（1.6.15 / 10615）
+
+**问题**：混合内测包中管理员「创建学员 / 教师账号」成功并显示初始密码，但退出后无法在 App 登录页登录。
+**根因**：混合包（`VITE_OFFLINE_DEMO=true` + `VITE_DATA_SYNC=true`）创建账号走在线 BFF 写入服务端 `users`，而登录页只调用本地 `offlineLogin()` 查内置 3 个演示账号 + 手机 `localStorage` 的自定义账号；在线创建不回写本地库，故报「账号不存在」。另发现 `HYBRID_ADMIN_DELEGATE_RE` 漏放 `account-options`（班级选项 403 后回退离线目录）、在线创建失败会静默降级本地创建、前后端密码简单词规则不一致。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 在线账号优先登录 | `exam-front-react/src/pages/Login.tsx` | 混合包 `offlineDemo` 下先调在线 `/api/v1/auth/password/login`（5s 超时），成功后取 `/api/v1/me` 完整资料并缓存为本地离线身份；仅服务端拒绝或网络不可达时回退 `offlineLogin()`（内置演示账号仍可用）；错误提示区分在线拒绝 / 本机离线账号密码错误 / 断网无缓存 |
+| 离线身份缓存 | `exam-front-react/src/api/offlineDemo.ts` | 新增 `offlineAdoptOnlineUser(account, password, profile)`：写入 `customUsers` + `passwords`，按服务端角色 / 权限 / 班级生成离线兼容用户，令牌 `offline_<id>`；`offlinePwdValid` 同步简单词规则；虚拟桥接 `vite.config.ts` / `vite-env.d.ts` 导出新函数 |
+| 禁止创建静默降级 | `exam-front-react/src/api/request.ts` | `POST /api/v1/v2/admin/accounts` 在线失败直接抛出：业务校验错误原样展示，网络/鉴权失败提示「无法连接服务器，账号未创建」；不再回退本地离线创建造成假成功 |
+| 密码策略对齐 | `exam-front-react/src/pages/mobile/MobileAccountCreate.tsx`、`yj-bff/v2-mobile-domain.js` | 前端校验与提示补充「不能以 yj2026 / password / admin / 123456 等简单词开头」；后端按 `checkPassword` 返回具体原因 |
+| 班级选项放行 | `yj-bff/v2-mobile-domain.js` | `HYBRID_ADMIN_DELEGATE_RE` 增加 `account-options`，混合包管理员可取服务端班级目录，不再 403 回退离线目录 |
+| 验收脚本 | `.workbuddy/tmp/accept-account-login.cjs`（新增） | 19 项：管理员创建学员/教师 → 退出 → 新账号登录成功且身份正确、在线错误密码提示、重复账号报错不落本地、弱密码前端拦截、断网回退内置/已缓存账号；截图 `output/verify-account-login/01~04-*.png` |
+
+### 二、验收与发布
+
+- 静态检查：`tsc --noEmit`、ESLint 通过；BFF `scripts/verify-admin-accounts.js` ALL PASS。
+- UI 回归：新增验收 19/19；原有 `verify-notice-toggle.cjs` 24/24、`verify-anomaly-collapse.cjs` 7/7、`verify-account-ui.cjs` 31/31。
+- 产物：Web `dist/assets/index-DE6QmIdO.js` + `index-XWFFIwPG.css`；混合包 `dist-app/assets/index-CPh6SiSi.js`；APK `output/mobile-apk/yj-exam-1.6.15-hybrid-iptest.apk`（4,006,131 bytes，sha256 `2089220c7382953e5e4f0cb51aac9e6f834cf1c59d283246fdbacac90158b6b7`）。
+- 部署：发布包 `deploy/out/yj-exam-20261224-221618.tar.gz` 已上线（线上 dist md5 与本地一致，`/yj/login` 200，公网 APK 200，APK sha256 一致）；备份 `backup/db.json.20261224-221636`，回滚 `rollback/code-20261224-2216.tar.gz`。
+
+## V1.28 · 2026-12-24 · 通知列表去掉重复的红色类型说明（1.6.14 / 10614）
+
+**需求**：其他页面上与折叠改造前相同的重复红色说明一并清理；通知卡片已用红/橙标签标明类型与状态，标题里又重复同一段「【作弊告警·已自动交卷】」等前缀，需要去掉。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 标题去重工具 | `exam-front-react/src/utils/format.ts` | 新增 `cleanNoticeTitle()`：去掉通知标题开头的 `【作弊告警】` / `【作弊告警·已自动交卷】` / `【异常作答提醒】` / `【考试异常预警】` 类型前缀，保留「学员（学号）+ 事件正文」；无前缀标题原样返回 |
+| 管理员端通知收件箱 | `exam-front-react/src/pages/mobile/MobileAnomalies.tsx` | 标题与 `aria-label` 改用 `cleanNoticeTitle(n.title)`，红色「作弊告警」标签 + 橙色状态标签只保留一份类型说明 |
+| 教师端通知中心 | `exam-front-react/src/pages/mobile/MobileTeacherNotices.tsx` | 标题与 `aria-label` 同样改用 `cleanNoticeTitle(n.title)`，与红色「考试作弊告警」等标签不再重复；个人页未读预览（无标签）仍保留原始标题 |
+| 验收脚本 | `.workbuddy/tmp/verify-title-dedupe.cjs`（新增） | 5 项：管理员/教师端通知标题不含 `【` 前缀、保留学员与事件正文、红色类型标签仍在；截图 `output/verify-anomaly-collapse/03~04-*-title-cleaned.png` |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.14 / 10614 |
+
+### 二、验证结果
+
+- `npx tsc --noEmit`、`eslint`（改动 3 文件）均通过。
+- `verify-title-dedupe.cjs`：**5/5 PASS**；`verify-notice-toggle.cjs`：**24/24 PASS**；`verify-anomaly-collapse.cjs`：**7/7 PASS**。
+- 产物/部署：Web `dist/assets/index-C3HB7ICF.js`（md5 `f7c1eb4e…4a2d`）+ `index-XWFFIwPG.css`；混合包 `dist-app/assets/index-DSb1wPLk.js`；APK `output/mobile-apk/yj-exam-1.6.14-hybrid-iptest.apk`（4,004,650 bytes，sha256 `17b3e493…fd40`）；发布包 `deploy/out/yj-exam-20261224-211720.tar.gz` 已上线（`/yj/login` 200、线上 dist md5 与本地一致、公网 APK 200）。
+
+## V1.27 · 2026-12-24 · 页面切换作弊记录折叠展示（1.6.13 / 10613）
+
+**需求**：管理员端「AI 异常分析」页不要一屏平铺冗长的页面切换作弊记录详情；统一为与通知收件箱一致的整洁摘要行 + 下三角，点击后再看完整证据与处置按钮。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 页面切换作弊记录折叠 | `exam-front-react/src/pages/mobile/MobileAnomalies.tsx` | 每条记录默认仅显示一行摘要（「自动判定 · 页面切换 N 次」标签 + 状态标签 + 学员姓名（学号）+ 下三角），新增 `expandedRecords` 状态与 `toggleRecordExpand`；点击摘要行 / 键盘 Enter·Space 展开 `.notice-collapse-body`，展示考试与累计离开次数、首次离开与判定时间、自动交卷与得分、时间线、复核记录，以及「确认作弊 / 撤销误报」按钮（仅在未确认且未撤销时出现）；下三角旋转 180°，再次点击收起；卡片右上角改为「共 N 条 · 点击展开」提示，去掉重复的红色规则徽标 |
+| 复用既有折叠样式 | `exam-front-react/src/mobile-kaoshibao.css` | 复用 `.notice-inbox-item / .notice-inbox-head / .notice-inbox-sum / .notice-inbox-caret / .notice-collapse-body / .notice-inbox-body / .notice-inbox-content / .notice-inbox-actions`，与通知收件箱视觉完全统一 |
+| 验收脚本 | `.workbuddy/tmp/verify-anomaly-collapse.cjs` | 新增 7 项校验：默认折叠摘要、无下三角缺失、点击展开仅一条、详情信息完整、再次点击收起、无控制台报错；`pw/verify-notice-toggle.cjs` 24 项回归通过 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.13 / 10613 |
+
+### 二、验证结果
+
+- `npx tsc --noEmit` 通过；`eslint src/pages/mobile/MobileAnomalies.tsx` 0 error / 0 warning。
+- `.workbuddy/tmp/verify-anomaly-collapse.cjs`：**7/7 PASS**（3 条记录默认折叠、摘要不暴露时间线与按钮、点击展开显示完整详情、下三角翻转、再次点击收起）；截图 `output/verify-anomaly-collapse/01-collapsed.png`、`02-expanded.png`。
+- `pw/verify-notice-toggle.cjs`：**24/24 PASS**（通知收件箱折叠/已读回归未受影响）。
+
+## V1.26 · 2026-12-24 · 学员默认班级改为「26级网安二区」（1.6.12 / 10612）
+
+**需求**：学员的班级默认改为 26级网安二区。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 后端班级目录与默认值 | `yj-bff/v2-mobile-domain.js` | `CLASS_CATALOG` 新增首个班级 `cls_2026_wa2`「26级网安二区」并定义 `DEFAULT_STUDENT_CLASS_ID = 'cls_2026_wa2'`；`GET /api/v1/v2/admin/account-options` 的 `defaultClassId` 固定取 26级网安二区（目录缺失时才回退管理员所在班级 / 目录首个）；`POST /api/v1/v2/admin/accounts` 创建学员未传 `classId` 时同样默认落到 26级网安二区；原有「数据警务学院 · 2023 级」「网络安全学院 · 2023 级」班级保留，供已有账号与手工选择使用 |
+| 离线引擎（混合包 / APK） | `exam-front-react/src/api/offlineDemo.ts` | `OFFLINE_CLASSES` 首位新增「26级网安二区」，离线账号选项与创建学员默认班级同步改为该班 |
+| 创建账号页文案 | `exam-front-react/src/pages/mobile/MobileAccountCreate.tsx` | 默认班级标记由「默认与管理员一致」改为「默认班级」；页面说明改为「学员默认分到 26级网安二区」，底栏显示「学员默认班级：26级网安二区」 |
+| 验收脚本 | `yj-bff/scripts/verify-admin-accounts.js`、`pw/verify-account-ui.cjs` | 默认班级断言改为 `cls_2026_wa2` / 26级网安二区；教师多班级用例改用「26级网安二区 + 网络安全学院 · 2023 级」 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.12 / 10612 |
+
+### 二、验证结果
+
+- `yj-bff/scripts/verify-admin-accounts.js`：**10/10 PASS**（本地与线上隔离环境均通过；默认班级为 26级网安二区；学员未传班级落到 `cls_2026_wa2` 且 `/api/v1/me` 返回「26级网安二区」；原 2023 班级可选可挂、教师班级隔离不变）。
+- `pw/verify-account-ui.cjs`（Web `dist`）：**31/31 PASS**——创建页默认选中「26级网安二区 · 默认班级」，创建的学员登录后 `classId=cls_2026_wa2 / className=26级网安二区`，其余通知折叠、底部导航去焦点回归全部通过；截图 `output/verify-account-ui/` 已刷新。
+- `tsc --noEmit` 通过；改动文件 eslint 0 error / 0 warning。
+- 产物（随 1.6.12 / 10612 构建）：Web `dist/assets/index-Byed1vDw.js`（md5 `c76bb405…eee2`）+ `index-XWFFIwPG.css`；混合包 `dist-app/assets/index-CKPHLBwy.js` + 同 CSS；APK `output/mobile-apk/yj-exam-1.6.12-hybrid-iptest.apk`（4,004,364 bytes，sha256 `cff73eb5ddc3f762612f1911fd2840850aeb5967dfe0a293aa6d8284e006c94c`，包内 `assets/public` 与 `dist-app` 逐字节一致）。
+- 部署：发布包 `deploy/out/yj-exam-20261224-131225.tar.gz`（1,273,720 bytes，WITH_DATA=0）已线上安装，服务 active、健康检查 OK；线上 `v2-mobile-domain.js`（md5 `d0e48574…9cee`）、`index.html`（md5 `7e09c054…4f9d`）、`index-Byed1vDw.js`（md5 `c76bb405…eee2`）与本地一致，`/yj/login` 200 并引用新 JS；APK 已复制到 `/opt/yj-exam/downloads/`，`http://<SERVER_IP>/download/yj-exam-1.6.12-hybrid-iptest.apk` 返回 200（4,004,364 bytes，sha256 与本地一致）。
+
+## V1.25 · 2026-12-24 · 通知收件箱折叠展开 / 三端底部导航去焦点蓝框 / 管理员端创建学员·教师账号（1.6.11 / 10611）
+
+**需求**：① 优化管理员端「考试监测 / AI 异常分析」页面 UI，更整洁、只突出重点——通知收件箱把详细内容隐藏，点击下三角展开全部内容；② 优化各端底部蓝色导航点击后出现蓝色方框（焦点框 / 点击高亮）的问题；③ 管理员端新增创建学员、教师账号功能：依次填写姓名 → 账号 → 所在班级，默认创建学员账号且与管理员自己的班级一致，管理员端不另设/新建班级，教师端可挂多个班级。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 管理员端通知收件箱 | `exam-front-react/src/pages/mobile/MobileAnomalies.tsx`、`src/mobile-kaoshibao.css` | 通知收件箱改为默认折叠：每条仅显示类型标签（作弊告警 / 系统通知）+ 状态标签（已确认作弊 / 已撤销（误报）/ 已自动交卷 · 待复核 / 待复核）+ 两行截断标题 + 下三角（`.notice-inbox-head` 带 `role=button`、`aria-expanded`，支持点击与键盘展开）；展开后显示全部通知内容、考试标题 · 状态与操作按钮（撤销误报 / 标记已读），下三角旋转 180°；标题栏保留未读数徽标与「全部已读」 |
+| 三端底部导航去焦点框 | `exam-front-react/src/mobile-kaoshibao.css` | `.m-tabbar` 及其链接/按钮 `-webkit-tap-highlight-color: transparent`、`.kb-tab / .m-tab` 在 `:focus / :active / :focus-visible` 下统一 `outline: none`、`box-shadow: none`、`border: none`，消除点击后残留的蓝色方框（管理员 / 学员 / 教师三端共用同一外壳） |
+| 后端 · 班级与账号接口 | `yj-bff/v2-mobile-domain.js` | 新增 `CLASS_CATALOG`（数据警务学院 · 2023 级 `cls_2023_dp` / 网络安全学院 · 2023 级 `cls_2023_ns`）、`classCatalogOf(DB)`（内置目录 + 从 `DB.users` 统计学员/教师人数）、`classIdsOfUser / classInfoOf`（教师多班级取 `classIds` 数组）、`studentClassIdOf / studentClassNameOf`；`teacherClassScope(me)` 限定教师端只看到所挂班级（管理员与未挂班教师不缩小范围），`buildClassData(s, classIds)` 按班级过滤学生统计并把 `students` 补 `classId/className`；新增 `GET /api/v1/v2/admin/account-options`（可选班级、管理员默认班级、角色与密码策略）、`GET /api/v1/v2/admin/accounts`（最近创建的学员/教师账号，不回传 `passwordHash`）、`POST /api/v1/v2/admin/accounts`（校验姓名、账号格式与重复、弱密码；学员未传班级默认与管理员一致；学员同步写入 `studentsMeta`；教师写入 `classIds`；返回一次性初始密码并写审计与同步事件）；混合包在线委派白名单放行 `accounts` 路由 |
+| 后端 · 会话与教师范围 | `yj-bff/server.js`、`yj-bff/v2-mobile-domain.js` | `/api/v1/me` 新增 `classId / classIds / className / classNames`；教师端 `GET /teacher/overview`、`/teacher/members` 按 `teacherClassScope` 过滤并返回 `classScope`（挂班教师不走全局缓存） |
+| 前端 · 创建账号页 | `exam-front-react/src/pages/mobile/MobileAccountCreate.tsx`（新增）、`src/routes.tsx`、`src/pages/mobile/MobileProfile.tsx`、`src/pages/mobile/MobileTeacherOverview.tsx`、`src/api/index.ts`、`src/types/api.ts`、`src/api/request.ts`、`src/mobile-kaoshibao.css` | 管理员「我的」页新增「创建学员 / 教师账号」入口（仅管理员可见，另有「批量导入账号」入口）；创建页表单顺序为 **姓名 → 账号 → 所在班级**：身份分段（学员账号 / 教师账号），班级从现有列表选择（学员单选、教师可多选挂多个班级，不提供新建班级），学员默认选中与管理员一致的班级并标注「默认与管理员一致」；密码选填（留空自动生成 14 位强密码）；提交成功展示回执卡（姓名、账号、身份、所在班级、初始密码仅显示一次）并可复制 / 继续创建，下方列出最近创建的账号；新增接口 `v2AdminAccountOptions / v2AdminAccounts / v2CreateAdminAccount`；`SessionUser` 增加班级字段；个人页/教师首页展示所在或任教班级 |
+| 离线引擎（混合包 / APK） | `exam-front-react/src/api/offlineDemo.ts` | 离线引擎实现账号选项 / 账号列表 / 创建账号（同一套校验规则、生成初始密码并写入本地账号库，新账号可离线登录），离线会话返回班级字段，教师按所挂班级限制范围 |
+| 验收脚本 | `yj-bff/scripts/verify-admin-accounts.js`（新增）、`pw/verify-account-ui.cjs`（新增）、`pw/verify-notice-toggle.cjs`（适配折叠 UI） | 后端接口 10 项、账号 UI 31 项、通知回归 24 项 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.11 / 10611 |
+
+### 二、验证结果
+
+- `yj-bff/scripts/verify-admin-accounts.js`（隔离数据目录 + 临时端口）：**10/10 PASS**——账号选项与默认班级、创建学员默认与管理员同班且初始密码可登录、创建教师可挂多个班级、重复账号/账号格式/弱密码/必填校验、教师单班仅看本班与多班看并集、新账号 `/api/v1/me` 返回班级、审计落库；**线上隔离环境复跑同样 10/10 PASS**（临时校验账号改为管理员新建，避免线上已轮换的种子口令影响用例）。
+- `pw/verify-account-ui.cjs`（隔离 BFF + Web `dist`，Playwright 390×844）：**31/31 PASS**——管理员「我的」页入口可见、表单顺序为姓名 → 账号 → 所在班级、学员班级默认「数据警务学院 · 2023 级 · 默认与管理员一致」且无新建班级入口、教师可勾选多个班级、创建成功回执展示一次性初始密码、新学员/新教师可用初始密码登录；三端底部导航点击后无焦点框（`outline-style: none`）；通知收件箱默认折叠仅显示标签与截断标题，点击下三角展开全部内容与操作按钮；截图 `output/verify-account-ui/01~07`。
+- `pw/verify-notice-toggle.cjs`（回归）：**24/24 PASS**（管理员端按新折叠 UI 逐条展开后校验、教师端既有 `.notice-collapse` 行为保持）。
+- `tsc --noEmit` 通过；`node --check yj-bff/v2-mobile-domain.js yj-bff/server.js` 通过；改动文件 `eslint` 0 error / 0 warning（全量 `eslint src` 仅余 `MobileWorkbench.tsx` / `paperScorePlan.ts` 既有历史错误）。
+- 产物（随 1.6.11 / 10611 构建）：Web `dist/assets/index-aoqpfPGW.js`（md5 `6981b6c4…1ff4c`）+ `index-XWFFIwPG.css`（md5 `f1a7a444…731e`）；混合包 `dist-app/assets/index-46aAyd0b.js` + 同 CSS；APK `output/mobile-apk/yj-exam-1.6.11-hybrid-iptest.apk`（4,004,311 bytes，sha256 `3d228e346ff505228d940935934c64569056b5a77c5a95cfa772cc43052e3601`，versionName 1.6.11 / versionCode 10611，包内 `assets/public` 与 `dist-app` 逐字节一致）。
+- 部署：发布包 `deploy/out/yj-exam-20261224-123033.tar.gz`（1,273,207 bytes，WITH_DATA=0）；线上（<SERVER_IP>）已更新为 1.6.11——备份 `backup/db.json.20261224-123059`、回滚快照 `rollback/code-20261224-1230.tar.gz`，服务 active、健康检查 OK，`/yj/login` 引用 `index-aoqpfPGW.js` + `index-XWFFIwPG.css`；线上 `server.js`（md5 `29489cd5…3172`）、`v2-mobile-domain.js`（md5 `29b99308…74f0`）、`index.html`（md5 `5b8292b9…1d7a`）、JS/CSS 与本地一致；APK 已复制到 `/opt/yj-exam/downloads/`，`http://<SERVER_IP>/download/yj-exam-1.6.11-hybrid-iptest.apk` 返回 200（4,004,311 bytes，sha256 与本地一致）。
+
+## V1.23 · 2026-12-23 · 学员端刷题退出保留进度与做题痕迹，「继续刷题」恢复至退出前题目
+
+**需求**：学生端刷题时若已做了几道题后退出，需保留刷题进度与做题痕迹；再次点击「继续刷题」时直接进入退出前所在的那道题，前面做过的题目带着自己的作答痕迹（选中项红/绿判定、解析）与答题卡记录。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 后端刷题会话 | `yj-bff/v2-mobile-domain.js` | `practiceProgress[uid][bankId]` 新增 `session`（`lastQuestionId` / `lastIndex` / `answers` / `results` / `clientAt`）：首次作答写入首次判定与最新选择，重选（`checkOnly`）只更新最新选择与最新判定、不重复记成绩与错题；`POST /practice` 支持 `index`、`clientAt` 并回写位置；`GET /questions` 新增 `progress`（退出位置 + 当前题单内的作答答案与首次判定/参考答案/解析，未作答题不下发答案）；新增 `PUT /session` 保存退出位置与未提交草稿、`DELETE /session` 供「再刷一轮」清空本轮痕迹（保留累计练习进度）；升级前只有 `practicedIds/correctIds` 的历史进度按错题本 `myLastAnswer` 回填一次做题痕迹并把续刷位置定位到第一道未练题；`clientAt` 防乱序，较早动作的补发请求不覆盖较新位置与选择 |
+| 前端刷题页 | `exam-front-react/src/pages/mobile/MobilePractice.tsx` | 加载题目时按接口 `progress` 还原当前题号、最新作答、首次判定与最新判定（选项红/绿高亮、结果条、解析、答题卡已做统计）；顶部显示「已恢复上次刷题进度：已做 N 题并保留做题痕迹，从第 X 题继续」；切题 / 改答案防抖保存会话（写请求串行排队，作答上报携带当前题号），页面隐藏、`pagehide` 与返回卸载时 `keepalive` 兜底保存 |
+| 首页入口 | `exam-front-react/src/pages/mobile/MobileHall.tsx` | 「继续刷题」直接进入并恢复上次进度；「再刷一轮」先清空上一轮会话痕迹再进入，从第 1 题重新开始 |
+| 前端接口 / 请求层 | `exam-front-react/src/api/index.ts`、`src/api/request.ts`、`src/api/aiChannel.ts` | 新增 `v2PracticeSaveSession`、`v2PracticeResetSession`；`v2PracticeSubmit` 支持 `index/clientAt`；请求封装与混合包在线通道支持 `keepalive` |
+| 离线演示 | `exam-front-react/src/api/offlineDemo.ts` | 离线引擎同步实现刷题会话（历史进度回填、作答/重选写会话、`PUT/DELETE /session`、题目接口返回 `progress`），断网 / 离线 APK 同样可恢复 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.10 / 10610 |
+| 验收脚本 | `yj-bff/scripts/verify-practice-resume.js`（新增）、`pw/verify-practice-resume.cjs`（新增）、`pw/verify-practice-resume-offline.cjs`（新增） | 后端接口 19 项、Web 浏览器 21 项、离线混合包 13 项 |
+
+### 二、验证结果
+
+- `yj-bff/scripts/verify-practice-resume.js`：**19/19 PASS**（历史进度回填与续刷定位、首次作答保留历史痕迹、重选不改首次判定/不重复计数、会话保存与草稿恢复、`clientAt` 防乱序、再刷一轮清空且不回填、累计进度保留、评分字段与角色权限校验）。
+- `pw/verify-practice-resume.cjs`（隔离 BFF + Web `dist`，Playwright 390×844）：**21/21 PASS**。还原截图现场（第02周已练 3 题）→ 首页「已练 3/420 题 / 继续刷题」→ 点击直接到第 4 题并提示恢复 3 题 → 上一题回看第 1/2/3 题分别保留红色错误选择与绿色正确选择、判定条与参考答案解析 → 答题卡「已做 3/50 题」且 1/2 红、3 绿、4 灰 → 作答第 4 题后切到第 5 题退出 → 首页变「已练 4/420 题」→ 继续刷题直接回第 5 题、回看第 4 题保留 F 标红与解析 → 第 5 题答对后刷新仍停在第 5 题且绿色痕迹保留 → 未作答连点到第 7 题退出后再进停在第 7 题、答题卡「已做 5/50 题」；全程无控制台报错；截图 `output/verify-practice-resume/`。
+- `pw/verify-practice-resume-offline.cjs`（断网加载混合包 `dist-app`，离线引擎 + localStorage）：**13/13 PASS**（历史 3 题恢复、答对绿/答错红、答题卡统计、退出再进回第 5 题、第 4 题痕迹保留、本地会话落盘）；截图 `output/verify-practice-resume-offline/`。
+- 产物：Web `dist/assets/index-CgFl_YdF.js` + `index-DnOJfYpF.css`；混合包 `dist-app/assets/index-gb3eZwVj.js` + `index-DnOJfYpF.css`；APK `output/mobile-apk/yj-exam-1.6.10-hybrid-iptest.apk`（3,997,929 bytes，sha256 `d55ac07f…e8d880`，包内 `assets/public` 与 `dist-app` 逐字节一致）。
+- 部署：发布包 `deploy/out/yj-exam-20261223-170354.tar.gz`（WITH_DATA=0）；线上（<SERVER_IP>）已更新为 1.6.10（`/yj/login` 引用 `index-CgFl_YdF.js` + `index-DnOJfYpF.css`，JS/CSS 与 `v2-mobile-domain.js` md5 与本地一致，备份 `backup/db.json.20261223-170427`、回滚快照 `rollback/code-20261223-1704.tar.gz`，服务 active、健康检查 OK）；APK 已上传 `/opt/yj-exam/downloads/`，下载地址 `http://<SERVER_IP>/download/yj-exam-1.6.10-hybrid-iptest.apk`（200，3,997,929 bytes，sha256 与本地一致）。
+
+## V1.24 · 2026-12-23 · 管理员发布试卷设置考试时间（开始 / 截止）并同步学生端（随 1.6.10 构建发布）
+
+**需求**：管理员端页面点击发布试卷时，可以设置考试的时间（起始时间与截止时间）；基于该需求修改，并同步到学生端，学生端的考试开始、考试结束、截止与管理员端保持同步。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 后端 · 试卷库发布/调时 | `yj-bff/v2-mobile-domain.js` | 新增 `parseExamSchedule(rawStart, rawEnd)`：缺省起始为当前时间、截止为 +48 小时，格式错误返回 400 `VALIDATION_ERROR`（「起始时间格式不正确，请重新选择」/「截止时间格式不正确，请重新选择」/「截止时间必须晚于起始时间」），统一归一化为 ISO 8601（UTC）；`POST .../library/:id/publish` 发布前校验并写入 `entry.startAt/endAt` 与关联考试 `examMeta`，`exam.published` 事件携带 `startAt/endAt`；新增 `PATCH .../library/:id/schedule` 仅已发布试卷可调（未发布 `BUSINESS_ERROR`、缺字段 400「请设置考试开始时间和截止时间」），同步更新 `entry`、`s.boundExams`、`DB.exams`，并按新截止重算进行中答卷 `deadlineAt = min(startedAt + duration, endAt)`，广播 `exam.status`（`status:'published'`, `startAt/endAt`, `scheduleUpdated:true`），审计文案记录调整前后时间与受影响答卷数；`GET .../library` 对旧条目缺时间时从 `boundExams` 回填；`GET /api/v1/v2/student/banks` 章节新增 `examStartAt`（已有 `examEndAt`） |
+| 后端 · 主服务时间口径 | `yj-bff/server.js` | 新增 `windowStartMs/windowEndMs` 按毫秒时间戳比较（避免 `+08:00` 与 `Z` 混用字典序误判）、`examPhaseOf(exam, nowMs)` 输出 `upcoming / ongoing / ended`；`unlockState` 锁定文案改为「尚未到考试开始时间」「考试已结束」；`examCard` 增加 `phase`；`/api/v1/hall` 增加 `serverNow` 供客户端校准时钟；开考接口继续按服务端时钟拦截未开始/已结束后开考 |
+| 前端 · 管理员端发布/调时 | `exam-front-react/src/pages/mobile/MobileWorkbench.tsx`、`src/mobile-kaoshibao.css`、`src/api/index.ts` | 点击「发布试卷」不再弹二次确认，改为底部抽屉设置「考试开始时间 / 考试截止时间」（`datetime-local`，分钟精度，提交 `toISOString()`）；提供截止快捷设置（2 小时 / 1 天 / 2 天 / 7 天，以所选开始时间 +N 小时）；抽屉内校验必填与「截止时间必须晚于开始时间」并阻止提交；已发布试卷卡片显示「考试时间：开始 ~ 截止」与「修改时间 / 设置时间」按钮，复用同一抽屉（`PATCH .../schedule`）；脚注说明「答卷截止时间取『开考 + 时长』与『考试截止时间』中较早者」；新增接口 `v2AdjustLibraryPaperTime` |
+| 前端 · 学生端同步 | `exam-front-react/src/pages/mobile/MobileHall.tsx`、`MobileExamDetail.tsx`、`src/pages/Hall.tsx`、`src/pages/ExamDetail.tsx` | 大厅主卡按服务端 `serverNow` 校准本地时钟每 10 秒计算阶段：显示「未开始 / 考试进行中（进行中并已有答卷时显示『继续考试 →』）/ 已结束 / 待考 n/N」并展示「开始 / 截止」时间；考试详情「开放时间」拆为「开始时间」「截止时间」两格，按服务端 `unlocked/lockReason` 展示「尚未到考试开始时间 / 考试已结束」并置灰按钮；`useSyncRefresh(['exam.published','exam.status'])` 收到管理员发布/调时后自动刷新，到开始/截止边界自动刷新一次；PC 端大厅与详情同步展示开始/截止时间 |
+| 离线引擎（混合包 / APK） | `exam-front-react/src/api/offlineDemo.ts` | 新增 `offlineScheduleOf` / `offlineExamPhase`：大厅与详情返回 `phase/unlocked/lockReason/serverNow`，未开始/已结束拒绝开考；试卷库列表/预览/入库/发布支持 `startAt/endAt`，新增离线 `PATCH .../library/:id/schedule` 同步更新本地 `boundExams` 与进行中答卷截止；学生题库章节带 `examStartAt/examEndAt` |
+| 验收脚本 | `yj-bff/scripts/verify-exam-schedule.js`（新增）、`pw/verify-exam-schedule-ui.cjs`（新增） | 后端接口 8 项、管理员端/学生端浏览器 29 项 |
+
+### 二、验证结果
+
+- `yj-bff/scripts/verify-exam-schedule.js`：**8/8 PASS**（隔离数据目录 + 临时端口）——发布参数校验（格式错误/截止不晚于开始/等于均 400 且保持待发布）、发布带时间后试卷库/学生大厅/详情/学生题库周考同步且未开始禁考、调整至开放窗口后各端同步并可开考（答卷截止 = min(开考+20 分钟, 截止)）、缩短截止后进行中与新开考答卷截止均同步新截止、截止调到过去后阶段 `ended`/锁定/未开考拒绝/进行中答卷自动交卷且保存返回 409 `DEADLINE_EXCEEDED`、延长截止不突破考试时长上限、调整接口全量参数校验、旧数据缺少时间从关联考试回填。**线上隔离环境复跑同样全部通过**。
+- `pw/verify-exam-schedule-ui.cjs`（隔离 BFF + Web `dist`，Playwright 390×844 管理员与学生双端）：**29/29 PASS**。管理员：试卷库卡片「发布试卷」→ 抽屉含开始/截止输入、快捷截止与口径说明 → 截止早于/等于开始提示错误且不发布 → 快捷「1 天」= 开始 +24 小时 → 发布成功卡片显示「考试时间：… ~ …」与「修改时间」；学生端：大厅主卡显示与管理员一致的开始/截止时间与「未开始」→ 详情分别显示开始时间/截止时间、开考按钮置灰提示「尚未到考试开始时间」；管理员「修改时间」抽屉预填当前设置 → 调整到开放窗口保存 → 学生**不刷新页面**自动同步新时间、按钮自动解锁为「开始考试」、大厅主卡同步；管理员把截止调到过去 → 学生大厅显示「已结束」并同步最终时间、详情按钮置灰提示「考试已结束」；两端无控制台报错。截图 `output/verify-exam-schedule/`。
+- `tsc --noEmit` 通过；`eslint src` 仅既有历史错误（`PaperScoreType`/`aiEvalStatus`/`aiEvalNote`/`paperScorePlan.ts` 未使用变量，与本次改动无关）。
+- 产物（随 1.6.10 / 10610 构建）：Web `dist/assets/index-D2h0seDL.js`（md5 `a78bcba1…7fbc`）+ `index-DnOJfYpF.css`；混合包 `dist-app/assets/index-5emaemdy.js` + 同 CSS；APK `output/mobile-apk/yj-exam-1.6.10-hybrid-iptest.apk`（3,997,854 bytes，sha256 `a1b0b433b9c9701e6cfa2812211f3a2215bc8c4bc641dc670a01970076f4541f`，versionCode 10610 / versionName 1.6.10，包内 `assets/public` 与 `dist-app` 逐字节一致）。
+- 部署：发布包 `deploy/out/yj-exam-20261223-165945.tar.gz`（1,259,914 bytes，WITH_DATA=0）已线上安装（备份 `backup/db.json.20261223-170017`，回滚快照 `rollback/code-20261223-1700.tar.gz`，健康检查 OK）；线上 `server.js`（md5 `00bebd8f…b0e9`）、`v2-mobile-domain.js`（md5 `afb4f8ec…c25c`）、`index.html`（`f9a48a3f…980d`）、JS/CSS 均与本地一致；`/yj/login` 200 且引用新资源；APK 已复制到 `/opt/yj-exam/downloads/`，`http://<SERVER_IP>/download/yj-exam-1.6.10-hybrid-iptest.apk` 返回 200（3,997,854 bytes，sha256 与本地一致）。
+
+## V1.22 · 2026-12-22 · 截止时间强制生效、试卷库撤回/归档/删除、上传解析防串周
+
+**需求**：学生超时后不得继续答题；试卷库补齐撤回、归档、删除；上传题库包解析不得串周，并可生成、发布试卷到学生端。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 截止时间 | `yj-bff/server.js`、`src/pages/Answer.tsx`、`src/pages/mobile/MobileAnswer.tsx`、`src/api/request.ts`、`src/api/offlineDemo.ts`、`src/types/api.ts` | 有效截止取 `min(答卷 deadlineAt, 场次 endAt)`；超时写答案返回 `409 DEADLINE_EXCEEDED` 并自动交卷；超时交卷忽略请求体答案仅按已存答案判分；后台巡检定时交卷；前端倒计时归零锁定并自动交卷一次 |
+| 试卷库 | `yj-bff/v2-mobile-domain.js`、`src/pages/mobile/MobileWorkbench.tsx`、`src/api/index.ts`、`src/api/offlineDemo.ts`、`src/mobile-kaoshibao.css` | 新增撤回 / 归档 / 撤回归档 / 删除接口与按钮（二次确认）；「正常试卷 / 已归档」切换；有答卷禁止撤回和删除、只能归档；归档已发布试卷同步从学生端大厅下架；删除为软删除并从列表与详情隐藏 |
+| 上传解析 | `yj-bff/zip-plan-parser.js`、`yj-bff/v2-mobile-domain.js` | 纯 JS 解析 ZIP（store/deflate、UTF-8/GBK 文件名、忽略 `__MACOSX`）；支持 `第N周` / `第一周` / `Week01` / 扁平与子目录 / 多周单文件分节；题目按 `Wxx-` 题号前缀复核归周、周内去重并固定题型顺序；清理题干残留分隔符与答案粗体；损坏包返回 400 友好提示 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.9 / 10609 |
+| 验收脚本 | `yj-bff/scripts/verify-deadline.js`、`yj-bff/scripts/verify-plan-upload.js` | 截止时间 4/4 PASS；上传解析 10 项 + 全链路 8 项 18/18 PASS |
+
+### 二、影响与验证
+
+- `verify-deadline.js` 4/4 PASS（场次截止截断拒写、迟到答案忽略、巡检自动交卷、正常交卷不受影响）。
+- `verify-plan-upload.js` 18/18 PASS（多周多格式解析、错放题归回原周、重复题去重、多周单文件分节、损坏包 400；上传 13 周包→13 套题库→草稿→发布→学生大厅→开考交卷→试卷库发布）。
+- 真实 5460 题（13 周×420）往返解析无串周，题干/选项/答案/解析 0 差异。
+- 后端改动随发布包上线并重启 `yj-exam`，线上 `/yj/` 与 `/yjapi/` 生效。
+- 混合包 `dist-app/assets/index-BT1f3MfD.js` + `index-XB-aR71S.css`；APK `output/mobile-apk/yj-exam-1.6.9-hybrid-iptest.apk`（3,992,715 bytes，sha256 `dd25be99…df8b67`，versionCode 10609 / versionName 1.6.9，包内资源与 dist-app 一致）；APK 已上传至线上 `/opt/yj-exam/downloads/`，下载地址 `http://<SERVER_IP>/download/yj-exam-1.6.9-hybrid-iptest.apk`（nginx 新增 `/download/` 静态别名，不随发布包覆盖）。
+
+## V1.21 · 2026-12-22 · 教师端消息通知卡片默认收起，点击下三角展开详情
+
+**需求**：教师端「消息通知」页需要更整洁：每条通知默认只展示红框内的「题型标签 + 标题 + 下三角箭头」，隐藏正文、考生 / 考试明细、时间与操作按钮；点击下三角（或标题行）展开完整详情，再次点击收起。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 教师端页面 | `exam-front-react/src/pages/mobile/MobileTeacherNotices.tsx` | 新增 `expandedIds` 与 `toggleExpand`，卡片默认全部收起、支持多张独立展开 / 收起；卡片头部改为 `role="button"` + `tabIndex=0` + `aria-expanded` / `aria-label`（支持点击、回车、空格），头部为「标签 + 未读 + 下三角」元信息行与完整标题；收起时不渲染正文、管理员反馈、作弊 / 异常作答明细、学员来源、时间与「确认作弊 / 标记已跟进」按钮，展开后完整显示；展开状态下点「标记已跟进 ↔ 已跟进」不收起卡片 |
+| 样式 | `exam-front-react/src/mobile-kaoshibao.css` | 新增 `.notice-collapse`、`.kb-exam-top.notice-collapse-head`（元信息行 + 标题纵向排布）、`.notice-collapse-meta`、`.notice-caret`（右对齐，展开旋转 180° 并变主题色）、`.notice-collapse-body` 淡入动画；收起态保留完整标题不截断 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.8 / 10608 |
+| 验收脚本 | `pw/verify-notice-collapse.cjs`（新增） | 覆盖初始收起、箭头旋转、单张 / 多张展开收起、展开后标记跟进切换、全部已读、筛选切换与无控制台报错 |
+
+### 二、验证结果
+
+- `pw/verify-notice-collapse.cjs`（隔离 BFF + Web `dist`，Playwright 390×844 触摸视口）：**19/19 PASS**。覆盖 6 张卡片默认全部收起（无正文 / 元信息 / 时间 / 跟进按钮）、每张都有下三角箭头、收起卡片仅保留标签行与标题（最长标题卡片高 115px）、点击首张展开并出现正文与「标记已跟进」且箭头旋转 `aria-expanded=true`、其余卡片保持收起、第二张可独立展开、再次点击首张收起不影响第二张、展开卡片内「标记已跟进 ↔ 已跟进」切换后保持展开、作弊告警展开显示考生 / 考试 / 触发方式、再次点击标题行可收起、「全部已读」后全部已跟进且已展开卡片保持展开、切换「错题重写逾期」筛选正常；截图 `output/verify-notice-collapse/`。
+- 产物：Web `dist/assets/index-BTlocZhD.js` + `index-SgTMJg8w.css`；混合包 `dist-app/assets/index-BPiminMY.js` + `index-SgTMJg8w.css`；APK `output/mobile-apk/yj-exam-1.6.8-hybrid-iptest.apk`（3,989,606 bytes，sha256 `cc1db65e…e09fae`，包内资源与 dist-app 一致）；发布包 `deploy/out/yj-exam-20261222-184655.tar.gz`。线上（<SERVER_IP>）已更新为 `index-BTlocZhD.js` + `index-SgTMJg8w.css`，公网 CSS md5 与本地一致。
+
+## V1.20 · 2026-12-22 · 消息通知：已跟进可再次点击恢复未读 + 新增「全部已读」
+
+**需求**：教师端「消息通知」/ 管理员端「通知收件箱」中，点击「标记已跟进 / 标记已读」后还可再次点击已跟进状态，恢复为未读并回到原来的「标记已跟进」按钮；同时新增「全部已读」按钮，一键把所有未读通知标为已跟进 / 已读。
+
+### 一、改动清单
+
+| 类型 | 文件 | 说明 |
+| --- | --- | --- |
+| 后端接口 | `yj-bff/v2-mobile-domain.js` | ① `POST /api/v1/v2/teacher/notices/:id/read` 与 `POST /api/v1/v2/admin/notices/:id/read` 支持 body `{ read: false }` 取消已读（`read=false`、`readAt=null`），默认/`read:true` 仍为标记已读，切换后广播 `notice.read` 同步事件（含 `read` 状态）；② 新增 `POST /api/v1/v2/teacher/notices/read-all` 与 `POST /api/v1/v2/admin/notices/read-all`：把所有未读通知置为已读（保留已有 `readAt`），返回 `{ updated, unreadCount }`，教师端同步清 `teacher:overview` 缓存并广播 `notice.read`（`all:true`）|
+| 前端接口 | `exam-front-react/src/api/index.ts` | `v2ReadTeacherNotice(id, read=true)`、`v2ReadAdminNotice(id, read=true)` 传入 `{ read }`；新增 `v2ReadAllTeacherNotices()`、`v2ReadAllAdminNotices()` |
+| 教师端页面 | `exam-front-react/src/pages/mobile/MobileTeacherNotices.tsx` | 「标记已跟进」改为可切换：未读时为蓝色「标记已跟进」按钮，已跟进时为绿色可点击「已跟进」按钮（`aria-pressed`），再次点击恢复未读；通知中心头部新增「全部已读」按钮（一键标为已跟进，全部已跟进时置灰，处理中禁用）；未读角标全部已读后显示「全部已跟进」 |
+| 管理员端页面 | `exam-front-react/src/pages/mobile/MobileAnomalies.tsx` | 通知收件箱「标记已读」同样改为可切换（未读蓝色「标记已读」↔ 已读绿色可点击「已读」）；收件箱头部新增「全部已读」按钮，一次把全部未读标为已读 |
+| 样式 | `exam-front-react/src/mobile-kaoshibao.css` | 新增 `.kb-pill-btn.done`（已跟进/已读绿色胶囊按钮）、`.kb-pill-btn:disabled`、`.notice-head-ops`（头部操作行）、`.notice-read-all`（全部已读按钮） |
+| 离线演示 | `exam-front-react/src/api/offlineDemo.ts` | 离线模式同步支持 `read:false` 取消已读与教师端/管理员端 `read-all` 全部已读 |
+| 版本 | `exam-front-react/package.json`、`mobile-build.json`、`android/version.properties` | 版本升至 1.6.7 / 10607 |
+| 验收脚本 | `pw/verify-notice-toggle.cjs`（新增） | 教师端 + 管理员端标记切换、全部已读、服务端状态校验 |
+
+### 二、验证结果
+
+- 新增 `pw/verify-notice-toggle.cjs`（隔离 BFF + Web `dist`，Playwright 390×844 触摸视口）：**24/24 PASS**。覆盖教师端初始 5 未读/6 条与已跟进卡片可点击按钮、点「标记已跟进」→「已跟进」且服务端 `read=true`、再次点击「已跟进」→「标记已跟进」且服务端 `read=false`、「全部已读」一次标完 6 条（服务端 `unreadCount=0`）且按钮置灰、全部已读后单独点「已跟进」恢复 1 条未读再「全部已读」清零；管理员端收件箱初始 3 条未读、单条「标记已读」↔「已读」切换、服务端 `unreadCount` 3→2→3、「全部已读」3 条全部已读并置灰、恢复单条未读后再全部已读；两端均无控制台报错。截图 `output/verify-notice-toggle/`。
+- 构建与发布：Web `dist/assets/index-CMrWvzIM.js` + `index-V_dzO8UR.css`；混合包 `dist-app/assets/index-CXtsWJjH.js`；APK `output/mobile-apk/yj-exam-1.6.7-hybrid-iptest.apk`（3,989,233 bytes，sha256 `51f49743…537172`）；发布包 `deploy/out/yj-exam-20261222-170159.tar.gz` 已线上安装（备份 `db.json.20261222-170214`、回滚 `code-20261222-1702.tar.gz`），健康检查 OK，线上 JS/CSS md5 与本地一致且包含 `read-all` 新接口与样式。
+
 ## V1.19 · 2026-12-22 · 按题库选题新增题型筛选（全部 / 单选 / 多选 / 判断 / 论述）
 
 **需求**：管理员端「按题库题目出题」选题抽屉新增按题型筛选功能：点击「判断」只出现判断题、点击「单选」只出现单选题、点击「多选」只出现多选题，方便勾选组卷。

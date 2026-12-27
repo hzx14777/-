@@ -110,3 +110,10 @@ oss-run/exam-front-react/mobile-build.json
 oss-run/exam-front-react/.env.app-hybrid
 oss-run/exam-front-react/.env.app-prod
 oss-run/exam-front-react/.env.app-staging
+
+
+# ===== 本地汇报 / 导出 / 打包产物（2026-12-27 起，不入库；含账号口令清单、APK、截图等）=====
+output/
+oss-run/yj-bff/data/sync-journal.json
+.tmp-*
+*.tmp

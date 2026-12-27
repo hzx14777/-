@@ -12,6 +12,7 @@ import {
   UpOutlined
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
+import { useSession } from '../../contexts/session';
 import { endpoints } from '../../api';
 import { useSyncRefresh } from '../../contexts/sync';
 import { formatScore } from '../../utils/format';
@@ -21,6 +22,7 @@ import MobileSelectSheet from '../../components/MobileSelectSheet';
 
 export default function MobileTeacherOverview() {
   const nav = useNavigate();
+  const { user } = useSession();
   const [data, setData] = useState<any>(null);
   const [anomData, setAnomData] = useState<any>(null);
   const [examFilter, setExamFilter] = useState<string>('ALL');
@@ -112,6 +114,9 @@ export default function MobileTeacherOverview() {
         <div className="kb-me-hero-top">
           <h2 style={{ margin: 0, fontSize: 17 }}>全班学情总览</h2>
         </div>
+        {(user?.classNames || []).length > 0 && (
+          <div className="kb-me-hero-classes">任教班级：{(user?.classNames || []).join('、')}</div>
+        )}
         <div className="zm-grid4">
           <div className="zm-mini"><b>{s.avgBankProgress ?? 0}%</b><span>题库完成</span></div>
           <div className="zm-mini"><b>{s.weeklyExamRate ?? 0}%</b><span>周考参考</span></div>
@@ -120,8 +125,8 @@ export default function MobileTeacherOverview() {
         </div>
       </section>
 
-      {/* 三视图切换：每次考试 / 每个题库 / 分考试异常监测 */}
-      <div className="zm-seg" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+      {/* 三视图切换：每次考试 / 每个题库 / 分考试异常监测（左右滑屏直接切换本组标签） */}
+      <div className="zm-seg" data-swipe-tabs role="tablist" aria-label="学情视图切换" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
         <button type="button" className={sectionTab === 'exam' ? 'on' : ''} onClick={() => setSectionTab('exam')}>
           历次考试 ({examBreakdown.length})
         </button>

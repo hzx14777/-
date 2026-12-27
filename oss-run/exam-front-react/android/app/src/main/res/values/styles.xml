@@ -9,7 +9,9 @@
         <item name="colorAccent">@color/colorAccent</item>
     </style>
 
-    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <!-- 2026-12-27 跨端兼容：固定浅色主题（原 DayNight 在系统深色模式下会把 WebView 强制反色，
+         导致安卓 / 鸿蒙机型页面白卡片变黑、文字看不清）；本应用只提供浅色主题 -->
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>

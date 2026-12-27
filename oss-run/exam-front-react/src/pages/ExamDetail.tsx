@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Progress, Tag, Typography } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
 import { endpoints } from '../api';
-import { formatDateTime, formatDateTimeRange, formatPercent, formatScore } from '../utils/format';
+import { formatDateTime, formatPercent, formatScore } from '../utils/format';
 import { dict } from '../constants/dictionary';
 import { useSession } from '../contexts/session';
 import { PageContainer, PageLoading, Section, DataTable, StatusTag } from '../components';
@@ -169,9 +169,8 @@ export default function ExamDetail() {
                 {d.questionCount} 题 / {formatScore(d.totalScore)} 分
               </Descriptions.Item>
               <Descriptions.Item label="及格线">{formatScore(d.passLine)} 分</Descriptions.Item>
-              <Descriptions.Item label="开放时间" span={2}>
-                {formatDateTimeRange(d.startAt, d.endAt)}
-              </Descriptions.Item>
+              <Descriptions.Item label="开始时间">{formatDateTime(d.startAt)}</Descriptions.Item>
+              <Descriptions.Item label="截止时间">{formatDateTime(d.endAt)}</Descriptions.Item>
               <Descriptions.Item label="防作弊等级">{dict('cheatLevel', d.rules.cheatLevel).label}</Descriptions.Item>
             </Descriptions>
           </Section>
@@ -240,7 +239,7 @@ export default function ExamDetail() {
               <li>两项同时满足才算通过；仅总分过线时，未达标知识点组会给出补强建议</li>
               <li>
                 答卷规则：{d.rules.allowBacktrack ? '可回查修改' : '禁止回查'} · 题序{d.rules.shuffleQuestion ? '随机' : '固定'} ·{' '}
-                {d.rules.answerPolicy === 'after_grading' ? '成绩生效后可见解析' : '交卷后可见解析'}
+                交卷后仅见分数，考试结束后开放答案与解析{d.endAt ? `（${formatDateTime(d.endAt)}）` : ''}
               </li>
             </ul>
           </Section>

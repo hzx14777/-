@@ -32,8 +32,9 @@ const LEAVE_METHOD_LABEL = (m) => LEAVE_METHODS[m] || m || '未知方式';
 const DEFAULT_CONFIG = {
   enabled: true,
   warnThreshold: 1,
-  cheatThreshold: 2,
-  /* 达到 cheatThreshold（默认第 2 次离开）时立即自动提交当前试卷并锁定作答；关闭后仅告警不交卷 */
+  /* 高频切屏口径「≥3 次」：第 3 次有效离开判定作弊嫌疑并自动交卷（小窗口径独立，仍为第 2 次） */
+  cheatThreshold: 3,
+  /* 达到 cheatThreshold（默认第 3 次离开）时立即自动提交当前试卷并锁定作答；关闭后仅告警不交卷 */
   autoSubmitOnCheat: true,
   /* 移动端小窗/悬浮窗单独计数（与切屏计数互不混合）：首次警告、第二次判定作弊并自动交卷 */
   smallWindowWarnThreshold: 1,
@@ -67,7 +68,7 @@ function createProctoring(opts = {}) {
   const cfg = Object.assign({}, DEFAULT_CONFIG, opts.config || {});
   cfg.enabled = cfg.enabled !== false;
   cfg.warnThreshold = Math.max(1, toPositiveInt(cfg.warnThreshold, 1));
-  cfg.cheatThreshold = Math.max(cfg.warnThreshold, toPositiveInt(cfg.cheatThreshold, 2));
+  cfg.cheatThreshold = Math.max(cfg.warnThreshold, toPositiveInt(cfg.cheatThreshold, 3));
   cfg.autoSubmitOnCheat = cfg.autoSubmitOnCheat !== false;
   cfg.smallWindowWarnThreshold = Math.max(1, toPositiveInt(cfg.smallWindowWarnThreshold, 1));
   cfg.smallWindowCheatThreshold = Math.max(
@@ -1108,33 +1109,58 @@ function createProctoring(opts = {}) {
     if (!rec || !rec.cheatTriggered) {
       return { ok: false, code: 'CONFLICT', message: '该答卷尚未触发作弊嫌疑，无需复核', http: 409 };
     }
-    const target = action === 'confirm_cheat' ? 'confirmed_cheat' : 'dismissed_false_positive';
+    /* withdraw：撤回已确认作弊 / 已撤销误报，复核状态恢复为待复核（两端通知同步还原） */
+    const target =
+      action === 'withdraw'
+        ? 'pending_review'
+        : action === 'confirm_cheat'
+          ? 'confirmed_cheat'
+          : 'dismissed_false_positive';
     const at = iso(now());
-    if (rec.review && rec.review.status === target) {
+    if (target === 'pending_review') {
+      if (!rec.review || !rec.review.status || rec.review.status === 'pending_review') {
+        return { ok: true, data: Object.assign({ unchanged: true }, summaryOf(attempt, rec)) };
+      }
+    } else if (rec.review && rec.review.status === target) {
       return { ok: true, data: Object.assign({ unchanged: true }, summaryOf(attempt, rec)) };
     }
     const safeNote = typeof note === 'string' ? note.slice(0, 200) : '';
-    rec.review = {
-      status: target,
-      by: me.id,
-      byName: me.name || me.account || me.id,
-      at,
-      note: safeNote
-    };
+    const byName = me.name || me.account || me.id;
+    const prevStatus = (rec.review && rec.review.status) || 'pending_review';
+    if (target === 'pending_review') {
+      /* 恢复待复核：清空结论（保留审计日志），两端通知回到可再次处置状态 */
+      rec.review = null;
+      attempt.proctorReviewStatus = 'pending_review';
+      attempt.proctorPendingReview = true;
+    } else {
+      rec.review = {
+        status: target,
+        by: me.id,
+        byName,
+        at,
+        note: safeNote
+      };
+      attempt.proctorReviewStatus = target;
+      attempt.proctorPendingReview = target === 'pending_review';
+    }
     rec.updatedAt = at;
-    attempt.proctorReviewStatus = target;
-    attempt.proctorPendingReview = target === 'pending_review';
-    audit(
-      me.name || me.account || me.id,
-      me.role,
-      action === 'confirm_cheat' ? '确认作弊' : '撤销误报',
-      attemptId,
-      action === 'confirm_cheat'
-        ? `教师确认页面切换作弊嫌疑成立${safeNote ? `：${safeNote}` : ''}`
-        : `管理员标记页面切换告警为误报并撤销教师端通知${safeNote ? `：${safeNote}` : ''}`
-    );
+    const auditAction =
+      target === 'pending_review'
+        ? prevStatus === 'confirmed_cheat'
+          ? '撤回确认作弊'
+          : '取消撤销误报'
+        : target === 'confirmed_cheat'
+          ? '确认作弊'
+          : '撤销误报';
+    const auditDetail =
+      target === 'pending_review'
+        ? `${prevStatus === 'confirmed_cheat' ? '撤回已确认的作弊结论' : '取消误报撤销'}，恢复为待复核并同步两端通知`
+        : target === 'confirmed_cheat'
+          ? `确认页面切换作弊嫌疑成立${safeNote ? `：${safeNote}` : ''}`
+          : `标记页面切换告警为误报并撤销两端通知${safeNote ? `：${safeNote}` : ''}`;
+    audit(byName, me.role, auditAction, attemptId, auditDetail);
     try {
-      syncCheatReview(attemptId, { status: target, by: me.id, byName: rec.review.byName, at, note: safeNote });
+      syncCheatReview(attemptId, { status: target, by: me.id, byName, at, note: safeNote });
     } catch (err) {
       log(`[PROCTOR] 同步复核状态失败 attempt=${attemptId} ${err.message}`);
     }

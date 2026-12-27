@@ -3,7 +3,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Avatar } from 'antd';
-import { HeartFilled, HeartOutlined, RightOutlined } from '@ant-design/icons';
+import { CloseOutlined, HeartFilled, HeartOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
 import { useSyncRefresh } from '../../contexts/sync';
@@ -15,6 +15,7 @@ export default function MobileTeacherMembers() {
   const nav = useNavigate();
   const [items, setItems] = useState<any[] | null>(null);
   const [filter, setFilter] = useState<'all' | 'followed' | 'risk'>('all');
+  const [q, setQ] = useState('');
   const [loadError, setLoadError] = useState(false);
 
   const load = () => {
@@ -59,11 +60,83 @@ export default function MobileTeacherMembers() {
 
   const followedList = items.filter((x) => x.followed);
   const riskList = items.filter((x) => x.riskTag || x.wrongOverdue > 0 || x.bankRate < 50);
-  const list = filter === 'followed' ? followedList : filter === 'risk' ? riskList : items;
+  const kw = q.trim().toLowerCase();
+
+  /* 支持按姓名或学号搜索；输入 01 / 02 这类短编号时只匹配姓名包含或学号尾号，
+     避免学号公共前缀 261040102 把所有学员都命中 */
+  const matchSearch = (x: any) => {
+    if (!kw) return true;
+    const name = String(x.realName || '').toLowerCase();
+    const no = String(x.studentNo || '');
+    if (name.includes(kw)) return true;
+    if (/^\d{1,2}$/.test(kw)) return no.endsWith(kw);
+    return no.toLowerCase().includes(kw);
+  };
+  const searchRank = (x: any) => {
+    const name = String(x.realName || '').toLowerCase();
+    if (name === kw) return 0;
+    if (name.startsWith(kw)) return 1;
+    if (name.includes(kw)) return 2;
+    return 3;
+  };
+  /* 搜索时跨越筛选页签在全部学员中查找，便于直接定位“学员01 / 学员02” */
+  const scoped = kw
+    ? items.filter(matchSearch).sort((a, b) => searchRank(a) - searchRank(b))
+    : filter === 'followed'
+      ? followedList
+      : filter === 'risk'
+        ? riskList
+        : items;
+  const list = scoped;
+  /* 精确命中：完整姓名或唯一搜索结果时，直接给出进入该学员主页的入口 */
+  const exactHit = kw
+    ? list.find((x) => String(x.realName || '').toLowerCase() === kw) || (list.length === 1 ? list[0] : null)
+    : null;
+
+  const openProfile = (userId: string) => nav(`/teacher-members/${userId}`);
+  const onSearchKeyDown = (ev: React.KeyboardEvent<HTMLInputElement>) => {
+    if (ev.key !== 'Enter' || !kw) return;
+    const target = exactHit || (list.length === 1 ? list[0] : null);
+    if (target) openProfile(target.userId);
+  };
 
   return (
     <>
-      <div className="m-chips">
+      <div className="zm-search" style={{ marginTop: 0, marginBottom: 10 }}>
+        <SearchOutlined aria-hidden />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={onSearchKeyDown}
+          placeholder="搜索学员姓名或学号，如 学员01 / 02"
+          aria-label="搜索学员姓名或学号"
+          enterKeyHint="search"
+        />
+        {q && (
+          <button
+            type="button"
+            onClick={() => setQ('')}
+            style={{ border: 'none', background: 'transparent', color: '#667386', cursor: 'pointer', padding: 4 }}
+            aria-label="清空搜索"
+          >
+            <CloseOutlined />
+          </button>
+        )}
+      </div>
+
+      {kw && exactHit && (
+        <button
+          type="button"
+          onClick={() => openProfile(exactHit.userId)}
+          className="kb-pill-btn pri"
+          style={{ width: '100%', height: 38, marginBottom: 10, justifyContent: 'center', fontSize: 13 }}
+        >
+          直接进入「{exactHit.realName}」的主页 <RightOutlined />
+        </button>
+      )}
+
+      <div className="m-chips" data-swipe-tabs role="tablist" aria-label="学员筛选">
         <button type="button" className={`m-chip${filter === 'all' ? ' on' : ''}`} onClick={() => setFilter('all')}>
           全部学员 ({items.length})
         </button>
@@ -77,7 +150,7 @@ export default function MobileTeacherMembers() {
 
       {list.length === 0 ? (
         <div className="m-card" style={{ padding: '28px 16px' }}>
-          <PageEmpty description="当前分类下暂无学员" />
+          <PageEmpty description={kw ? `未找到与「${q.trim()}」匹配的学员` : '当前分类下暂无学员'} />
         </div>
       ) : (
         <div className="m-card" style={{ padding: '4px 14px' }}>
@@ -86,7 +159,7 @@ export default function MobileTeacherMembers() {
               key={stu.userId}
               role="button"
               tabIndex={0}
-              onClick={() => nav(`/teacher-members/${stu.userId}`)}
+              onClick={() => openProfile(stu.userId)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -100,10 +173,17 @@ export default function MobileTeacherMembers() {
                 {String(stu.realName || '学').slice(0, 1)}
               </Avatar>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <b style={{ fontSize: 15, color: '#111827' }}>{stu.realName}</b>
-                  <span style={{ fontSize: 12, color: '#8c98ad' }}>{stu.studentNo}</span>
-                  {stu.riskTag && <span className="kb-tag red">{stu.riskTag}</span>}
+                {/* 姓名与学号始终横向同一行展示，避免窄屏下姓名被竖向逐字换行；风险标签放不下时整体换到下一行 */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, rowGap: 4, flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, whiteSpace: 'nowrap', flex: '0 0 auto' }}>
+                    <b style={{ fontSize: 15, color: '#111827', whiteSpace: 'nowrap', flexShrink: 0 }}>{stu.realName}</b>
+                    <span style={{ fontSize: 12, color: '#8c98ad', whiteSpace: 'nowrap', flexShrink: 0 }}>{stu.studentNo}</span>
+                  </span>
+                  {stu.riskTag && (
+                    <span className="kb-tag red" style={{ whiteSpace: 'nowrap' }}>
+                      {stu.riskTag}
+                    </span>
+                  )}
                 </div>
                 <div style={{ fontSize: 12, color: '#6b788e', marginTop: 4 }}>
                   题库 {stu.bankRate}% · 周考均分 {stu.avgExamScore ?? '—'} · 错题 {stu.wrongPending + stu.wrongOverdue}

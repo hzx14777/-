@@ -5,7 +5,7 @@
  * 进入后使用全屏考试外壳（AppShell 不再渲染站点导航），避免误点离开。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Checkbox, Drawer, Input, Radio, Tag, Tooltip, Typography, App as AntApp } from 'antd';
+import { Alert, Button, Checkbox, Drawer, Input, Radio, Tag, Tooltip, Typography, App as AntApp } from 'antd';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
@@ -36,6 +36,7 @@ export default function Answer() {
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [cur, setCur] = useState(0);
   const [remain, setRemain] = useState(0);
+  const [timeUp, setTimeUp] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [flags, setFlags] = useState<Set<number>>(new Set());
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -56,6 +57,9 @@ export default function Answer() {
   const warningOpenRef = useRef(false);
   const cheatShownRef = useRef(false);
   const autoModalShownRef = useRef(false);
+  /** 服务端下发的绝对截止时刻（毫秒），倒计时以它为准，避免切后台/节流导致本地计时变慢 */
+  const deadlineRef = useRef<number | null>(null);
+  const deadlineAutoRef = useRef(false);
 
   /* ---- 加载 ---- */
   useEffect(() => {
@@ -64,6 +68,8 @@ export default function Answer() {
       setA(r);
       setAnswers(r.answers || {});
       setRemain(r.remainSeconds || 0);
+      deadlineRef.current = r.deadlineAt ? new Date(r.deadlineAt).getTime() : null;
+      setTimeUp(r.status === 'answering' && (r.remainSeconds || 0) <= 0);
       if (r.proctor) setProctor(r.proctor);
       answerRulesRef.current = r.answerMonitor?.rules || null;
     }).catch(() => {});
@@ -80,26 +86,64 @@ export default function Answer() {
     }
   }, [attemptId]);
 
-  /* ---- 计时 ---- */
+  /* ---- 计时：以服务端 deadlineAt 为唯一权威，到 0 立即锁定并自动交卷 ---- */
   useEffect(() => {
     if (!a || a.status !== 'answering') return;
-    const t = setInterval(() => setRemain((x) => Math.max(0, x - 1)), 1000);
-    return () => clearInterval(t);
+    const tick = () => {
+      const d = deadlineRef.current;
+      if (d) {
+        const left = Math.max(0, Math.round((d - Date.now()) / 1000));
+        setRemain(left);
+        if (left === 0) setTimeUp(true);
+      } else {
+        setRemain((x) => {
+          const next = Math.max(0, x - 1);
+          if (next === 0) setTimeUp(true);
+          return next;
+        });
+      }
+    };
+    tick();
+    const t = setInterval(tick, 1000);
+    const onVis = () => { if (!document.hidden) tick(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [a?.id, a?.status]);
 
   /* ---- 自动保存（20s） ---- */
   const save = useCallback(async () => {
-    if (!attemptId || !a || a.status !== 'answering') return;
+    if (!attemptId || !a || a.status !== 'answering' || timeUp) return;
     setSaveState('saving');
     try {
       await endpoints.saveAnswers(attemptId, answersRef.current);
       setSaveState('saved');
       setSavedAt(new Date().toTimeString().slice(0, 5));
-    } catch {
-      /* 静默重试由下个周期承担，不打断作答 */
+    } catch (err: any) {
+      /* 服务端判定已到截止时间并自动交卷：立即锁定作答并刷新为已提交视图 */
+      if (err?.code === 'DEADLINE_EXCEEDED' || err?.code === 'CONFLICT') {
+        setTimeUp(true);
+        setRemain(0);
+        endpoints.attempt(attemptId).then((r: any) => setA(r)).catch(() => {});
+      }
+      /* 其他失败由下个周期静默重试，不打断作答 */
       setSaveState('idle');
     }
-  }, [attemptId, a?.id, a?.status]);
+  }, [attemptId, a?.id, a?.status, timeUp]);
+
+  /* ---- 到点自动交卷：只提交一次，交卷后切换为已提交视图 ---- */
+  useEffect(() => {
+    if (!timeUp || !a || a.status !== 'answering' || deadlineAutoRef.current || !attemptId) return;
+    deadlineAutoRef.current = true;
+    message.warning('考试时间已到，系统正在自动交卷…');
+    endpoints.submitAttempt(attemptId, answersRef.current)
+      .catch(() => { /* 服务端到期巡检同样会自动交卷，失败不阻断刷新 */ })
+      .finally(() => {
+        endpoints.attempt(attemptId).then((r: any) => setA(r)).catch(() => {});
+      });
+  }, [timeUp, a?.id, a?.status, attemptId, message]);
 
   useEffect(() => {
     if (!a || a.status !== 'answering') return;
@@ -224,7 +268,7 @@ export default function Answer() {
           : prev
       );
       modal.warning({
-        title: bySmallWindow ? '已自动交卷：再次检测到开启小窗' : '已自动交卷：检测到再次离开考试页面',
+        title: bySmallWindow ? '已自动交卷：再次检测到开启小窗' : '已自动交卷：累计离开考试页面达 3 次',
         width: 440,
         centered: true,
         closable: false,
@@ -248,7 +292,7 @@ export default function Answer() {
     if (proctor.status === 'cheat_suspect' && !cheatShownRef.current) {
       cheatShownRef.current = true;
       modal.warning({
-        title: bySmallWindow ? '已记录：再次检测到开启小窗' : '已记录：检测到再次离开考试页面',
+        title: bySmallWindow ? '已记录：再次检测到开启小窗' : '已记录：累计离开考试页面达 3 次',
         width: 440,
         centered: true,
         closable: false,
@@ -267,8 +311,8 @@ export default function Answer() {
   }, [proctor, modal, nav, attemptId]);
 
   const setAnswer = (qid: string, val: any) => {
-    /* 已自动交卷后锁定作答：后续输入一律忽略 */
-    if (autoModalShownRef.current) return;
+    /* 已自动交卷或考试时间已到：锁定作答，后续输入一律忽略 */
+    if (autoModalShownRef.current || timeUp || remain <= 0) return;
     setAnswers((prev) => ({ ...prev, [qid]: val }));
     answerMonitorRef.current?.notifyAnswerChange(qid, val);
   };
@@ -354,7 +398,8 @@ export default function Answer() {
   if (!a) return <PageLoading tip="正在加载答卷…" minHeight={360} />;
 
   if (a.status !== 'answering') {
-    const auto = a.submitCause === 'proctor_cheat_auto' || !!proctor?.autoSubmitted;
+    const deadlineAuto = a.submitCause === 'deadline_auto';
+    const auto = deadlineAuto || a.submitCause === 'proctor_cheat_auto' || !!proctor?.autoSubmitted;
     const autoBySmallWindow = auto && proctor?.cheatTriggerMethod === 'floating_window';
     return (
       <div className="yj-exam-shell" style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -363,9 +408,11 @@ export default function Answer() {
           <div style={{ fontSize: 16, fontWeight: 600, margin: '12px 0 6px' }}>{auto ? '已自动交卷' : '该答卷已提交'}</div>
           <div style={{ fontSize: 12.5, color: '#6B7A90', marginBottom: 18 }}>
             {auto
-              ? autoBySmallWindow
-                ? '因再次检测到开启小窗/悬浮窗，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
-                : '因再次离开考试页面，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
+              ? deadlineAuto
+                ? '考试时间已到，系统已自动提交您的答卷并锁定作答，截止前已保存的作答已参与判分。'
+                : autoBySmallWindow
+                  ? '因再次检测到开启小窗/悬浮窗，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
+                  : '因累计离开考试页面达 3 次，系统已立即提交您的答卷并锁定作答，已答内容已保留并参与判分，成绩待教师复核。'
               : '客观题已判分，简答题确认后可查看完整成绩。'}
           </div>
           <Button type="primary" onClick={() => nav(`/result/${a.id}`)}>查看结果</Button>
@@ -380,6 +427,7 @@ export default function Answer() {
   const groupName = a.groups.find((g: any) => g.id === q.group)?.name;
   const progress = Math.round((answeredCount / a.questions.length) * 100);
   const urgent = remain < 300;
+  const locked = timeUp || remain <= 0;
 
   const toggleFlag = () => {
     setFlags((prev) => {
@@ -393,7 +441,7 @@ export default function Answer() {
   const renderAnswer = () => {
     if (q.type === 'single' || q.type === 'judge') {
       return (
-        <Radio.Group value={ans} onChange={(e) => setAnswer(q.qid, e.target.value)} style={{ width: '100%' }}>
+        <Radio.Group disabled={locked} value={ans} onChange={(e) => setAnswer(q.qid, e.target.value)} style={{ width: '100%' }}>
           <div className="yj-opts">
             {optionsOf(q).map((o: any) => (
               <div
@@ -416,7 +464,7 @@ export default function Answer() {
 
     if (q.type === 'multiple') {
       return (
-        <Checkbox.Group value={Array.isArray(ans) ? ans : []} onChange={(v) => setAnswer(q.qid, v)} style={{ width: '100%' }}>
+        <Checkbox.Group disabled={locked} value={Array.isArray(ans) ? ans : []} onChange={(v) => setAnswer(q.qid, v)} style={{ width: '100%' }}>
           <div className="yj-opts">
             {optionsOf(q).map((o: any) => (
               <div
@@ -443,6 +491,7 @@ export default function Answer() {
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: 11.5, color: '#8A97A8', width: 40 }}>第 {i + 1} 空</span>
               <Input
+                disabled={locked}
                 placeholder="填写答案"
                 style={{ maxWidth: 420 }}
                 value={(Array.isArray(ans) ? ans[i] : ans) || ''}
@@ -461,6 +510,7 @@ export default function Answer() {
     return (
       <div>
         <Input.TextArea
+          disabled={locked}
           rows={7}
           value={ans || ''}
           onChange={(e) => setAnswer(q.qid, e.target.value)}
@@ -529,6 +579,14 @@ export default function Answer() {
       </div>
 
       {/* ---------- 三栏 ---------- */}
+      {locked && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ margin: '0 0 12px' }}
+          message="考试时间已到，系统已自动交卷并锁定作答，无法继续答题。"
+        />
+      )}
       <div className="yj-answer-layout">
         {/* 左：题型分组导航 */}
         <aside className="yj-qnav">
@@ -660,7 +718,7 @@ export default function Answer() {
           </div>
 
           <Typography.Paragraph type="secondary" style={{ fontSize: 10.5, margin: '10px 0 0', lineHeight: 1.6 }}>
-            切屏、退出全屏、复制粘贴会被记录；首次离开将弹出警告，再次离开判定为作弊嫌疑并通知管理员与教师，成绩待复核，不阻断作答。
+            切屏、退出全屏、复制粘贴会被记录；首次离开将弹出警告，累计离开达 3 次判定为作弊嫌疑并立即自动交卷，同时通知管理员与教师，成绩待复核。
           </Typography.Paragraph>
         </aside>
       </div>

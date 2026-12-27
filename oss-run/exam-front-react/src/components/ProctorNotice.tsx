@@ -50,7 +50,8 @@ export default function ProctorNotice({ kind, count, mobile = false, reason = 'l
             </>
           ) : (
             <>
-              再次离开将判定为 <b style={{ color: COLORS.error }}>作弊嫌疑</b>，系统会{' '}
+              累计离开达 <b style={{ color: COLORS.error }}>3 次</b> 将判定为{' '}
+              <b style={{ color: COLORS.error }}>作弊嫌疑</b>，系统会{' '}
               <b style={{ color: COLORS.error }}>立即自动交卷并锁定作答</b>，并通知管理员与教师。
             </>
           )

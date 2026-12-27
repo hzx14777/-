@@ -51,6 +51,22 @@ export default function MobileResult() {
   /* 服务端实时同步：AI 评分完成 / 阅卷确认 / 交卷 → 成绩单自动刷新（轮询仍保留作兜底） */
   useSyncRefresh(['exam.graded', 'exam.ai_scored', 'exam.submitted'], () => setReloadKey((k) => k + 1));
 
+  /* 答案未开放时，在考试结束时间到达后自动刷新成绩页，放开标准答案与解析 */
+  useEffect(() => {
+    if (!d || !d.answersLocked) return;
+    const releaseAt = d.answerReleaseAt || d.endAt;
+    if (!releaseAt) return;
+    const endMs = new Date(releaseAt).getTime();
+    if (!Number.isFinite(endMs)) return;
+    const delay = endMs - Date.now() + 500;
+    if (delay <= 0) {
+      setReloadKey((k) => k + 1);
+      return;
+    }
+    const timer = window.setTimeout(() => setReloadKey((k) => k + 1), Math.min(delay, 2147483000));
+    return () => window.clearTimeout(timer);
+  }, [d, reloadKey]);
+
   /* AI 评分期间快速轮询，评分完成自动生成最终成绩后停止刷新 */
   useEffect(() => {
     if (!attemptId || !d || loadState !== 'ok' || d.status === 'graded') return;    const aiActive = d.aiGrading && (d.aiGrading.status === 'pending' || d.aiGrading.status === 'grading');
@@ -154,7 +170,7 @@ export default function MobileResult() {
         </div>
       )}
 
-      {!graded && <AiGradingPanel attempt={d} mobile />}
+      {!graded && !d.answersLocked && <AiGradingPanel attempt={d} mobile />}
 
       <div className="m-card">
         <div className="m-score">
@@ -250,27 +266,30 @@ export default function MobileResult() {
         </div>
       )}
 
-      {graded && <AiGradingPanel attempt={d} mobile />}
+      {graded && !d.answersLocked && <AiGradingPanel attempt={d} mobile />}
 
       <div className="m-card">
         <div className="m-card-title">
           逐题回顾
-          <span className="m-sub">{details.length} 题</span>
+          <span className="m-sub">{d.answersLocked ? '暂未开放' : `${details.length} 题`}</span>
         </div>
-        <div className="m-chips" style={{ margin: '2px 0 6px' }}>
-          <button type="button" className={`m-chip${!onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(false)}>
-            全部
-          </button>
-          <button type="button" className={`m-chip${onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(true)}>
-            只看错题 {wrongCount}
-          </button>
-        </div>
-
         {d.answersLocked ? (
-          <p className="m-hint" style={{ margin: 0 }}>
-            本卷设置为成绩生效后可见解析，请稍后回来查看。
+          <p className="m-hint" style={{ margin: 0, lineHeight: 1.8 }}>
+            交卷后可立即查看分数，标准答案与解析将于本场考试结束
+            {d.answerReleaseAt || d.endAt ? `（${formatDateTime(d.answerReleaseAt || d.endAt)}）` : ''}
+            后自动开放，到点本页会自动刷新。
           </p>
-        ) : details.length === 0 ? (
+        ) : (
+          <>
+            <div className="m-chips" style={{ margin: '2px 0 6px' }}>
+              <button type="button" className={`m-chip${!onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(false)}>
+                全部
+              </button>
+              <button type="button" className={`m-chip${onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(true)}>
+                只看错题 {wrongCount}
+              </button>
+            </div>
+            {details.length === 0 ? (
           <p className="m-hint" style={{ margin: 0 }}>
             本次没有错题，全部答对。
           </p>
@@ -342,6 +361,8 @@ export default function MobileResult() {
               </div>
             );
           })
+            )}
+          </>
         )}
       </div>
 

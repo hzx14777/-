@@ -25,6 +25,8 @@ import {
 } from '@ant-design/icons';
 import { endpoints } from '../../api';
 import { dict } from '../../constants/dictionary';
+import { saveTextFile } from '../../native/bridge';
+import { readFileText } from '../../utils/fileText';
 
 type Action = 'create' | 'update' | 'skip' | 'fail' | 'created' | 'updated' | 'skipped' | 'failed';
 
@@ -89,13 +91,9 @@ function toCsv(items: ImportItem[]) {
   return '\uFEFF' + [head, ...body].map((r) => r.map(esc).join(',')).join('\r\n');
 }
 
+/** 下载：Web 走浏览器下载，App 壳（Android / iOS / 鸿蒙）走原生保存到系统下载目录或分享面板 */
 function download(name: string, content: string, type = 'text/csv;charset=utf-8') {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return saveTextFile(name, content, type);
 }
 
 const PAGE = 50;
@@ -197,7 +195,7 @@ export default function MobileAccountsImport() {
   const onFile = async (file?: File | null) => {
     if (!file) return;
     try {
-      const raw = await file.text();
+      const raw = await readFileText(file);
       if (!raw.trim()) {
         msg.error('文件内容为空');
         return;
@@ -214,8 +212,9 @@ export default function MobileAccountsImport() {
     try {
       const body = tpl || String((await endpoints.accountsImportTemplate() as any)?.template || '');
       if (!tpl) setTpl(body);
-      download('账户导入模板.csv', '\uFEFF' + body);
-      msg.success('模板已下载，可直接用 Excel 填写');
+      const ok = await download('账户导入模板.csv', '\uFEFF' + body);
+      if (ok) msg.success('模板已保存，可直接用 Excel 打开填写');
+      else msg.warning('当前环境无法直接保存文件');
     } catch {
       /* 已由请求层提示 */
     }
@@ -356,7 +355,11 @@ export default function MobileAccountsImport() {
             type="button"
             className="m-mg-act"
             disabled={!plan}
-            onClick={() => plan && download(`账户导入报告-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(plan.items))}
+            onClick={async () => {
+              if (!plan) return;
+              const ok = await download(`账户导入报告-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(plan.items));
+              if (!ok) msg.warning('当前环境无法直接保存文件');
+            }}
           >
             <DownloadOutlined /> 导出报告
           </button>
@@ -523,7 +526,10 @@ export default function MobileAccountsImport() {
               <button
                 type="button"
                 className="m-gr-submit"
-                onClick={() => download(`账户导入报告-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(result.items))}
+                onClick={async () => {
+                  const ok = await download(`账户导入报告-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(result.items));
+                  if (!ok) msg.warning('当前环境无法直接保存文件');
+                }}
               >
                 导出报告
               </button>

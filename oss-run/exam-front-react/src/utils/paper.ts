@@ -3,6 +3,7 @@
  * 题型/难度的中文与颜色统一取自 constants/dictionary.ts，导出与页面展示同源。
  */
 import { formatAnswer } from './format';
+import { printHtml, saveTextFile } from '../native/bridge';
 
 const SECTIONS: Record<string, string> = {
   single: '单项选择题', multiple: '多项选择题', judge: '判断题', blank: '填空题', essay: '简答题'
@@ -97,23 +98,19 @@ export function fullPaperHtml(doc: any, withAnswer: boolean) {
 <body><div class="yj-paper">${paperBody(doc, withAnswer)}</div></body></html>`;
 }
 
-export function downloadFile(filename: string, content: string, mime: string) {
-  const blob = new Blob(['\ufeff' + content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename.replace(/[\\/:*?"<>|]/g, '_');
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
+/**
+ * 导出文件：Web 走浏览器下载；App 壳（Android / iOS / 鸿蒙）走原生保存，
+ * 解决 WebView 不支持 blob a[download] 导致「点了导出没反应」的兼容问题。
+ * @returns true 已交给系统保存 / 下载
+ */
+export function downloadFile(filename: string, content: string, mime: string): Promise<boolean> {
+  return saveTextFile(filename, '\ufeff' + content, mime);
 }
 
-export function printPaper(doc: any, withAnswer: boolean) {
-  const w = window.open('', '_blank', 'width=900,height=1000');
-  if (!w) return;
-  w.document.write(fullPaperHtml(doc, withAnswer));
-  w.document.close();
-  w.focus();
-  setTimeout(() => w.print(), 400);
+/**
+ * 打印试卷：Web 走新窗口 / iframe 打印；App 壳走原生打印服务
+ * （Android 系统打印可另存 PDF；iOS AirPrint），避免 window.open 在 WebView 内被拦截。
+ */
+export function printPaper(doc: any, withAnswer: boolean): Promise<boolean> {
+  return printHtml(fullPaperHtml(doc, withAnswer), String(doc?.title || '试卷'));
 }

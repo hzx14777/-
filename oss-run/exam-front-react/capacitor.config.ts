@@ -15,7 +15,7 @@
  * 2026-12-19 内测临时放开（无域名直连 IP）：cleartext=true、allowMixedContent=true，
  * 配合 AndroidManifest `usesCleartextTraffic="true"` 支持 WebView 从 https://localhost 请求
  * http://8.134.60.240/yjapi（阿里云 BFF）。仅限内测/演示包；正式发布前必须改回 false 并换回 HTTPS 域名。
- *
+ * *
  * 用法：
  *   APP_ENV=staging npx cap sync android     # 内测包（开 WebView 调试）
  *   npx cap sync android                     # 默认 = prod（https / 关调试 / 关 CapacitorHttp）

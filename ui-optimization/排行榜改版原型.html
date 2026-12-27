@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>排行榜改版 · 高保真原型</title>
+<style>
+  :root {
+    --pri: #1677ff;
+    --pri-deep: #0f5fd6;
+    --pri-weak: #ebf4ff;
+    --orange: #f97316;
+    --bg: #f5f7fa;
+    --card: #ffffff;
+    --line: #eef2f7;
+    --text: #111827;
+    --text2: #4b5563;
+    --sub: #8c98ad;
+    --amber-bg: #fff7ed;
+    --amber-text: #9a3412;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
+    background: #eef1f6;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+
+  /* ============ 外层说明布局 ============ */
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 40px 32px 64px;
+    display: grid;
+    grid-template-columns: minmax(320px, 430px) 390px;
+    gap: 56px;
+    justify-content: center;
+    align-items: start;
+  }
+  .notes { position: sticky; top: 36px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    color: var(--pri); background: #e3efff;
+    padding: 5px 10px; border-radius: 999px;
+  }
+  .notes h1 { font-size: 26px; line-height: 1.3; margin: 14px 0 8px; font-weight: 800; letter-spacing: -0.01em; }
+  .notes .lead { font-size: 13.5px; line-height: 1.8; color: var(--text2); margin: 0 0 20px; }
+  .note {
+    display: flex; gap: 12px; padding: 12px 14px;
+    background: #ffffff; border: 1px solid #e7ecf3; border-radius: 14px;
+    margin-bottom: 10px;
+  }
+  .note .no {
+    flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--pri); color: #fff; font-size: 12px; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center; margin-top: 1px;
+  }
+  .note h4 { margin: 0 0 3px; font-size: 13.5px; font-weight: 700; }
+  .note p { margin: 0; font-size: 12.5px; line-height: 1.7; color: #5b6779; }
+  .notes .foot { margin-top: 16px; font-size: 12px; color: #8c98ad; line-height: 1.7; }
+
+  /* ============ 手机外壳 ============ */
+  .phone-col { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .scenario-bar {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 999px;
+    padding: 4px; box-shadow: 0 2px 10px rgba(15, 23, 42, .05);
+  }
+  .scenario-bar .lab { font-size: 12px; color: var(--sub); padding: 0 8px 0 10px; }
+  .scenario-bar button {
+    border: none; background: transparent; cursor: pointer;
+    font-size: 12.5px; font-weight: 600; color: #5b6779;
+    padding: 7px 12px; border-radius: 999px; transition: all .18s;
+  }
+  .scenario-bar button.on { background: var(--pri); color: #fff; box-shadow: 0 2px 8px rgba(22, 119, 255, .3); }
+
+  .phone {
+    position: relative; width: 390px; height: 844px;
+    background: #0f172a; border-radius: 44px; padding: 10px;
+    box-shadow: 0 30px 60px -18px rgba(15, 23, 42, .35), 0 0 0 1px rgba(15, 23, 42, .06);
+    flex: 0 0 auto;
+  }
+  .screen {
+    position: relative; width: 100%; height: 100%;
+    background: var(--bg); border-radius: 35px; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+
+  /* 顶栏 */
+  .topbar {
+    flex: 0 0 auto; height: 50px; background: #fff;
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16.5px; font-weight: 800; color: var(--text);
+  }
+  /* 内容区 */
+  .content {
+    flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
+    padding: 12px 14px 10px;
+    transition: opacity .15s;
+    scrollbar-width: none;
+  }
+  .content::-webkit-scrollbar { display: none; }
+  .content.is-loading { opacity: .55; pointer-events: none; }
+  .progress {
+    position: absolute; top: 50px; left: 0; right: 0; height: 2px; z-index: 30;
+    overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none;
+  }
+  .progress.on { opacity: 1; }
+  .progress::after {
+    content: ''; position: absolute; top: 0; left: -40%; width: 40%; height: 100%;
+    background: var(--pri); border-radius: 2px;
+    animation: slide 0.9s ease-in-out infinite;
+  }
+  @keyframes slide { 0% { left: -40%; } 100% { left: 110%; } }
+
+  /* ============ 领奖台 Hero ============ */
+  .hero {
+    background: var(--pri); border-radius: 18px; padding: 12px 13px 14px;
+    color: #fff; box-shadow: 0 8px 22px rgba(22, 119, 255, .2);
+    margin-bottom: 10px;
+  }
+  .hero-top { display: flex; align-items: center; gap: 8px; }
+  .exam-trigger {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px;
+    background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .28);
+    border-radius: 12px; padding: 7px 9px 7px 11px; color: #fff; cursor: pointer;
+    text-align: left; transition: background .15s;
+  }
+  .exam-trigger:active { background: rgba(255, 255, 255, .26); }
+  .exam-trigger .et-main { flex: 1 1 auto; min-width: 0; }
+  .exam-trigger .et-eyebrow { font-size: 10.5px; line-height: 1.3; color: rgba(255, 255, 255, .78); font-weight: 500; }
+  .exam-trigger .et-title {
+    font-size: 13.5px; font-weight: 700; line-height: 1.35; margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .exam-trigger .et-arrow {
+    flex: 0 0 auto; width: 22px; height: 22px; border-radius: 8px;
+    background: rgba(255, 255, 255, .18); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .count-pill {
+    flex: 0 0 auto; font-size: 11.5px; font-weight: 600; line-height: 1;
+    background: rgba(255, 255, 255, .18); padding: 7px 9px; border-radius: 99px; white-space: nowrap;
+  }
+  .hero-meta {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11.5px; color: rgba(255, 255, 255, .84); margin: 8px 0 11px;
+  }
+  .hero-meta i { width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 255, 255, .5); }
+
+  /* 领奖台 */
+  .podium { display: grid; grid-template-columns: 1fr 1.14fr 1fr; gap: 8px; align-items: end; }
+  .pod {
+    position: relative; text-align: center; border-radius: 14px;
+    padding: 11px 5px 11px; background: rgba(255, 255, 255, .13);
+    border: 1px solid rgba(255, 255, 255, .2);
+  }
+  .pod.first {
+    background: rgba(255, 255, 255, .24); border: 1.5px solid rgba(255, 255, 255, .62);
+    padding: 8px 5px 14px; box-shadow: 0 6px 14px rgba(8, 50, 130, .16);
+  }
+  .pod.me { border: 2px solid #fde047; background: rgba(255, 255, 255, .2); }
+  .pod-crown { height: 20px; display: flex; align-items: center; justify-content: center; margin-bottom: 2px; }
+  .pod.first .pod-crown { height: 23px; }
+  .pod-ava { position: relative; display: inline-flex; margin-bottom: 7px; }
+  .pod-ava .ava {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: rgba(255, 255, 255, .92); color: var(--pri-deep);
+    font-size: 16px; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .pod.first .pod-ava .ava { width: 54px; height: 54px; font-size: 19px; }
+  .pod.me .pod-ava .ava { background: #f97316; color: #fff; }
+  .medal {
+    position: absolute; right: -4px; bottom: -3px; width: 19px; height: 19px; border-radius: 50%;
+    font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;
+    border: 2px solid var(--pri);
+  }
+  .medal.m1 { background: #fde047; color: #713f12; }
+  .medal.m2 { background: #e2e8f0; color: #475569; }
+  .medal.m3 { background: #fdba74; color: #7c2d12; }
+  .pod.first .medal { border-color: #3b82f6; }
+  .pod-name {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    font-size: 13.5px; font-weight: 700; line-height: 1.3;
+  }
+  .pod-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 78px; }
+  .me-pill {
+    flex: 0 0 auto; font-size: 10px; font-weight: 800; line-height: 1;
+    padding: 2px 5px; border-radius: 99px; background: #fde047; color: #713f12;
+  }
+  .pod-score { font-size: 19px; font-weight: 900; line-height: 1.2; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .pod.first .pod-score { font-size: 23px; }
+  .pod-score small { font-size: 10.5px; font-weight: 500; opacity: .82; margin-left: 1px; }
+
+  /* 空榜 */
+  .pod-empty { text-align: center; padding: 18px 8px 14px; }
+  .pod-empty .ic {
+    width: 52px; height: 52px; border-radius: 50%; margin: 0 auto 10px;
+    background: rgba(255, 255, 255, .16); display: flex; align-items: center; justify-content: center;
+  }
+  .pod-empty .t { font-size: 14px; font-weight: 700; }
+  .pod-empty .s { font-size: 12px; color: rgba(255, 255, 255, .82); margin-top: 4px; line-height: 1.6; }
+
+  /* ============ 卡片原子 ============ */
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    margin-top: 12px;
+  }
+
+  /* 我的战绩 */
+  .me-card { padding: 11px 14px 12px; }
+  .me-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .me-title { font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; }
+  .me-title::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: var(--orange); }
+  .me-link {
+    border: none; background: transparent; padding: 2px 0; cursor: pointer;
+    font-size: 12px; font-weight: 600; color: var(--pri); display: inline-flex; align-items: center; gap: 2px;
+  }
+  .me-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .me-stat { padding-left: 12px; border-left: 1px solid var(--line); min-width: 0; }
+  .me-stat:first-child { padding-left: 0; border-left: none; }
+  .stat-v { font-size: 17px; font-weight: 800; line-height: 1.3; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat-v b { font-size: 20px; font-weight: 900; color: var(--pri); margin: 0 1px; }
+  .stat-v em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--text2); margin-left: 2px; }
+  .stat-l { font-size: 11.5px; color: var(--sub); margin-top: 3px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .me-tip {
+    margin-top: 9px; padding: 7px 10px; border-radius: 10px;
+    background: var(--amber-bg); color: var(--amber-text);
+    font-size: 12px; line-height: 1.55; font-weight: 500;
+  }
+  .me-tip b { font-weight: 800; }
+
+  .me-empty-row { display: flex; align-items: center; gap: 12px; }
+  .me-empty-row .txt { flex: 1 1 auto; min-width: 0; }
+  .me-empty-t { font-size: 14px; font-weight: 700; }
+  .me-empty-s { font-size: 12px; color: var(--sub); margin-top: 3px; line-height: 1.5; }
+  .btn-pri {
+    flex: 0 0 auto; border: none; cursor: pointer; background: var(--pri); color: #fff;
+    font-size: 13px; font-weight: 700; padding: 9px 18px; border-radius: 999px;
+    box-shadow: 0 4px 12px rgba(22, 119, 255, .28);
+  }
+  .btn-ghost {
+    border: 1.5px solid #bfdbfe; cursor: pointer; background: #fff; color: var(--pri);
+    font-size: 13px; font-weight: 700; padding: 9px 20px; border-radius: 999px;
+  }
+
+  /* ============ 榜单列表 ============ */
+  .list-card { padding: 4px 12px 6px; }
+  .list-hd { display: flex; align-items: baseline; justify-content: space-between; padding: 9px 2px 4px; }
+  .list-hd h3 { margin: 0; font-size: 13.5px; font-weight: 800; }
+  .list-hd .hint { font-size: 11px; color: var(--sub); }
+  .rank-row {
+    display: flex; align-items: center; gap: 10px; padding: 9px 2px;
+    border-bottom: 1px solid #f3f5f9; position: relative;
+  }
+  .rank-row:last-child { border-bottom: none; }
+  .rank-row .no {
+    width: 20px; flex: 0 0 auto; text-align: center; font-size: 14px; font-weight: 800;
+    color: #94a3b8; font-variant-numeric: tabular-nums;
+  }
+  .rank-row .ava {
+    width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 800;
+  }
+  .rank-row .who { flex: 1 1 auto; min-width: 0; }
+  .name-line { display: flex; align-items: center; gap: 5px; }
+  .name-line b { font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .me-tag {
+    flex: 0 0 auto; font-size: 10px; font-weight: 800; line-height: 1;
+    padding: 2px 5px; border-radius: 99px; background: var(--orange); color: #fff;
+  }
+  .fail-tag {
+    flex: 0 0 auto; font-size: 10.5px; font-weight: 700; line-height: 1;
+    padding: 2px 5px; border-radius: 5px; background: #fff1e6; color: #c2410c;
+  }
+  .row-sub { font-size: 12px; color: var(--sub); margin-top: 3px; line-height: 1.4; }
+  .row-sub .link { color: var(--pri); font-weight: 600; }
+  .rank-row .score { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; line-height: 1; }
+  .rank-row .score b { font-size: 20px; font-weight: 800; color: var(--text); }
+  .rank-row .score small { font-size: 11px; color: var(--sub); margin-left: 1px; }
+  .rank-row.is-me {
+    background: linear-gradient(90deg, #fff7ef 0%, #fffaf5 100%);
+    border: 1px solid #ffdcbf; border-radius: 12px;
+    box-shadow: inset 3px 0 0 var(--orange);
+    margin: 4px -8px; padding: 10px 8px 10px 9px;
+  }
+  .rank-row.is-me + .rank-row { border-top: none; }
+  .rank-row.is-me .no { color: #c2410c; }
+
+  /* ============ 本场概况 ============ */
+  .summary-card { padding: 11px 14px 12px; }
+  .summary-card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 800; }
+  .sum-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .sum-i { text-align: center; border-left: 1px solid var(--line); }
+  .sum-i:first-child { border-left: none; }
+  .sum-v { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.3; }
+  .sum-v small { font-size: 11px; font-weight: 600; color: var(--text2); margin-left: 1px; }
+  .sum-l { font-size: 11.5px; color: var(--sub); margin-top: 2px; }
+
+  /* ============ 底部导航 ============ */
+  .tabbar {
+    flex: 0 0 auto; height: 60px; background: #fff; border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+    padding: 0 6px; position: relative; z-index: 5;
+  }
+  .tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 11px; font-weight: 500; color: #6b788e; height: 54px;
+  }
+  .tab svg { width: 21px; height: 21px; }
+  .tab.on { color: var(--pri); font-weight: 700; }
+
+  /* ============ 底部抽屉 ============ */
+  .mask {
+    position: absolute; inset: 0; background: rgba(15, 23, 42, .42); z-index: 40;
+    opacity: 0; pointer-events: none; transition: opacity .22s;
+  }
+  .mask.open { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 41;
+    background: #fff; border-radius: 22px 22px 0 0;
+    transform: translateY(103%); transition: transform .28s cubic-bezier(.32, .72, .24, 1);
+    display: flex; flex-direction: column; max-height: 74%;
+    box-shadow: 0 -12px 32px rgba(15, 23, 42, .14);
+  }
+  .sheet.open { transform: translateY(0); }
+  .sheet-grip { width: 36px; height: 4px; border-radius: 2px; background: #dbe2ec; margin: 8px auto 2px; flex: 0 0 auto; }
+  .sheet-hd { display: flex; align-items: center; justify-content: space-between; padding: 6px 18px 0; flex: 0 0 auto; }
+  .sheet-hd b { font-size: 16px; font-weight: 800; }
+  .sheet-close {
+    width: 30px; height: 30px; border-radius: 50%; border: none; cursor: pointer;
+    background: #f1f4f9; color: #5b6779; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .sheet-sub { padding: 3px 18px 10px; font-size: 12px; color: var(--sub); flex: 0 0 auto; }
+  .sheet-list { overflow-y: auto; padding: 0 14px 22px; }
+  .exam-opt {
+    width: 100%; display: flex; align-items: flex-start; gap: 10px; text-align: left;
+    background: #fff; border: 1.5px solid #e9eef5; border-radius: 14px;
+    padding: 12px 12px 12px 13px; margin-bottom: 9px; cursor: pointer; transition: all .15s;
+  }
+  .exam-opt.is-cur { border-color: var(--pri); background: #f5f9ff; }
+  .opt-week {
+    flex: 0 0 auto; font-size: 11px; font-weight: 800; color: var(--pri);
+    background: var(--pri-weak); padding: 3px 7px; border-radius: 7px; line-height: 1.3; margin-top: 1px;
+  }
+  .exam-opt.is-cur .opt-week { background: var(--pri); color: #fff; }
+  .opt-main { flex: 1 1 auto; min-width: 0; }
+  .opt-title { font-size: 14px; font-weight: 700; line-height: 1.45; color: var(--text); }
+  .opt-meta { font-size: 12px; color: var(--sub); margin-top: 4px; line-height: 1.5; }
+  .opt-my {
+    display: inline-flex; align-items: center; margin-top: 7px;
+    font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 7px;
+    background: #e8f7f1; color: #0b7a57;
+  }
+  .opt-my.none { background: #f1f4f9; color: #7b8799; font-weight: 600; }
+  .opt-check { flex: 0 0 auto; width: 22px; height: 22px; margin-top: 1px; color: var(--pri); display: inline-flex; align-items: center; justify-content: center; }
+  .opt-check.ghost { color: #d5dce7; }
+
+  /* ============ 轻提示 ============ */
+  .toast {
+    position: absolute; left: 50%; bottom: 84px; transform: translate(-50%, 10px);
+    background: rgba(17, 24, 39, .9); color: #fff; font-size: 12.5px; font-weight: 500;
+    padding: 9px 15px; border-radius: 999px; z-index: 50; white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: all .22s; max-width: 88%;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ============ 手机尺寸直接打开时 ============ */
+  @media (max-width: 900px) {
+    .wrap { grid-template-columns: 1fr; padding: 0 0 40px; gap: 0; }
+    .phone-col { order: -1; gap: 0; width: 100%; }
+    .scenario-bar { margin: 10px auto; }
+    .phone { width: 100%; height: calc(100dvh - 56px); min-height: 620px; border-radius: 0; padding: 0; box-shadow: none; background: transparent; }
+    .screen { border-radius: 0; }
+    .notes { padding: 4px 18px 0; position: static; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="notes">
+    <span class="eyebrow">UI 优化 · 重点页改版</span>
+    <h1>排行榜页 · 高保真原型</h1>
+    <p class="lead">数据完全对应截图里的「第01周 Web安全周考（法律与授权边界）」。在右侧手机里点考试选择器、切换上方场景，可以看到不同的状态。</p>
+
+    <div class="note">
+      <span class="no">1</span>
+      <div>
+        <h4>考试切换：下拉框 → 底部抽屉</h4>
+        <p>标题不再被截断；每项展示完整标题、时间/时长、参考人数、我的成绩或“未参加”。抽屉从底部弹出，不再遮挡领奖台。</p>
+      </div>
+    </div>
+    <div class="note">
+      <span class="no">2</span>
+      <div>
+        <h4>领奖台：拉开名次层级</h4>
+        <p>冠军居中抬高、只给第一名皇冠；2/3 名用银/铜牌数字。自己的标识改成名字旁的“我”胶囊，不再用小角标压在头像上。</p>
+      </div>
+    </div>
+    <div class="note">
+      <span class="no">3</span>
+      <div>
+        <h4>新增「我的战绩」，把 myRank 用起来</h4>
+        <p>后端已经返回 myRank（排名/得分/击败比例），页面却完全没用。现在直接展示名次、分差、超过多少人；未参加时变成去考试的入口。</p>
+      </div>
+    </div>
+    <div class="note">
+      <span class="no">4</span>
+      <div>
+        <h4>榜单从第 4 名开始，自己的行不再溢出卡片</h4>
+        <p>领奖台与下面列表不再重复前三名；自己的行改为左侧橙色竖条 + 浅橙底，完整落在卡片内。</p>
+      </div>
+    </div>
+    <div class="note">
+      <span class="no">5</span>
+      <div>
+        <h4>分数去掉红绿，只保留必要的状态</h4>
+        <p>分数统一深色；未及格用弱标签提示，不再用大红字“公开处刑”。次要信息只保留用时，并在列表头注明“同分按用时排序”。</p>
+      </div>
+    </div>
+    <div class="note">
+      <span class="no">6</span>
+      <div>
+        <h4>用「本场概况」补上底部留白</h4>
+        <p>只有 5 个人时页面下半部空了一大块。参考人数、平均分、最高分、及格率既是有效信息，也把版面填得刚刚好。</p>
+      </div>
+    </div>
+    <div class="note">
+      <span class="no">7</span>
+      <div>
+        <h4>补齐加载、失败、空榜状态</h4>
+        <p>切换考试时保留旧数据 + 顶部细进度条，避免“点了没反应”；空榜给出下一步动作；快速切换用请求序号防止旧响应覆盖新结果。</p>
+      </div>
+    </div>
+    <p class="foot">提示：原型中的“我的”身份可在手机上方切换为前 3 名 / 第 4 名 / 未参加；「第01周 题库周考」那一场是空榜状态。</p>
+  </aside>
+
+  <div class="phone-col">
+    <div class="scenario-bar" role="group" aria-label="演示场景">
+      <span class="lab">我的身份</span>
+      <button type="button" id="sc-top" class="on" onclick="setScenario('top')">前 3 名</button>
+      <button type="button" id="sc-outside" onclick="setScenario('outside')">第 4 名</button>
+      <button type="button" id="sc-none" onclick="setScenario('none')">未参加</button>
+    </div>
+
+    <div class="phone">
+      <div class="screen">
+        <div class="topbar">排行榜</div>
+        <div class="progress" id="progress"></div>
+        <div class="content" id="content"></div>
+        <nav class="tabbar" aria-label="底部导航">
+          <div class="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.8 12 3l9 7.8"/><path d="M5.2 9.4V21h13.6V9.4"/></svg>
+            <span>题库</span>
+          </div>
+          <div class="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>
+            <span>错题</span>
+          </div>
+          <div class="tab on">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4.5v1.5A3.5 3.5 0 0 0 8 10"/><path d="M17 5h2.5v1.5A3.5 3.5 0 0 1 16 10"/><path d="M12 14v3.5"/><path d="M8.5 20.5h7"/><path d="M12 17.5v3"/></svg>
+            <span>榜单</span>
+          </div>
+          <div class="tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.7"/><path d="M4.5 20.2c1.3-3.6 4.1-5.4 7.5-5.4s6.2 1.8 7.5 5.4"/></svg>
+            <span>我的</span>
+          </div>
+        </nav>
+
+        <div class="toast" id="toast"></div>
+
+        <div class="mask" id="mask" onclick="closeSheet()"></div>
+        <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="选择考试">
+          <div class="sheet-grip"></div>
+          <div class="sheet-hd">
+            <b>选择考试</b>
+            <button type="button" class="sheet-close" aria-label="关闭" onclick="closeSheet()">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l10 10M12 2 2 12"/></svg>
+            </button>
+          </div>
+          <div class="sheet-sub" id="sheetSub"></div>
+          <div class="sheet-list" id="sheetList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ------------------------------ 演示数据 ------------------------------ */
+const EXAMS = [
+  {
+    id: 'e1', week: '第01周', title: 'Web安全周考（法律与授权边界）', short: '法律与授权边界',
+    time: '周五 20:00', duration: 20, full: 100, pass: 60,
+    rows: [
+      { name: '李明轩', no: '2023012', score: 94, dur: 892 },
+      { name: '张予安', no: '2023011', score: 86, dur: 965 },
+      { name: '赵佳琪', no: '2023014', score: 82, dur: 1020 },
+      { name: '陈志豪', no: '2023015', score: 74, dur: 1095 },
+      { name: '王思远', no: '2023013', score: 42, dur: 98 }
+    ]
+  },
+  {
+    id: 'e2', week: '第02周', title: 'Web安全周考（网络通信基础）', short: '网络通信基础',
+    time: '周五 20:00', duration: 20, full: 100, pass: 60,
+    rows: [
+      { name: '李明轩', no: '2023012', score: 91, dur: 845 },
+      { name: '张予安', no: '2023011', score: 84, dur: 930 },
+      { name: '王思远', no: '2023013', score: 54, dur: 260 }
+    ]
+  },
+  {
+    id: 'e3', week: '第01周', title: '法律与授权边界题库 · 周五 20 分钟周考', short: '法律与授权边界题库',
+    time: '周五 20:00', duration: 20, full: 100, pass: 60,
+    rows: []
+  }
+];
+const ME_BY_SCENARIO = { top: '张予安', outside: '陈志豪', none: '' };
+const AVATAR_COLORS = [
+  { bg: '#e8f1ff', fg: '#1677ff' },
+  { bg: '#e6f7f0', fg: '#0e9f6e' },
+  { bg: '#f1ebff', fg: '#7c3aed' },
+  { bg: '#ffefe3', fg: '#ea580c' },
+  { bg: '#e6f6fb', fg: '#0891b2' },
+  { bg: '#fdecef', fg: '#e11d48' }
+];
+const state = { examId: 'e1', scenario: 'top', sheetOpen: false, loading: false };
+let loadTimer = null;
+let toastTimer = null;
+
+/* ------------------------------ 工具函数 ------------------------------ */
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtDur(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m + ':' + String(s).padStart(2, '0');
+}
+function fmtAvg(n) {
+  return (Math.round(n * 10) / 10).toString();
+}
+function avatarColor(name) {
+  let sum = 0;
+  for (let i = 0; i < name.length; i++) sum += name.charCodeAt(i);
+  return AVATAR_COLORS[sum % AVATAR_COLORS.length];
+}
+function curExam() { return EXAMS.find((e) => e.id === state.examId) || EXAMS[0]; }
+function curMeName() { return ME_BY_SCENARIO[state.scenario] || ''; }
+
+/* 排序 + 并列同名次 */
+function rankRows(exam) {
+  const sorted = exam.rows.slice().sort((a, b) => b.score - a.score || a.dur - b.dur);
+  let prevScore = null, prevRank = 0;
+  return sorted.map((r, i) => {
+    const rank = r.score === prevScore ? prevRank : i + 1;
+    prevScore = r.score; prevRank = rank;
+    return Object.assign({ rank: rank, passed: r.score >= exam.pass }, r);
+  });
+}
+
+/* ------------------------------ 图标 ------------------------------ */
+const ICON = {
+  chevronDown: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 4.4 6 8.2l3.8-3.8"/></svg>',
+  crown: '<svg width="22" height="18" viewBox="0 0 24 20" fill="none"><path d="M2.4 15.6 1 5.2l6.1 4.1L12 2l4.9 7.3L23 5.2l-1.4 10.4H2.4z" fill="#FDE047"/><rect x="2.8" y="16.6" width="18.4" height="2.3" rx="1.1" fill="#FACC15"/></svg>',
+  trophy: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4.5v1.5A3.5 3.5 0 0 0 8 10"/><path d="M17 5h2.5v1.5A3.5 3.5 0 0 1 16 10"/><path d="M12 14v3.5"/><path d="M8.5 20.5h7"/></svg>',
+  check: '<svg width="18" height="18" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="8.2" fill="currentColor"/><path d="m6.2 10.2 2.5 2.5 5-5.2" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  arrowRight: '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.2 2.4 3.6 3.6-3.6 3.6"/></svg>',
+  circle: '<svg width="18" height="18" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.6" stroke="currentColor" stroke-width="1.6"/></svg>'
+};
+
+/* ------------------------------ 渲染：领奖台 ------------------------------ */
+function renderHero(exam, ranked) {
+  const top3 = ranked.slice(0, 3);
+  let body;
+  if (top3.length === 0) {
+    body = '<div class="pod-empty"><div class="ic">' + ICON.trophy + '</div>' +
+      '<div class="t">本场考试还没有人交卷</div>' +
+      '<div class="s">完成考试后，你的成绩会出现在这里</div></div>';
+  } else {
+    const order = [top3[1], top3[0], top3[2]];
+    body = '<div class="podium">' + order.map((p) => {
+      if (!p) return '<div></div>';
+      const isFirst = p.rank === 1;
+      const isMe = curMeName() && p.name === curMeName();
+      const medalCls = p.rank === 1 ? 'm1' : p.rank === 2 ? 'm2' : 'm3';
+      return (
+        '<div class="pod' + (isFirst ? ' first' : '') + (isMe ? ' me' : '') + '">' +
+          (isFirst ? '<div class="pod-crown">' + ICON.crown + '</div>' : '') +
+          '<div class="pod-ava"><span class="ava">' + esc(p.name.slice(0, 1)) + '</span>' +
+            '<span class="medal ' + medalCls + '">' + p.rank + '</span></div>' +
+          '<div class="pod-name"><span class="nm">' + esc(p.name) + '</span>' +
+            (isMe ? '<span class="me-pill">我</span>' : '') + '</div>' +
+          '<div class="pod-score">' + p.score + '<small>分</small></div>' +
+        '</div>'
+      );
+    }).join('') + '</div>';
+  }
+  return (
+    '<section class="hero">' +
+      '<div class="hero-top">' +
+        '<button type="button" class="exam-trigger" onclick="openSheet()" aria-label="切换考试">' +
+          '<span class="et-main">' +
+            '<span class="et-eyebrow">点击切换考试</span>' +
+            '<span class="et-title" style="display:block">' + esc(exam.week) + ' · ' + esc(exam.short) + '</span>' +
+          '</span>' +
+          '<span class="et-arrow">' + ICON.chevronDown + '</span>' +
+        '</button>' +
+        '<span class="count-pill">' + exam.rows.length + ' 人已交卷</span>' +
+      '</div>' +
+      '<div class="hero-meta"><span>限时 ' + exam.duration + ' 分钟</span><i></i><span>满分 ' + exam.full + ' 分</span><i></i><span>及格 ' + exam.pass + ' 分</span></div>' +
+      body +
+    '</section>'
+  );
+}
+
+/* ------------------------------ 渲染：我的战绩 ------------------------------ */
+function renderMe(exam, ranked) {
+  const meName = curMeName();
+  const idx = ranked.findIndex((r) => r.name === meName);
+  if (idx < 0) {
+    return (
+      '<section class="card me-card">' +
+        '<div class="me-hd"><span class="me-title">我的战绩</span>' +
+          '<span class="opt-my none" style="margin-top:0">未参加</span></div>' +
+        '<div class="me-empty-row">' +
+          '<div class="txt"><div class="me-empty-t">你还没有参加本场考试</div>' +
+            '<div class="me-empty-s">交卷后即可看到自己的班级排名与击败比例</div></div>' +
+          '<button type="button" class="btn-pri" onclick="showToast(\'原型演示：跳转本场考试详情页\')">去考试</button>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+  const me = ranked[idx];
+  const total = ranked.length;
+  const beat = total > 1 ? Math.round(((total - me.rank) / (total - 1)) * 100) : 100;
+  let tip;
+  if (me.rank === 1) {
+    const next = ranked[1];
+    tip = next
+      ? '你目前排在榜首，领先第 2 名 <b>' + (me.score - next.score) + ' 分</b>，继续保持！'
+      : '你是本场唯一交卷的同学，太棒了！';
+  } else {
+    const prev = ranked[idx - 1];
+    const gap = prev.score - me.score;
+    tip = gap === 0
+      ? '你与第 <b>' + prev.rank + ' 名</b>同分，用时更短即可反超（同分按用时排序）'
+      : '距离第 <b>' + prev.rank + ' 名 ' + esc(prev.name) + '</b> 还差 <b>' + gap + ' 分</b>，加油！';
+  }
+  return (
+    '<section class="card me-card">' +
+      '<div class="me-hd"><span class="me-title">我的战绩</span>' +
+        '<button type="button" class="me-link" onclick="showToast(\'原型演示：跳转我的成绩分析报告\')">成绩报告' + ICON.arrowRight + '</button></div>' +
+      '<div class="me-stats">' +
+        '<div class="me-stat"><div class="stat-v">第 <b>' + me.rank + '</b> 名</div><div class="stat-l">共 ' + total + ' 人参考</div></div>' +
+        '<div class="me-stat"><div class="stat-v">' + me.score + '<em>分</em></div><div class="stat-l">用时 ' + fmtDur(me.dur) + (me.passed ? '' : ' · 未及格') + '</div></div>' +
+        '<div class="me-stat"><div class="stat-v">' + beat + '<em>%</em></div><div class="stat-l">超过全班同学</div></div>' +
+      '</div>' +
+      '<div class="me-tip">' + tip + '</div>' +
+    '</section>'
+  );
+}
+
+/* ------------------------------ 渲染：完整榜单（第 4 名起） ------------------------------ */
+function renderList(exam, ranked) {
+  const rest = ranked.slice(3);
+  if (rest.length === 0) return '';
+  const meName = curMeName();
+  const rowsHtml = rest.map((p) => {
+    const isMe = meName && p.name === meName;
+    const c = avatarColor(p.name);
+    const sub = '用时 ' + fmtDur(p.dur) + (isMe ? ' · <span class="link">查看成绩报告 ' + ICON.arrowRight + '</span>' : '');
+    return (
+      '<div class="rank-row' + (isMe ? ' is-me' : '') + '"' + (isMe ? ' role="button" tabindex="0" onclick="showToast(\'原型演示：跳转我的成绩分析报告\')"' : '') + '>' +
+        '<span class="no">' + p.rank + '</span>' +
+        '<span class="ava" style="background:' + c.bg + ';color:' + c.fg + '">' + esc(p.name.slice(0, 1)) + '</span>' +
+        '<div class="who">' +
+          '<div class="name-line"><b>' + esc(p.name) + '</b>' +
+            (isMe ? '<span class="me-tag">我</span>' : '') +
+            (!p.passed ? '<span class="fail-tag">未及格</span>' : '') +
+          '</div>' +
+          '<div class="row-sub">' + sub + '</div>' +
+        '</div>' +
+        '<div class="score"><b>' + p.score + '</b><small>分</small></div>' +
+      '</div>'
+    );
+  }).join('');
+  return (
+    '<section class="card list-card">' +
+      '<div class="list-hd"><h3>完整榜单</h3><span class="hint">前 3 名见领奖台 · 同分按用时排序</span></div>' +
+      rowsHtml +
+    '</section>'
+  );
+}
+
+/* ------------------------------ 渲染：本场概况 ------------------------------ */
+function renderSummary(exam, ranked) {
+  const total = ranked.length;
+  if (total === 0) return '';
+  const avg = ranked.reduce((acc, r) => acc + r.score, 0) / total;
+  const top = ranked[0].score;
+  const passRate = Math.round((ranked.filter((r) => r.passed).length / total) * 100);
+  return (
+    '<section class="card summary-card">' +
+      '<h3>本场概况</h3>' +
+      '<div class="sum-grid">' +
+        '<div class="sum-i"><div class="sum-v">' + total + '<small>人</small></div><div class="sum-l">参考人数</div></div>' +
+        '<div class="sum-i"><div class="sum-v">' + fmtAvg(avg) + '</div><div class="sum-l">平均分</div></div>' +
+        '<div class="sum-i"><div class="sum-v">' + top + '</div><div class="sum-l">最高分</div></div>' +
+        '<div class="sum-i"><div class="sum-v">' + passRate + '<small>%</small></div><div class="sum-l">及格率</div></div>' +
+      '</div>' +
+    '</section>'
+  );
+}
+
+/* ------------------------------ 渲染：考试选择抽屉 ------------------------------ */
+function renderSheet() {
+  const meName = curMeName();
+  document.getElementById('sheetSub').textContent = '共 ' + EXAMS.length + ' 场考试 · 点击切换榜单';
+  document.getElementById('sheetList').innerHTML = EXAMS.map((ex) => {
+    const ranked = rankRows(ex);
+    const me = meName ? ranked.find((r) => r.name === meName) : null;
+    const mine = me
+      ? '<span class="opt-my">我的成绩 ' + me.score + ' 分 · 第 ' + me.rank + ' 名</span>'
+      : '<span class="opt-my none">' + (ex.rows.length ? '未参加' : '暂无成绩') + '</span>';
+    return (
+      '<button type="button" class="exam-opt' + (ex.id === state.examId ? ' is-cur' : '') + '" onclick="pickExam(\'' + ex.id + '\')">' +
+        '<span class="opt-week">' + esc(ex.week) + '</span>' +
+        '<div class="opt-main">' +
+          '<div class="opt-title">' + esc(ex.title) + '</div>' +
+          '<div class="opt-meta">' + esc(ex.time) + ' · ' + ex.duration + ' 分钟 · ' + ex.rows.length + ' 人已交卷</div>' +
+          mine +
+        '</div>' +
+        '<span class="opt-check' + (ex.id === state.examId ? '' : ' ghost') + '">' + ICON.check + '</span>' +
+      '</button>'
+    );
+  }).join('');
+}
+
+/* ------------------------------ 主渲染 ------------------------------ */
+function renderContent() {
+  const exam = curExam();
+  const ranked = rankRows(exam);
+  const content = document.getElementById('content');
+  content.innerHTML =
+    renderHero(exam, ranked) +
+    renderMe(exam, ranked) +
+    renderList(exam, ranked) +
+    renderSummary(exam, ranked);
+  content.classList.toggle('is-loading', state.loading);
+  document.getElementById('progress').classList.toggle('on', state.loading);
+}
+
+function renderAll() {
+  renderContent();
+  renderSheet();
+  ['top', 'outside', 'none'].forEach((k) => {
+    document.getElementById('sc-' + k).classList.toggle('on', state.scenario === k);
+  });
+}
+
+/* ------------------------------ 交互 ------------------------------ */
+function openSheet() {
+  state.sheetOpen = true;
+  renderSheet();
+  document.getElementById('mask').classList.add('open');
+  document.getElementById('sheet').classList.add('open');
+}
+function closeSheet() {
+  state.sheetOpen = false;
+  document.getElementById('mask').classList.remove('open');
+  document.getElementById('sheet').classList.remove('open');
+}
+function pickExam(id) {
+  closeSheet();
+  if (id === state.examId) return;
+  state.loading = true;
+  renderContent(); // 保留旧数据 + 进度条
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(() => {
+    state.examId = id;
+    state.loading = false;
+    renderContent();
+    renderSheet();
+    document.getElementById('content').scrollTop = 0;
+  }, 320);
+}
+function setScenario(key) {
+  state.scenario = key;
+  renderAll();
+}
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1700);
+}
+
+/* 初始化 */
+renderAll();
+</script>
+</body>
+</html>

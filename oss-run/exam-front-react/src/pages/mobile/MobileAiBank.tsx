@@ -178,8 +178,8 @@ export default function MobileAiBank() {
   return (
     <>
       <div className="zm-top">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <div className="zm-tabs">
+        <div className="zm-top-row">
+          <div className="zm-tabs" data-swipe-tabs role="tablist" aria-label="方向切换">
             <button type="button" className={`zm-tab${selectedCourse === 'ALL' ? ' on' : ''}`} onClick={() => setSelectedCourse('ALL')}>
               全部方向
             </button>
@@ -197,7 +197,7 @@ export default function MobileAiBank() {
           <button
             type="button"
             className="kb-pill-btn pri"
-            style={{ height: 30, padding: '0 11px', fontSize: 12 }}
+            style={{ height: 30, padding: '0 11px', fontSize: 12, flex: '0 0 auto' }}
             onClick={() => setUploadOpen(true)}
           >
             <UploadOutlined />

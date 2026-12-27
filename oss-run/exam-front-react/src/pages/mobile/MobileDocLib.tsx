@@ -306,9 +306,12 @@ export default function MobileDocLib() {
     try {
       const full: any = await endpoints.document(d.id);
       const ans = !!full.includeAnswer;
-      if (kind === 'html') downloadFile(`${full.title}.html`, fullPaperHtml(full, ans), 'text/html;charset=utf-8');
-      else downloadFile(`${full.title}.doc`, fullPaperHtml(full, ans), 'application/msword;charset=utf-8');
-      msg.success(`已导出 ${kind === 'html' ? 'HTML' : 'Word'}`);
+      const ok =
+        kind === 'html'
+          ? await downloadFile(`${full.title}.html`, fullPaperHtml(full, ans), 'text/html;charset=utf-8')
+          : await downloadFile(`${full.title}.doc`, fullPaperHtml(full, ans), 'application/msword;charset=utf-8');
+      if (ok) msg.success(`已导出 ${kind === 'html' ? 'HTML' : 'Word'}`);
+      else msg.warning('当前环境无法直接保存文件');
     } catch {
       /* ignore */
     }
@@ -1161,7 +1164,14 @@ export default function MobileDocLib() {
             <button type="button" className="m-mg-act" onClick={() => exportFile(preview, 'word')}>
               <DownloadOutlined /> Word
             </button>
-            <button type="button" className="m-mg-act" onClick={() => printPaper(preview, previewAnswer)}>
+            <button
+              type="button"
+              className="m-mg-act"
+              onClick={async () => {
+                const ok = await printPaper(preview, previewAnswer);
+                if (!ok) msg.warning('当前环境不支持直接打印，请改用导出 HTML / Word');
+              }}
+            >
               <PrinterOutlined /> 打印
             </button>
           </div>

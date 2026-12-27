@@ -258,6 +258,7 @@ interface AiFetchOpts {
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  keepalive?: boolean;
 }
 
 function aiRawFetch(path: string, opts: AiFetchOpts = {}): Promise<Response> {
@@ -269,7 +270,8 @@ function aiRawFetch(path: string, opts: AiFetchOpts = {}): Promise<Response> {
     headers,
     credentials: aiCredentials(),
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    signal: opts.signal
+    signal: opts.signal,
+    keepalive: !!opts.keepalive
   });
 }
 

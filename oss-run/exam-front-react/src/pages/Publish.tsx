@@ -124,7 +124,7 @@ export default function Publish() {
       allowBacktrack: true,
       shuffleQuestion: false,
       shuffleOption: true,
-      answerPolicy: 'after_grading',
+      answerPolicy: 'after_exam_end',
       remark: ''
     });
   };

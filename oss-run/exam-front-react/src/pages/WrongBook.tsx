@@ -190,7 +190,7 @@ export default function WrongBook() {
                       我的作答 <b>{formatAnswer(w.myAnswer, w.type) || '未作答'}</b>
                     </span>
                     <span className="a right">
-                      正确答案 <b>{formatAnswer(w.answer, w.type)}</b>
+                      正确答案 <b>{w.answer ? formatAnswer(w.answer, w.type) : '考试结束后开放'}</b>
                     </span>
                   </div>
 
@@ -207,7 +207,7 @@ export default function WrongBook() {
                       )}
                       <div className="yj-wrong-exp">
                         <b style={{ color: '#415066' }}>解析：</b>
-                        {w.analysis || '该题暂未录入解析，可联系任课教师补充。'}
+                        {w.analysis || (w.answer ? '该题暂未录入解析，可联系任课教师补充。' : '答案与解析将在考试结束后开放。')}
                       </div>
                     </>
                   )}

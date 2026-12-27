@@ -78,6 +78,9 @@ const SYNC_DATA_RES = [
   /^\/api\/v1\/v2\/admin\/publish-hub(?:\?|$)/,
   /^\/api\/v1\/v2\/admin\/exams\//,
   /^\/api\/v1\/v2\/admin\/banks\//,
+  /* 管理员端创建账号（混合包在线时写服务端；离线时回退本地离线引擎） */
+  /^\/api\/v1\/v2\/admin\/accounts(?:\/|$|\?)/,
+  /^\/api\/v1\/v2\/admin\/account-options(?:\?|$)/,
   /* 反馈问题：学生/教师提交反馈与管理员端『反馈问题』收件箱（混合包优先走在线同步，失败回退本地离线存储） */
   /^\/api\/v1\/v2\/feedback(?:\/|$|\?)/,
   /^\/api\/v1\/v2\/admin\/feedback(?:\/|$|\?)/
@@ -229,6 +232,8 @@ interface RequestOptions {
   body?: unknown;
   /** 静默模式：业务错误不弹全局提示，由调用方自行兜底（用于兼容回退探测等场景） */
   silent?: boolean;
+  /** 页面卸载 / 切后台时仍尽量送达（如退出刷题页前保存进度快照） */
+  keepalive?: boolean;
 }
 
 /**
@@ -252,8 +257,30 @@ export async function api<T = any>(path: string, opts: RequestOptions = {}): Pro
       try {
         /* 混合包在线令牌来自后台服务账号/本人账号：附带离线登录用户真实身份，
            服务端对指定账号（如 ai_tutor）据此按真实角色放行管理员发布与同步接口 */
-        return (await aiRequest(path, { method: opts.method || 'GET', body: opts.body, headers: hybridActorHeaders() })) as T;
+        return (await aiRequest(path, {
+          method: opts.method || 'GET',
+          body: opts.body,
+          headers: hybridActorHeaders(),
+          keepalive: opts.keepalive
+        })) as T;
       } catch (err: any) {
+        /* 答卷已交卷/已过截止时间属明确的业务锁定，不能回退离线引擎继续作答，直接抛出由页面锁定 */
+        if (/^\/api\/v1\/attempts\//.test(path) && (err?.code === 'DEADLINE_EXCEEDED' || err?.code === 'CONFLICT')) {
+          throw new ApiError(String(err.code), err?.message || '答卷已提交或已超过考试截止时间，无法继续作答', '-');
+        }
+        /*
+         * 管理员创建账号（方案 A）：账号统一落服务端，在线失败严禁静默降级到本地离线库，
+         * 否则管理员会误以为已开户、实际服务端没有该账号，学员在其它设备 / 网页端仍无法登录。
+         * 服务端业务校验失败（重名、密码策略等）原样展示原因；网络 / 鉴权失败给出明确提示。
+         */
+        const isAdminAccountCreate =
+          (opts.method || 'GET').toUpperCase() === 'POST' && /^\/api\/v1\/v2\/admin\/accounts(?:\?|$)/.test(path);
+        if (isAdminAccountCreate) {
+          const code = String(err?.code || '');
+          const biz = ['VALIDATION_ERROR', 'CONFLICT', 'FORBIDDEN', 'NOT_FOUND', 'TOO_MANY_REQUESTS', 'BAD_REQUEST'];
+          if (biz.includes(code)) throw new ApiError(code, String(err?.message || '账号创建失败，请稍后重试'), '-');
+          throw new ApiError('ACCOUNT_CREATE_UNREACHABLE', '无法连接服务器，账号未创建，请检查网络后重试', '-');
+        }
         const raw = String(err?.message || '').trim().slice(0, 160);
         console.warn('[data-sync] 在线数据接口不可用，回退离线本地数据', {
           path,
@@ -279,7 +306,8 @@ export async function api<T = any>(path: string, opts: RequestOptions = {}): Pro
       method: opts.method || 'GET',
       headers,
       credentials: clientCredentials(),
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      keepalive: !!opts.keepalive
     });
     return (await res.json()) as ApiEnvelope<T>;
   };

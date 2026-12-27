@@ -123,13 +123,13 @@
   },
   "proctor": {
     "_readme": [
-      "考试防作弊 · 页面切换检测（方案 A）：离开阈值 0 秒，首次离开立即警告；第二次立即判作弊嫌疑并自动提交当前试卷、锁定作答，同时通知管理员端与教师端。",
+      "考试防作弊 · 页面切换检测（方案 A）：离开阈值 0 秒，首次离开立即警告；累计第 3 次离开（≥3 次）判定作弊嫌疑并自动提交当前试卷、锁定作答，同时通知管理员端与教师端。",
       "autoSubmitOnCheat=false 时保持旧行为（仅告警不交卷）；阈值可用 YJ_PROCTOR_* 环境变量覆盖。",
       "mergeWindowMs / blurConfirmMs 默认 0（不做时间窗归并、失焦立即上报）；仅兼容旧客户端时才按需配置为正数。"
     ],
     "enabled": true,
     "warnThreshold": 1,
-    "cheatThreshold": 2,
+    "cheatThreshold": 3,
     "autoSubmitOnCheat": true,
     "mergeWindowMs": 0,
     "blurConfirmMs": 0,

@@ -473,9 +473,9 @@ const exams = [
 /* ================= 用户 ================= */
 /* §7.3 统一认证字段映射：studentNo / organizationId / classId 由认证中心提供，本地仅镜像 */
 const users = [
-  { id: 'u_stu1', account: '2023011', email: loginEmail('2023011'), name: '张予安', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0, studentNo: '2023011', organizationId: 'org_dp', classId: 'cls_2023_dp', ...seedPasswordFields(TEST_SEED_PASSWORD) },
-  { id: 'u_stu2', account: '2023012', email: loginEmail('2023012'), name: '李明轩', role: 'student', dept: '数据警务学院 · 2023 级', avatarColor: '#0f9d76', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2', 'ch_dp_3'], points: 0, studentNo: '2023012', organizationId: 'org_dp', classId: 'cls_2023_dp', ...seedPasswordFields(TEST_SEED_PASSWORD) },
-  { id: 'u_stu3', account: '2023013', email: loginEmail('2023013'), name: '王思远', role: 'student', dept: '网络安全学院 · 2023 级', avatarColor: '#c2761b', completed: ['ch_py_1', 'ch_ns_1'], points: 0, studentNo: '2023013', organizationId: 'org_ns', classId: 'cls_2023_ns', ...seedPasswordFields(TEST_SEED_PASSWORD) },
+  { id: 'u_stu1', account: '2023011', email: loginEmail('2023011'), name: '张予安', role: 'student', dept: '26网安二区', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0, studentNo: '2023011', organizationId: 'org_ns', classId: 'cls_2026_wa2', ...seedPasswordFields(TEST_SEED_PASSWORD) },
+  { id: 'u_stu2', account: '2023012', email: loginEmail('2023012'), name: '李明轩', role: 'student', dept: '26网安二区', avatarColor: '#0f9d76', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2', 'ch_dp_3'], points: 0, studentNo: '2023012', organizationId: 'org_ns', classId: 'cls_2026_wa2', ...seedPasswordFields(TEST_SEED_PASSWORD) },
+  { id: 'u_stu3', account: '2023013', email: loginEmail('2023013'), name: '王思远', role: 'student', dept: '26网安二区', avatarColor: '#c2761b', completed: ['ch_py_1', 'ch_ns_1'], points: 0, studentNo: '2023013', organizationId: 'org_ns', classId: 'cls_2026_wa2', ...seedPasswordFields(TEST_SEED_PASSWORD) },
   { id: 'u_tch', account: 'T1001', email: loginEmail('T1001'), name: '陈立群', role: 'teacher', dept: '数据警务学院 · 教研室', avatarColor: '#6b46c1', completed: [], points: 0, studentNo: null, organizationId: 'org_dp', classId: null, ...seedPasswordFields(TEST_SEED_PASSWORD) },
   {
     id: 'u_adm', account: 'admin', email: loginEmail('admin'), name: '平台管理员', role: 'admin',
@@ -494,8 +494,8 @@ const users = [
    */
   {
     id: 'u_tst_stu', account: '学员', email: loginEmail('xueyuan'), name: '测试学员', role: 'student',
-    dept: '数据警务学院 · 2023 级', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0,
-    studentNo: '2023999', organizationId: 'org_dp', classId: 'cls_2023_dp',
+    dept: '26网安二区', avatarColor: '#1e5eff', completed: ['ch_py_1', 'ch_dp_1', 'ch_dp_2'], points: 0,
+    studentNo: '2023999', organizationId: 'org_ns', classId: 'cls_2026_wa2',
     passwordHash: hashPassword(TEST_SEED_PASSWORD), passwordAlgo: 'scrypt',
     passwordUpdatedAt: new Date().toISOString(), mustChangePassword: false,
     permissions: ROLE_PERMISSIONS.student.slice()

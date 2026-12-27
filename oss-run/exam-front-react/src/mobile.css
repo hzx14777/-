@@ -12,11 +12,25 @@
 html.yj-mobile {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* 固定浅色配色：避免部分安卓 / 鸿蒙机型「深色模式强制反色」把页面变成黑底看不清卡片 */
+  color-scheme: light;
 }
 
 html.yj-mobile body {
   background: var(--yj-bg);
   overscroll-behavior-y: contain;
+}
+
+/* iOS（WKWebView / Safari）输入框聚焦自动放大防护：输入控件字号统一不低于 16px（仅 iOS 命中） */
+html.yj-ios input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='button']):not([type='submit']):not([type='reset']),
+html.yj-ios textarea,
+html.yj-ios select {
+  font-size: 16px !important;
+}
+
+/* iOS 橡皮筋回弹导致固定底栏跟随抖动的兜底：页面根容器禁掉横向回弹 */
+html.yj-ios body {
+  -webkit-overflow-scrolling: touch;
 }
 
 /* 首帧：判定为移动端时先把底色铺上，避免白屏闪一下 */
@@ -43,6 +57,9 @@ html.yj-mobile #root {
   flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
+  /* 横屏刘海 / 挖孔屏：左右安全区（竖屏时为 0，不影响常规布局） */
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   background: var(--yj-bg);
 }
 
@@ -53,8 +70,9 @@ html.yj-mobile #root {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 54px;
-  padding: 0 12px;
+  /* 顶部安全区（iOS 刘海 / 灵动岛、Android 挖孔全屏时生效；普通状态 env=0，高度仍为 54px） */
+  height: calc(54px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 12px 0;
   background: #fff;
   border-bottom: 1px solid var(--yj-line);
 }
@@ -120,10 +138,11 @@ html.yj-mobile #root {
   z-index: 30;
   display: flex;
   align-items: stretch;
-  height: calc(56px + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
+  height: calc(56px + env(safe-area-inset-bottom, 0px));
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   background: #fff;
   border-top: 1px solid var(--yj-line);
+  -webkit-backdrop-filter: saturate(180%) blur(8px);
   backdrop-filter: saturate(180%) blur(8px);
 }
 
@@ -581,9 +600,10 @@ html.yj-mobile #root {
   right: 0;
   bottom: calc(56px + env(safe-area-inset-bottom));
   z-index: 25;
-  padding: 10px 12px;
+  padding: 10px calc(12px + env(safe-area-inset-right, 0px)) 10px calc(12px + env(safe-area-inset-left, 0px));
   background: rgba(255, 255, 255, 0.97);
   border-top: 1px solid var(--yj-line);
+  -webkit-backdrop-filter: saturate(180%) blur(8px);
   backdrop-filter: saturate(180%) blur(8px);
 }
 
@@ -1009,8 +1029,13 @@ html.yj-mobile #root {
 
 /* 答题路由下外壳让位：不需要底部 Tab，也不需要页面内边距 */
 .m-shell.m-shell-exam {
+  /* 100vh / --yj-vh 给不支持 dvh 的旧版 iOS / 鸿蒙 WebView 兜底，支持 dvh 的机型优先 100dvh */
+  height: 100vh;
+  height: var(--yj-vh, 100vh);
   height: 100dvh;
   min-height: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: border-box;
   overflow: hidden;
 }
 
@@ -1373,6 +1398,7 @@ html.yj-mobile #root {
   padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   background: rgba(255, 255, 255, 0.97);
   border-top: 1px solid var(--yj-line);
+  -webkit-backdrop-filter: saturate(180%) blur(8px);
   backdrop-filter: saturate(180%) blur(8px);
 }
 
@@ -1548,6 +1574,8 @@ html.yj-mobile #root {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  height: 100vh;
+  height: var(--yj-vh, 100vh);
   height: 100dvh;
   padding: 24px 22px;
   text-align: center;

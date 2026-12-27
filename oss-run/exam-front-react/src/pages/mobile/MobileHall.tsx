@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CloseOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { endpoints } from '../../api';
+import { formatDateTime } from '../../utils/format';
 import { useSyncRefresh } from '../../contexts/sync';
 import PageLoading from '../../components/PageLoading';
 import PageEmpty from '../../components/PageEmpty';
@@ -38,6 +39,9 @@ export default function MobileHall() {
   const [q, setQ] = useState('');
   const [heroIdx, setHeroIdx] = useState(0);
   const heroTrackRef = useRef<HTMLDivElement | null>(null);
+  /* 服务端时钟偏移（毫秒）：以大厅接口返回的 serverNow 为准，避免手机本地时间不准导致「未开始 / 已结束」显示错位 */
+  const serverOffsetRef = useRef(0);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   /* 服务端实时同步：管理员发布/下架试卷、题库发布或本人刷题写入后，大厅列表自动刷新 */
   useSyncRefresh(['exam.published', 'exam.status', 'bank.published', 'practice.submitted', 'wrong.submitted', 'exam.graded'], () =>
@@ -68,11 +72,32 @@ export default function MobileHall() {
       setWrongData(w.ok ? w.data : null);
       setRankData(r.ok ? r.data : null);
       setHallData(h.ok ? h.data : null);
+      if (h.ok && h.data && h.data.serverNow) {
+        const serverMs = Date.parse(h.data.serverNow);
+        if (Number.isFinite(serverMs)) serverOffsetRef.current = serverMs - Date.now();
+      }
+      setNowTick(Date.now());
     });
     return () => {
       alive = false;
     };
   }, [reloadKey]);
+
+  /* 每 10 秒刷新一次时钟：到开始时间自动变「进行中」，到截止时间自动变「已结束」 */
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  /** 按管理员设置的开始 / 截止时间计算考试阶段（与后端 unlockState 口径一致） */
+  const examPhaseOf = (ex: any): 'upcoming' | 'ongoing' | 'ended' => {
+    const nowMs = nowTick + serverOffsetRef.current;
+    const startMs = ex && ex.startAt ? new Date(ex.startAt).getTime() : NaN;
+    const endMs = ex && ex.endAt ? new Date(ex.endAt).getTime() : NaN;
+    if (Number.isFinite(startMs) && nowMs < startMs) return 'upcoming';
+    if (Number.isFinite(endMs) && nowMs > endMs) return 'ended';
+    return 'ongoing';
+  };
 
   const courses: any[] = useMemo(() => bankData?.courses || [], [bankData]);
   const activeCourse = useMemo(
@@ -107,6 +132,8 @@ export default function MobileHall() {
             duration: firstWithExam.examDuration || null,
             questionCount: null,
             totalScore: null,
+            startAt: firstWithExam.examStartAt || null,
+            endAt: firstWithExam.examEndAt || null,
             ongoingAttemptId: null
           }
         ];
@@ -231,7 +258,7 @@ export default function MobileHall() {
       {/* 顶栏：课程大字 Tab + 反馈问题 + 胶囊搜索 */}
       <div className="zm-top">
         <div className="zm-top-row">
-          <div className="zm-tabs" role="tablist" aria-label="课程切换">
+          <div className="zm-tabs" data-swipe-tabs role="tablist" aria-label="课程切换">
             {courses.map((c) => (
               <button
                 key={c.id}
@@ -286,6 +313,8 @@ export default function MobileHall() {
               ]
                 .filter(Boolean)
                 .join(' · ');
+              const phase = examPhaseOf(ex);
+              const canContinue = !!ex.ongoingAttemptId && phase !== 'ended';
               return (
                 <article
                   key={ex.id || `hero-${idx}`}
@@ -294,8 +323,12 @@ export default function MobileHall() {
                   aria-label={`第 ${idx + 1} 场，共 ${heroCount} 场：${ex.title || '周考'}`}
                 >
                   <div className="zm-hero-head">
-                    {ex.ongoingAttemptId ? (
+                    {canContinue ? (
                       <span className="zm-hero-tag">考试进行中</span>
+                    ) : phase === 'upcoming' ? (
+                      <span className="zm-hero-tag zm-hero-tag-ghost">未开始</span>
+                    ) : phase === 'ended' ? (
+                      <span className="zm-hero-tag zm-hero-tag-ended">已结束</span>
                     ) : (
                       <span className="zm-hero-tag zm-hero-tag-ghost">
                         待考 {idx + 1}/{heroCount}
@@ -304,13 +337,29 @@ export default function MobileHall() {
                   </div>
                   <h2 className="hm-hero-title">{ex.title || '本周周考'}</h2>
                   {meta && <p>{meta}</p>}
+                  {(ex.startAt || ex.endAt) && (
+                    <div className="zm-hero-times">
+                      {ex.startAt ? (
+                        <span>
+                          <i>开始</i>
+                          {formatDateTime(ex.startAt)}
+                        </span>
+                      ) : null}
+                      {ex.endAt ? (
+                        <span>
+                          <i>截止</i>
+                          {formatDateTime(ex.endAt)}
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
                   <div className="zm-hero-foot">
                     <button
                       type="button"
                       className="zm-hero-btn"
-                      onClick={() => nav(ex.ongoingAttemptId ? `/answer/${ex.ongoingAttemptId}` : `/exam/${ex.id}`)}
+                      onClick={() => nav(canContinue ? `/answer/${ex.ongoingAttemptId}` : `/exam/${ex.id}`)}
                     >
-                      {ex.ongoingAttemptId ? '继续考试 →' : '查看考试详情 →'}
+                      {canContinue ? '继续考试 →' : '查看考试详情 →'}
                     </button>
                   </div>
                 </article>
@@ -503,7 +552,17 @@ export default function MobileHall() {
                   type="button"
                   className="kb-pill-btn soft hm-ch-btn"
                   aria-label={`${cta}：${ch.name}`}
-                  onClick={() => nav(`/practice/${ch.bankId}`)}
+                  onClick={() => {
+                    if (cta === '再刷一轮') {
+                      /* 再刷一轮：先清空上一轮做题痕迹再进入，从第 1 题重新开始；继续刷题则保留并恢复上次进度 */
+                      endpoints
+                        .v2PracticeResetSession(ch.bankId)
+                        .catch(() => {})
+                        .finally(() => nav(`/practice/${ch.bankId}`));
+                    } else {
+                      nav(`/practice/${ch.bankId}`);
+                    }
+                  }}
                 >
                   {cta}
                 </button>

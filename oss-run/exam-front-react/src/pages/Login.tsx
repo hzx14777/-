@@ -11,18 +11,95 @@
  * 2026-11-07 双通道登录标识：同一输入框支持「用户名」或「邮箱」两种写法，
  * 提示文案、标签、前端校验与错误提示同步调整；提交字段名、接口、会话写入、
  * 回跳处理以及其余全部交互逻辑保持原样不变。
+ *
+ * 2026-12-27 移除「统一认证登录」入口：仅保留账号密码登录表单，不再展示「或 /
+ * 统一认证登录 / 将打开系统浏览器…」区块，也不再调用系统浏览器授权流程。
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { message } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { applySessionPayload, clientCredentials, clientHeaders } from '../api/request';
-import { endpoints } from '../api';
 import { useSession } from '../contexts/session';
 import { pageIn } from '../utils/motion';
-import { openExternal } from '../native/bridge';
 import { config, aiReady, stripBase } from '../env';
-import { offlineLogin } from 'virtual:offline-bridge';
+import { offlineLogin, offlineAdoptOnlineUser } from 'virtual:offline-bridge';
 import { startAiLogin } from '../api/aiChannel';
+
+/**
+ * 混合包（离线 App + 在线同步）在线账号登录（方案 A）：
+ * 优先到在线 BFF 校验账号口令；成功后拉取完整用户资料（/api/v1/me），
+ * 通过 offlineAdoptOnlineUser 缓存为本地离线身份，再以离线兼容令牌建立会话。
+ * 返回 ok=false 时区分「账号被服务端拒绝」（rejected）与「网络不可达」（network），供回退离线演示账号判断。
+ */
+async function hybridOnlineLogin(
+  account: string,
+  password: string,
+  redirect: string
+): Promise<{ ok: true; data: any } | { ok: false; kind: 'rejected' | 'network'; message: string }> {
+  if (!aiReady) return { ok: false, kind: 'network', message: '当前构建未启用在线登录' };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const res = await fetch(`${config.aiBaseUrl}/api/v1/auth/password/login`, {
+      method: 'POST',
+      headers: clientHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      credentials: clientCredentials(),
+      body: JSON.stringify({ account, password, redirect }),
+      signal: ctrl.signal
+    });
+    const j: any = await res.json().catch(() => null);
+    if (!j || j.code !== 'OK' || !j.data?.accessToken) {
+      if (j && j.code) return { ok: false, kind: 'rejected', message: String(j.message || '账号或密码不正确') };
+      return { ok: false, kind: 'network', message: '在线登录服务暂不可用' };
+    }
+    const onlineToken = String(j.data.accessToken);
+    /* 取完整资料（姓名、账号、班级、权限等）；失败时退回登录响应里的基础用户信息 */
+    let profile: any = null;
+    try {
+      const ctrl2 = new AbortController();
+      const timer2 = setTimeout(() => ctrl2.abort(), 4000);
+      try {
+        const meRes = await fetch(`${config.aiBaseUrl}/api/v1/me`, {
+          method: 'GET',
+          headers: clientHeaders({ Authorization: `Bearer ${onlineToken}`, Accept: 'application/json' }),
+          credentials: clientCredentials(),
+          signal: ctrl2.signal
+        });
+        const mj: any = await meRes.json().catch(() => null);
+        if (mj && mj.code === 'OK' && mj.data) profile = mj.data;
+      } finally {
+        clearTimeout(timer2);
+      }
+    } catch {
+      /* 资料接口失败不阻断登录，用登录响应兜底 */
+    }
+    if (!profile) {
+      const u = j.data.user || {};
+      profile = {
+        userId: u.userId,
+        studentNo: u.studentNo,
+        realName: u.realName,
+        roles: u.roles,
+        permissions: u.permissions,
+        classId: u.classId,
+        account
+      };
+    }
+    const localUser = offlineAdoptOnlineUser(account, password, profile);
+    return {
+      ok: true,
+      data: {
+        accessToken: `offline_${localUser.id}`,
+        user: localUser,
+        redirect: String(j.data.redirect || redirect || '/hall')
+      }
+    };
+  } catch {
+    return { ok: false, kind: 'network', message: '无法连接服务器' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** 邮箱通道识别：含 @ 即按邮箱校验；用户名通道保持原有宽松规则（学号 / 工号 / 管理员账号均可） */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -53,7 +130,6 @@ export default function Login() {
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [ssoBusy, setSsoBusy] = useState(false);
   const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -90,8 +166,32 @@ export default function Login() {
     try {
       let j: any;
       if (config.offlineDemo) {
-        /* 离线演示模式：账号校验与令牌签发全部在本地完成（内置演示账号，无需联网） */
-        j = await offlineLogin(loginId, password, redirect);
+        /*
+         * 混合包（离线数据 + 在线同步）：先走在线账号校验（管理员创建的学员 / 教师账号统一在服务端），
+         * 成功后把用户资料缓存为本地离线身份；仅在线不可达或内置演示账号在服务端不存在时，回退本地离线登录。
+         */
+        const online = await hybridOnlineLogin(loginId, password, redirect);
+        if (online.ok) {
+          j = { code: 'OK', data: online.data };
+        } else {
+          const local = await offlineLogin(loginId, password, redirect);
+          if (local && local.code === 'OK') {
+            j = local;
+          } else {
+            const offlineMsg = String(local?.message || '');
+            /* 本机已存在的离线账号密码错误时，优先提示本地原因；否则展示服务端校验结果 */
+            const localPwdWrong = offlineMsg.includes('密码不正确');
+            const message =
+              online.kind === 'rejected'
+                ? localPwdWrong
+                  ? offlineMsg
+                  : online.message
+                : localPwdWrong
+                  ? offlineMsg
+                  : '无法连接服务器，且本机未找到该离线账号；请检查网络后重试（离线仅支持本机已有账号）';
+            j = { code: 'AUTH_REQUIRED', message, data: null };
+          }
+        }
       } else {
         /* 登录与后续判分、报告均以服务端为准 */
         const res = await fetch(`${config.apiBaseUrl}/api/v1/auth/password/login`, {
@@ -137,33 +237,6 @@ export default function Login() {
     }
   };
 
-  /**
-   * 统一认证登录（P1-10 App 回跳协议）
-   * 壳形态：向 BFF 取 platform=app 的授权地址（redirect_uri 为 YJ_SSO_APP_REDIRECTS 白名单内的自定义 scheme），
-   * 用系统浏览器打开（桥 openExternal）——学校认证中心 / 谷歌等 IdP 都需要系统级浏览器，WebView 内不可完成；
-   * 授权完成后认证中心 302 到 cn.edu.jy.exam://sso/callback?code&state，原生壳回传 openUrl 事件，
-   * 由 App 的 useNativeDeepLink 落到 /sso/callback 完成换票（见 SsoCallback.tsx）。
-   * Web 形态不渲染本入口（保持现有账号登录基线，避免 Web UI 回归）。
-   */
-  const goSso = async () => {
-    if (ssoBusy || busy) return;
-    setErr('');
-    setSsoBusy(true);
-    try {
-      const r: any = await endpoints.ssoUrl(redirect || '/hall', false, 'app');
-      const url = String(r?.authorizeUrl || '');
-      if (!/^https?:\/\//i.test(url)) throw new Error('未获取到统一认证地址，请稍后重试');
-      const opened = await openExternal(url);
-      if (!opened) {
-        setErr('无法打开系统浏览器完成统一认证，请检查系统设置后重试，或使用账号密码登录');
-      }
-    } catch (ex: unknown) {
-      setErr((ex as Error)?.message || '统一认证登录失败，请稍后重试');
-    } finally {
-      setSsoBusy(false);
-    }
-  };
-
   return (
     <div className="gh-login" ref={ref}>
       <div className="gh-box">
@@ -203,22 +276,10 @@ export default function Login() {
             onChange={(e) => setPassword(e.target.value)}
             placeholder="请输入登录密码"
           />
-          <button type="submit" className="gh-signin" disabled={busy || ssoBusy}>
+          <button type="submit" className="gh-signin" disabled={busy}>
             {busy ? '正在登录…' : '登 录'}
           </button>
         </form>
-
-        {config.shell && !config.offlineDemo && (
-          <>
-            <div className="gh-or" aria-hidden="true">
-              <span>或</span>
-            </div>
-            <button type="button" className="gh-sso" onClick={goSso} disabled={ssoBusy || busy}>
-              {ssoBusy ? '正在打开系统浏览器…' : '统一认证登录'}
-            </button>
-            <p className="gh-sso-tip">将打开系统浏览器完成学校统一身份认证，完成后自动返回应用</p>
-          </>
-        )}
 
         <p className="gh-foot">
           {config.offlineDemo ? (

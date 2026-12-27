@@ -27,6 +27,7 @@ export default function Result() {
   const { attemptId } = useParams();
   const [d, setD] = useState<any>(null);
   const [onlyWrong, setOnlyWrong] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const nav = useNavigate();
   const ringRef = useRef<HTMLDivElement>(null);
 
@@ -45,7 +46,23 @@ export default function Result() {
       }
     }, 5000);
     return () => clearInterval(t);
-  }, [attemptId]);
+  }, [attemptId, reloadKey]);
+
+  /* 答案未开放时，在考试结束时间到达后自动刷新，放开标准答案与解析 */
+  useEffect(() => {
+    if (!d || !d.answersLocked) return;
+    const releaseAt = d.answerReleaseAt || d.endAt;
+    if (!releaseAt) return;
+    const endMs = new Date(releaseAt).getTime();
+    if (!Number.isFinite(endMs)) return;
+    const delay = endMs - Date.now() + 500;
+    if (delay <= 0) {
+      setReloadKey((k) => k + 1);
+      return;
+    }
+    const timer = window.setTimeout(() => setReloadKey((k) => k + 1), Math.min(delay, 2147483000));
+    return () => window.clearTimeout(timer);
+  }, [d, reloadKey]);
 
   useEffect(() => {
     if (d?.status === 'graded') panelIn(ringRef.current);
@@ -106,7 +123,7 @@ export default function Result() {
         </Section>
       )}
 
-      {!graded && <AiGradingPanel attempt={d} />}
+      {!graded && !d.answersLocked && <AiGradingPanel attempt={d} />}
 
       {/* ---------- 结论区 ---------- */}
       <div className="yj-section yj-result-hero">
@@ -157,16 +174,11 @@ export default function Result() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-            {/* 教师端只查看成绩：错题本/再考一次是学员作答链路，对其隐藏；返回考试改为查看考试情况 */}
+            {/* 教师端只查看成绩：错题本是学员作答链路，对其隐藏；交卷后仅见分数，答案考试结束后开放，每人限作答一次 */}
             {!isTeacher && <Button icon={<BookOutlined />} onClick={() => nav('/wrong')}>错题本</Button>}
-            <Button icon={<ArrowRightOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
+            <Button type="primary" icon={<ArrowRightOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
               {isTeacher ? '查看考试情况' : '返回考试'}
             </Button>
-            {!isTeacher && (
-              <Button type="primary" icon={<ReloadOutlined />} onClick={() => nav(`/exam/${d.examId}`)}>
-                再考一次
-              </Button>
-            )}
           </div>
         </div>
       </div>
@@ -206,20 +218,26 @@ export default function Result() {
         </Section>
       )}
 
-      {graded && <AiGradingPanel attempt={d} />}
+      {graded && !d.answersLocked && <AiGradingPanel attempt={d} />}
 
       {/* ---------- 逐题回顾 ---------- */}
       <Section
-        title={`逐题回顾 · ${details.length} 题`}
+        title={d.answersLocked ? '逐题回顾 · 暂未开放' : `逐题回顾 · ${details.length} 题`}
         extra={
-          <div style={{ display: 'flex', gap: 6 }}>
-            <div className={`yj-chip${!onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(false)}>全部</div>
-            <div className={`yj-chip${onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(true)}>只看错题 {wrongCount}</div>
-          </div>
+          !d.answersLocked && (
+            <div style={{ display: 'flex', gap: 6 }}>
+              <div className={`yj-chip${!onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(false)}>全部</div>
+              <div className={`yj-chip${onlyWrong ? ' on' : ''}`} onClick={() => setOnlyWrong(true)}>只看错题 {wrongCount}</div>
+            </div>
+          )
         }
       >
         {d.answersLocked ? (
-          <Typography.Text type="secondary">本卷设置为成绩生效后可见解析，请稍后回来查看。</Typography.Text>
+          <Typography.Text type="secondary">
+            交卷后可立即查看分数，标准答案与解析将于本场考试结束
+            {d.answerReleaseAt || d.endAt ? `（${formatDateTime(d.answerReleaseAt || d.endAt)}）` : ''}
+            后自动开放，到点本页会自动刷新。
+          </Typography.Text>
         ) : details.length === 0 ? (
           <div style={{ padding: '18px 0', textAlign: 'center', fontSize: 12.5, color: '#8A97A8' }}>
             本次没有错题，全部答对。
@@ -278,7 +296,7 @@ export default function Result() {
           </div>
         )}
         <div style={{ borderTop: '1px solid #F2F5FA', marginTop: 10, paddingTop: 9, fontSize: 11, color: '#8A97A8', display: 'flex', alignItems: 'center', gap: 5 }}>
-          <DownOutlined style={{ fontSize: 10 }} /> 正确答案与解析在成绩生效后开放，若答案有异议请联系任课教师
+          <DownOutlined style={{ fontSize: 10 }} /> 正确答案与解析在本场考试结束后开放，若答案有异议请联系任课教师
         </div>
       </Section>
     </PageContainer>

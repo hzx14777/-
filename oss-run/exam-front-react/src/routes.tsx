@@ -19,7 +19,8 @@ import {
   TeamOutlined,
   TrophyOutlined,
   AlertOutlined,
-  BarChartOutlined
+  BarChartOutlined,
+  UserAddOutlined
 } from '@ant-design/icons';
 
 import Hall from './pages/Hall';
@@ -58,6 +59,8 @@ import MobileWorkbench from './pages/mobile/MobileWorkbench';
 import MobileDocLib from './pages/mobile/MobileDocLib';
 /* 账户导入移动端变体（第四批）：手机可独立完成选文件/粘贴 → 预检 → 导入 → 重试 */
 import MobileAccountsImport from './pages/mobile/MobileAccountsImport';
+/* 管理员端创建学员 / 教师账号（姓名 → 账号 → 所在班级；教师可挂多个班级） */
+import MobileAccountCreate from './pages/mobile/MobileAccountCreate';
 /* V2 三端核心移动端页面：刷题、排行榜与解析报告、AI异常分析与埋点、教师学情与通知 */
 import MobilePractice from './pages/mobile/MobilePractice';
 import MobileLeaderboard from './pages/mobile/MobileLeaderboard';
@@ -204,6 +207,8 @@ export const ROUTES: AppRouteConfig[] = [
   { path: '/audit', element: <Audit />, perm: 'audit:read', menu: { label: '审计与事件', icon: <FileSearchOutlined />, group: 'manage' } },
   /* 账户导入：批量建号/改号，权限点与「查看账号」分开（user:manage ≠ user:read） */
   { path: '/accounts/import', element: <AccountsImport />, mobile: <MobileAccountsImport />, perm: 'user:manage', menu: { label: '账户导入', icon: <TeamOutlined />, group: 'manage' } },
+  /* 创建学员 / 教师账号：管理员端不另设班级；学员默认与管理员同班，教师可挂多个班级 */
+  { path: '/accounts/create', element: <MobileAccountCreate />, mobile: <MobileAccountCreate />, perm: 'user:manage', roles: ['admin'], menu: { label: '创建账号', icon: <UserAddOutlined />, group: 'manage' } },
   /* 详情类页面：不在菜单展示，直接访问仍需权限点（§16.1 改地址无法绕过） */
   { path: '/exam/:examId', element: <ExamDetail />, mobile: <MobileExamDetail />, perm: 'exam:read', parent: '/hall' },
   /* 答题页：移动端提供完整作答变体，接口、答案结构、判分与计时口径与 PC 完全一致。

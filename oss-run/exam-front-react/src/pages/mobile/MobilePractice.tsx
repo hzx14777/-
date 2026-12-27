@@ -4,8 +4,10 @@
  * - 允许用户多次重新选择，但仅以第一次选择向服务端提交并计入成绩与错题本
  * - 选错时触发动态震动动画 + 手机物理震动提醒
  * - 底部超星学习通式对称三段栏：上一题 | 答题卡 | 下一题（末题变提交）
+ * - 退出保留刷题进度：每次作答 / 切题都会把所在题目与作答痕迹保存到服务端，
+ *   再次点击「继续刷题」时直接回到退出前的那道题，之前做过的题保留选项判定与解析
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as AntApp, Drawer } from 'antd';
 import {
   AppstoreOutlined,
@@ -22,12 +24,16 @@ import PageEmpty from '../../components/PageEmpty';
 import PageError from '../../components/PageError';
 import { StatusTag } from '../../components';
 
+/** 会话快照防抖保存间隔：拖拽式连续切题 / 连续输入作答要点时合并写入 */
+const SESSION_SAVE_DEBOUNCE = 250;
+
 export default function MobilePractice() {
   const { bankId } = useParams();
   const nav = useNavigate();
   const { message } = AntApp.useApp();
 
   const [data, setData] = useState<any>(null);
+  const [hydrated, setHydrated] = useState(false);
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, any>>({});
   /** 仅记录每道题第一次提交的官方判定结果（用于错题与成绩口径，同时缓存参考答案） */
@@ -41,20 +47,83 @@ export default function MobilePractice() {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  /** 恢复上次进度时的顶部提示（无历史痕迹时为 null） */
+  const [resumeInfo, setResumeInfo] = useState<{ done: number; at: number } | null>(null);
+
+  /** 最新页面状态快照：卸载 / 切后台时读取，确保保存的是当前所在题目与最新作答 */
+  const stateRef = useRef<{
+    bankId: string;
+    idx: number;
+    questionId: string;
+    answers: Record<string, any>;
+  }>({ bankId: '', idx: 0, questionId: '', answers: {} });
+  const hydratedRef = useRef(false);
+  /** 所有刷题写请求串行执行：作答上报与会话保存按用户动作顺序到达服务端，避免旧位置覆盖新位置 */
+  const writeChainRef = useRef<Promise<any>>(Promise.resolve());
+
+  const chainWrite = useCallback((fn: () => Promise<any>): Promise<any> => {
+    const next = writeChainRef.current.catch(() => undefined).then(fn);
+    writeChainRef.current = next.catch(() => undefined);
+    return next;
+  }, []);
 
   useEffect(() => {
     if (!bankId) return;
     let alive = true;
     setLoadError(false);
+    setResumeInfo(null);
+    setHydrated(false);
+    hydratedRef.current = false;
+    setData(null);
     endpoints
       .v2BankQuestions(bankId, 50)
       .then((r: any) => {
         if (!alive) return;
+        const qs: any[] = Array.isArray(r?.questions) ? r.questions : [];
+        const qidSet = new Set<string>(qs.map((q: any) => q.id));
+        const pg: any = r?.progress || {};
+
+        /* 还原最新作答（含多选已勾选 / 简答草稿） */
+        const nextAnswers: Record<string, any> = {};
+        if (pg.answers && typeof pg.answers === 'object' && !Array.isArray(pg.answers)) {
+          Object.keys(pg.answers).forEach((qid) => {
+            if (qidSet.has(qid)) nextAnswers[qid] = pg.answers[qid];
+          });
+        }
+
+        /* 还原首次判定与最新判定：用于选项红/绿高亮、结果条与解析、答题卡已做统计 */
+        const nextFirst: Record<string, any> = {};
+        const nextLatest: Record<string, boolean> = {};
+        if (pg.results && typeof pg.results === 'object' && !Array.isArray(pg.results)) {
+          Object.keys(pg.results).forEach((qid) => {
+            if (!qidSet.has(qid)) return;
+            const rr = pg.results[qid] || {};
+            nextFirst[qid] = { correct: !!rr.correct, answer: rr.answer, analysis: rr.analysis || '' };
+            nextLatest[qid] = rr.latestCorrect !== undefined ? !!rr.latestCorrect : !!rr.correct;
+          });
+        }
+
+        /* 还原退出前所在题目：优先按题目 ID 定位（题单调整也能落回原题），否则用保存的下标 */
+        let nextIdx = 0;
+        const savedId = typeof pg.lastQuestionId === 'string' ? pg.lastQuestionId : '';
+        const byId = savedId ? qs.findIndex((q: any) => q.id === savedId) : -1;
+        if (byId >= 0) nextIdx = byId;
+        else if (Number.isInteger(pg.lastIndex)) {
+          nextIdx = Math.max(0, Math.min(Math.max(0, qs.length - 1), pg.lastIndex));
+        }
+
         setData(r);
-        setIdx(0);
-        setAnswers({});
-        setFirstResults({});
-        setLatestCorrect({});
+        setIdx(nextIdx);
+        setAnswers(nextAnswers);
+        setFirstResults(nextFirst);
+        setLatestCorrect(nextLatest);
+        setChecking({});
+        setShakeKey('');
+        setSheetOpen(false);
+        const doneCount = Object.keys(nextFirst).length;
+        setResumeInfo(doneCount > 0 ? { done: doneCount, at: nextIdx } : null);
+        hydratedRef.current = true;
+        setHydrated(true);
       })
       .catch(() => {
         if (alive) setLoadError(true);
@@ -63,6 +132,71 @@ export default function MobilePractice() {
       alive = false;
     };
   }, [bankId, reloadKey]);
+
+  const rawList: any[] = Array.isArray(data?.questions) ? data.questions : [];
+  const safeIdx = rawList.length ? Math.max(0, Math.min(idx, rawList.length - 1)) : 0;
+  const curQuestionId: string = rawList[safeIdx]?.id || '';
+
+  /* 每次渲染同步最新状态快照（退出 / 切后台 / 卸载时使用） */
+  stateRef.current = {
+    bankId: data ? data.bankId || bankId || '' : '',
+    idx: safeIdx,
+    questionId: curQuestionId,
+    answers
+  };
+
+  /**
+   * 退出刷题页 / 切到后台时立即保存当前题目与作答快照（keepalive 保证页面卸载也能送达）。
+   * immediate=true 用于 pagehide（页面即将销毁，必须立刻发出）；其余场景排入写队列，
+   * 保证「重选核对」等前序请求先落库，再保存最新位置与选择，避免乱序。
+   */
+  const flushSession = useCallback(
+    (immediate = false) => {
+      const st = stateRef.current;
+      if (!st.bankId || !hydratedRef.current) return;
+      const payload = {
+        lastQuestionId: st.questionId,
+        lastIndex: st.idx,
+        answers: st.answers,
+        clientAt: Date.now()
+      };
+      const send = () =>
+        endpoints.v2PracticeSaveSession(st.bankId, payload, { keepalive: true }).catch(() => {});
+      if (immediate) send();
+      else chainWrite(send).catch(() => {});
+    },
+    [chainWrite]
+  );
+
+  /* 切题 / 改答案后防抖保存会话：即使直接关闭浏览器或手机杀进程，也能从最近一道题恢复 */
+  useEffect(() => {
+    if (!hydrated || !data || !bankId) return;
+    const snapshot = {
+      lastQuestionId: curQuestionId,
+      lastIndex: safeIdx,
+      answers,
+      clientAt: Date.now()
+    };
+    const timer = window.setTimeout(() => {
+      chainWrite(() => endpoints.v2PracticeSaveSession(bankId, snapshot)).catch(() => {});
+    }, SESSION_SAVE_DEBOUNCE);
+    return () => window.clearTimeout(timer);
+  }, [hydrated, data, bankId, safeIdx, curQuestionId, answers, chainWrite]);
+
+  /* 页面隐藏（切后台 / 锁屏）、pagehide 与路由卸载（点击返回）时立即兜底保存一次 */
+  useEffect(() => {
+    const onPageHide = () => flushSession(true);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushSession();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flushSession();
+    };
+  }, [flushSession]);
 
   if (!data) {
     if (loadError) {
@@ -80,7 +214,7 @@ export default function MobilePractice() {
     return <PageLoading tip="正在加载题库题目…" minHeight={280} />;
   }
 
-  const list: any[] = data.questions || [];
+  const list: any[] = rawList;
   if (!list.length) {
     return (
       <div className="m-card" style={{ padding: '28px 16px' }}>
@@ -89,8 +223,8 @@ export default function MobilePractice() {
     );
   }
 
-  const cur = list[Math.min(idx, list.length - 1)];
-  const isLast = idx === list.length - 1;
+  const cur = list[safeIdx];
+  const isLast = safeIdx === list.length - 1;
   const isMulti = cur.type === 'multiple';
   const isEssay = cur.type === 'essay' || cur.type === 'short';
   const selected = answers[cur.id];
@@ -120,19 +254,25 @@ export default function MobilePractice() {
 
   /** 重选后的判定只向服务端请求，客户端不保存正确答案、不本地比对 */
   const checkAnswer = async (ans: any, optForShake = '') => {
-    setChecking((prev) => ({ ...prev, [cur.id]: true }));
+    const qid = cur.id;
+    const pos = safeIdx;
+    setChecking((prev) => ({ ...prev, [qid]: true }));
     try {
-      const r = await endpoints.v2PracticeSubmit(bankId!, {
-        questionId: cur.id,
-        answer: ans,
-        checkOnly: true
-      });
-      setLatestCorrect((prev) => ({ ...prev, [cur.id]: !!r.correct }));
+      const r = await chainWrite(() =>
+        endpoints.v2PracticeSubmit(bankId!, {
+          questionId: qid,
+          answer: ans,
+          checkOnly: true,
+          index: pos,
+          clientAt: Date.now()
+        })
+      );
+      setLatestCorrect((prev) => ({ ...prev, [qid]: !!r.correct }));
       if (!r.correct) triggerWrongShake(optForShake);
     } catch {
       /* 判定失败时保留上一次服务端结果，不本地推断正确与否 */
     } finally {
-      setChecking((prev) => ({ ...prev, [cur.id]: false }));
+      setChecking((prev) => ({ ...prev, [qid]: false }));
     }
   };
 
@@ -142,13 +282,22 @@ export default function MobilePractice() {
 
     // 首次作答：上报服务端并计入成绩与错题本
     if (!firstRes) {
+      const qid = cur.id;
+      const pos = safeIdx;
       setBusy(true);
       try {
-        const r = await endpoints.v2PracticeSubmit(bankId!, { questionId: cur.id, answer: ans });
-        setFirstResults((prev) => ({ ...prev, [cur.id]: r }));
-        setLatestCorrect((prev) => ({ ...prev, [cur.id]: !!r.correct }));
+        const r = await chainWrite(() =>
+          endpoints.v2PracticeSubmit(bankId!, {
+            questionId: qid,
+            answer: ans,
+            index: pos,
+            clientAt: Date.now()
+          })
+        );
+        setFirstResults((prev) => ({ ...prev, [qid]: r }));
+        setLatestCorrect((prev) => ({ ...prev, [qid]: !!r.correct }));
         if (!r.correct) triggerWrongShake(optForShake);
-        endpoints.v2TrackEvent({ type: 'bank_practice', bankId, questionId: cur.id }).catch(() => {});
+        endpoints.v2TrackEvent({ type: 'bank_practice', bankId, questionId: qid }).catch(() => {});
       } finally {
         setBusy(false);
       }
@@ -193,12 +342,37 @@ export default function MobilePractice() {
         <div className="kb-flash-progress">
           <span style={{ fontWeight: 700, color: '#111827' }}>{data.bankTitle}</span>
           <span>
-            <b style={{ color: '#1677ff' }}>{idx + 1}</b> / {list.length}
+            <b style={{ color: '#1677ff' }}>{safeIdx + 1}</b> / {list.length}
           </span>
         </div>
         <div className="kb-flash-bar">
-          <i style={{ width: `${Math.round(((idx + 1) / list.length) * 100)}%` }} />
+          <i style={{ width: `${Math.round(((safeIdx + 1) / list.length) * 100)}%` }} />
         </div>
+
+        {resumeInfo && (
+          <div
+            role="status"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              marginBottom: 10,
+              padding: '6px 10px',
+              borderRadius: 8,
+              background: '#eff6ff',
+              color: '#1657d6',
+              fontSize: 12.5,
+              fontWeight: 600,
+              lineHeight: 1.45
+            }}
+          >
+            <CheckCircleFilled style={{ fontSize: 13 }} />
+            <span>
+              已恢复上次刷题进度：已做 {resumeInfo.done} 题并保留做题痕迹
+              {safeIdx === resumeInfo.at ? `，从第 ${resumeInfo.at + 1} 题继续` : ''}
+            </span>
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
           <StatusTag kind="questionType" value={cur.type} />
@@ -345,10 +519,10 @@ export default function MobilePractice() {
       >
         <button
           type="button"
-          disabled={idx === 0}
+          disabled={safeIdx === 0}
           onClick={() => setIdx((i) => Math.max(0, i - 1))}
           className="kb-pill-btn gray"
-          style={{ height: 42, justifyContent: 'center', fontSize: 14, opacity: idx === 0 ? 0.45 : 1 }}
+          style={{ height: 42, justifyContent: 'center', fontSize: 14, opacity: safeIdx === 0 ? 0.45 : 1 }}
         >
           <LeftOutlined />
           <span>上一题</span>
@@ -374,7 +548,7 @@ export default function MobilePractice() {
         >
           <AppstoreOutlined style={{ fontSize: 16, color: '#1677ff', marginBottom: 1 }} />
           <span>
-            答题卡 {idx + 1}/{list.length}
+            答题卡 {safeIdx + 1}/{list.length}
           </span>
         </button>
 
@@ -401,7 +575,7 @@ export default function MobilePractice() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
           {list.map((q, i) => {
             const res = firstResults[q.id];
-            const isCur = i === idx;
+            const isCur = i === safeIdx;
             let bg = '#f5f7fa';
             let color = '#4b5563';
             let border = '#e5ebf3';
