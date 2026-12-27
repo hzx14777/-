@@ -1422,7 +1422,7 @@ export default function MobileWorkbench() {
                 options={banks.map((b) => ({
                   value: b.id,
                   label: b.title,
-                  desc: `${b.questionCount ?? 0} 题`
+                  desc: `${b.planTitle ? `${b.planTitle} · ` : ''}${b.questionCount ?? 0} 题`
                 }))}
               />
             </div>

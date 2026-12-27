@@ -240,7 +240,9 @@ async function bootServer({ port, dataDir, extraEnv = {}, useLocalDeepSeek = fal
   }
   const data = (r) => (r.json && r.json.data) || {};
   async function login(account) {
-    const r = await req('POST', '/api/v1/auth/password/login', { body: { account, password: '123456' } });
+    /* 种子账号已改为强口令（YJ_TEST_PASSWORD / YJ_ADMIN_PASSWORD 注入）；默认仍兼容旧的 123456 */
+    const password = process.env.YJ_VERIFY_PASSWORD || '123456';
+    const r = await req('POST', '/api/v1/auth/password/login', { body: { account, password } });
     const token = data(r).accessToken;
     assert.ok(token, `登录失败 ${account}: ${r.text.slice(0, 200)}`);
     return token;

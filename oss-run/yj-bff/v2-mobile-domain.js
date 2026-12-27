@@ -1172,11 +1172,50 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
     const passRate = 0.6;
     const passLine = round1(totalScore * passRate);
     const duration = Number(examMeta.duration) || 20;
+    /* 主库 DB.questions 以题号为主键；若主库已有同题号但题面不同的题（历史方案 / 其它方案），
+     * 不能直接复用旧题，否则学生开考快照会取到旧题面。此类题为主库单独分配唯一题号，
+     * v2 题库侧仍按原题号引用，两边内容保持一致。 */
+    const dbQidOf = new Map();
+    const sameQuestion = (a, b) =>
+      String(a.type || '') === String(b.type || '') &&
+      String(a.stem || '') === String(b.stem || '') &&
+      JSON.stringify(a.answer ?? null) === JSON.stringify(b.answer ?? null) &&
+      JSON.stringify(a.options || []) === JSON.stringify(b.options || []);
+    const bankToken = String(examMeta.bankId || examMeta.id || 'v2').replace(/^bank_/, '').replace(/[^\w-]/g, '').toUpperCase();
     if (Array.isArray(DB.questions)) {
       questions.forEach((q) => {
-        if (!DB.questions.some((x) => x.id === q.id)) {
+        const rawId = String(q.id);
+        const exist = DB.questions.find((x) => x.id === rawId);
+        if (!exist) {
           DB.questions.push({
-            id: q.id,
+            id: rawId,
+            type: q.type,
+            stem: q.stem,
+            options: q.options || [],
+            answer: q.answer,
+            analysis: q.analysis || '',
+            difficulty: 'medium',
+            kp: [examMeta.chapterId || 'kp_v2'],
+            chapterId: examMeta.chapterId || 'ch_v2',
+            courseId: examMeta.courseId || 'course_websec',
+            status: 'published'
+          });
+          dbQidOf.set(rawId, rawId);
+          return;
+        }
+        if (sameQuestion(exist, q)) {
+          dbQidOf.set(rawId, rawId);
+          return;
+        }
+        let alt = `${rawId}-${bankToken}`;
+        let n = 1;
+        while (DB.questions.some((x) => x.id === alt && !sameQuestion(x, q))) {
+          n += 1;
+          alt = `${rawId}-${bankToken}-${n}`;
+        }
+        if (!DB.questions.some((x) => x.id === alt)) {
+          DB.questions.push({
+            id: alt,
             type: q.type,
             stem: q.stem,
             options: q.options || [],
@@ -1189,10 +1228,11 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
             status: 'published'
           });
         }
+        dbQidOf.set(rawId, alt);
       });
     }
     const items = questions.map((q) => ({
-      qid: q.id,
+      qid: dbQidOf.get(String(q.id)) || q.id,
       score: scoreOfQuestion(q, examMeta.unitScores, examMeta.questionDifficulty),
       groupId
     }));
@@ -2199,23 +2239,30 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
       const exams = s.leaderboard.filter((r) => r.userId === targetStu.userId);
       const anoms = s.anomalies.filter((a) => a.studentId === targetStu.userId);
       const advice = targetStu.anomalyCount > 0
-        ? `建议尽快找${targetStu.realName}谈话核实异常作答原因，并要求先完成对应周次题库基础练习再补考。`
+        ? `建议 **尽快约谈核实** 异常作答原因，并要求先完成对应周次题库基础练习再补考。`
         : targetStu.wrongOverdue > 0
-          ? `该学员基础尚可，但有 ${targetStu.wrongOverdue} 道错题逾期未订正，建议提醒其本周内清空错题。`
-          : `${targetStu.realName}近期刷题与周考表现稳定，可鼓励其挑战高阶攻防章节并分享学习方法。`;
+          ? `基础尚可，但有 **${targetStu.wrongOverdue} 道错题逾期未订正**，建议提醒本周内清空错题。`
+          : `近期表现稳定，可 **鼓励挑战高阶章节** 并分享学习方法。`;
+      const avgText = targetStu.avgExamScore !== null ? `${targetStu.avgExamScore} 分` : '暂无';
       return {
         mode: 'student',
         title: `${targetStu.realName}（${targetStu.studentNo}）学情诊断`,
-        summary: `${targetStu.realName}当前题库完成率 ${targetStu.bankRate}%（已刷 ${targetStu.bankDone} 题，正确率 ${targetStu.bankAccuracy}%），已参加 ${exams.length} 场周考，平均分 ${targetStu.avgExamScore ?? '暂无'} 分；待重写错题 ${targetStu.wrongPending} 道，逾期 ${targetStu.wrongOverdue} 道，异常记录 ${anoms.length} 条。`,
+        summary: [
+          `**题库进度 ${targetStu.bankRate}%**：已刷 ${targetStu.bankDone} 题，正确率 ${targetStu.bankAccuracy}%。`,
+          exams.length
+            ? `**周考均分 ${avgText}**：已参加 ${exams.length} 场周考。`
+            : `**尚未参加周考**：暂无周考成绩。`,
+          `**错题与异常**：待重写 ${targetStu.wrongPending} 道、逾期 ${targetStu.wrongOverdue} 道，异常记录 ${anoms.length} 条。`
+        ].join('\n'),
         metrics: [
           { label: '题库进度', value: `${targetStu.bankRate}%` },
           { label: '周考均分', value: targetStu.avgExamScore !== null ? `${targetStu.avgExamScore}分` : '暂无' },
           { label: '错题逾期', value: `${targetStu.wrongOverdue}道` },
           { label: '异常记录', value: `${anoms.length}条` }
         ],
-        highlights: anoms.length ? anoms.map((a) => `【${a.examTitle}】${a.aiSummary}`) : exams.map((e) => {
+        highlights: anoms.length ? anoms.map((a) => `**${a.examTitle}**：${a.aiSummary}`) : exams.map((e) => {
           const ex = s.boundExams.find((x) => x.id === e.examId);
-          return `【${ex ? ex.title : '周考'}】得分 ${e.score} 分，用时 ${Math.round(e.durationSec / 60)} 分钟`;
+          return `**${ex ? ex.title : '周考'}**：得分 ${e.score} 分，用时 ${Math.round(e.durationSec / 60)} 分钟`;
         }),
         advice,
         studentId: targetStu.userId
@@ -2224,18 +2271,25 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
 
     if (/异常|作弊|风险|切屏/.test(q)) {
       const activeAnoms = s.anomalies.filter((a) => a.status !== 'dismissed');
+      const highRisk = activeAnoms.filter((x) => x.riskLevel === 'high').length;
+      const sentCount = activeAnoms.filter((x) => x.status === 'sent_to_teacher').length;
+      const pendingCount = activeAnoms.filter((x) => x.status === 'pending_confirm').length;
       return {
         mode: 'anomaly',
         title: '全班异常考试行为专项分析',
-        summary: `当前共监测到 ${activeAnoms.length} 条异常记录，其中高风险 ${activeAnoms.filter((x) => x.riskLevel === 'high').length} 条，主要集中在「全选同一选项」「主观题敷衍乱写」与「高频切屏」。`,
+        summary: [
+          `**共监测到 ${activeAnoms.length} 条异常记录**，其中高风险 **${highRisk} 条**。`,
+          `**异常集中在**「全选同一选项」「主观题敷衍乱写」与「高频切屏」。`,
+          `**处理进度**：已推送教师 ${sentCount} 条，待核实 ${pendingCount} 条。`
+        ].join('\n'),
         metrics: [
           { label: '异常总数', value: `${activeAnoms.length}条` },
-          { label: '高风险', value: `${activeAnoms.filter((x) => x.riskLevel === 'high').length}条` },
-          { label: '已推教师', value: `${activeAnoms.filter((x) => x.status === 'sent_to_teacher').length}条` },
-          { label: '待核实', value: `${activeAnoms.filter((x) => x.status === 'pending_confirm').length}条` }
+          { label: '高风险', value: `${highRisk}条` },
+          { label: '已推教师', value: `${sentCount}条` },
+          { label: '待核实', value: `${pendingCount}条` }
         ],
-        highlights: activeAnoms.map((a) => `${a.studentName}（${a.studentNo}）· ${a.examTitle}：${a.flags.map((f) => f.label).join('、')}`),
-        advice: '建议优先关注王思远与陈志豪两位同学，点击成员主页可查看其日常刷题与历次周考对比。'
+        highlights: activeAnoms.map((a) => `**${a.studentName}**（${a.studentNo}）· ${a.examTitle}：${a.flags.map((f) => f.label).join('、')}`),
+        advice: '建议 **优先核实高风险学员**，点击成员主页查看其日常刷题与历次周考对比。'
       };
     }
 
@@ -2244,15 +2298,18 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
       return {
         mode: 'lagging',
         title: '错题逾期与刷题落后督促名单',
-        summary: `全班共 ${lagging.length} 名学员存在错题逾期或题库完成率低于 50%，整体错题重写率为 ${classData.summary.wrongRewriteRate}%。`,
+        summary: [
+          `**${lagging.length} 名学员需督促**：存在错题逾期或题库完成率低于 50%。`,
+          `**全班错题重写率 ${classData.summary.wrongRewriteRate}%**，整体订正进度仍可提升。`
+        ].join('\n'),
         metrics: [
           { label: '需督促人数', value: `${lagging.length}人` },
           { label: '错题重写率', value: `${classData.summary.wrongRewriteRate}%` },
           { label: '全班刷题率', value: `${classData.summary.avgBankProgress}%` },
           { label: '未读通知', value: `${classData.summary.unreadNoticeCount}条` }
         ],
-        highlights: lagging.map((x) => `${x.realName}（${x.studentNo}）：题库 ${x.bankRate}%，逾期错题 ${x.wrongOverdue} 道`),
-        advice: '建议在成员页先「关注」上述学员，方便在学情首页重点追踪其本周订正进度。'
+        highlights: lagging.map((x) => `**${x.realName}**（${x.studentNo}）：题库 ${x.bankRate}%，逾期错题 ${x.wrongOverdue} 道`),
+        advice: '建议先在成员页 **关注上述学员**，方便在学情首页重点追踪其本周订正进度。'
       };
     }
 
@@ -2260,15 +2317,18 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
     return {
       mode: 'class',
       title: '全班整体学情 AI 诊断报告',
-      summary: `全班共 ${classData.summary.studentCount} 名学员，本周日常题库平均完成率 ${classData.summary.avgBankProgress}%，周考参考率 ${classData.summary.weeklyExamRate}%，周考均分 ${classData.summary.avgExamScore} 分，错题重写率 ${classData.summary.wrongRewriteRate}%。`,
+      summary: [
+        `**全班 ${classData.summary.studentCount} 名学员**，周考均分 **${classData.summary.avgExamScore} 分**，参考率 ${classData.summary.weeklyExamRate}%。`,
+        `**题库平均完成率 ${classData.summary.avgBankProgress}%**，错题重写率 **${classData.summary.wrongRewriteRate}%**。`
+      ].join('\n'),
       metrics: [
         { label: '班级均分', value: `${classData.summary.avgExamScore}分` },
         { label: '题库完成', value: `${classData.summary.avgBankProgress}%` },
         { label: '错题重写', value: `${classData.summary.wrongRewriteRate}%` },
         { label: '异常预警', value: `${classData.summary.totalAnomalies}条` }
       ],
-      highlights: classData.examBreakdown.slice(0, 3).map((e) => `【${e.title}】均分 ${e.avgScore} 分，及格率 ${e.passRate}%，异常 ${e.anomalyCount} 例`),
-      advice: '你可以直接向我输入任意学员姓名（例如“查一下王思远”或“分析张予安”）获取单人深度画像。'
+      highlights: classData.examBreakdown.slice(0, 3).map((e) => `**${e.title}**：均分 ${e.avgScore} 分，及格率 ${e.passRate}%，异常 ${e.anomalyCount} 例`),
+      advice: '你可以直接 **输入任意学员姓名**（例如“查一下王思远”）获取单人深度画像。'
     };
   }
 
@@ -3594,6 +3654,15 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
         const courseName = b.courseName || 'Web 安全';
         const direction = b.direction || '网络安全方向';
         const planId = makeId('plan');
+        /* 题号全局唯一：上传题库的题号统一追加方案后缀（如 W01-S001-BE70E4F1），
+         * 避免不同方案的 W01-S001 在试卷库 / 主库 DB.questions 中串题（学生开考取到旧题面） */
+        const qidSuffix = `-${String(planId).replace(/^plan_/, '').toUpperCase()}`;
+        parsed.weeks.forEach((w) => {
+          (w.questions || []).forEach((q) => {
+            const rawId = String((q && q.id) || '').trim();
+            if (rawId && !rawId.endsWith(qidSuffix)) q.id = `${rawId}${qidSuffix}`;
+          });
+        });
         const planTitle = String(b.title || path.basename(b.fileName, path.extname(b.fileName))).trim();
 
         const weekSummaries = parsed.weeks.map((w) => {
@@ -3654,12 +3723,14 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
               weeklySchedule: '周一发放刷题 · 周五 20 分钟周考',
               published: true,
               releasedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
               questionCount: w.questions.length
             };
-            s.banks.push(bankMeta);
             courseObj.chapters.push({ id: chId, name: `${w.weekLabel} ${w.chapterName}`, bankId });
             createdBanks.push(bankMeta);
           });
+          /* 本次上传生成的章节题库按周次顺序置顶，上传完成后在「章节题库」列表中直接可见 */
+          if (createdBanks.length) s.banks.unshift(...createdBanks);
         }
 
         if (b.seedActivity && createdBanks.length > 0) {
@@ -4581,9 +4652,23 @@ function createV2Domain({ dataDir, secrets = null, corsHeaders = null, syncHub =
       if (p === '/api/v1/v2/admin/publish-hub' && method === 'GET') {
         const withTypeCounts = url.searchParams.get('typeCounts') === '1';
         const exams = s.boundExams.map((e) => ({ ...e, answerReleased: isAnswerAutoReleased(e) }));
-        const banks = withTypeCounts
-          ? s.banks.map((b) => ({ ...b, typeCounts: countQuestionTypes(loadBankQuestions(b.id)) }))
-          : s.banks;
+        const planTitleById = new Map((s.plans || []).map((x) => [x.id, x.title]));
+        /* 章节题库排序：所属题库包越新越靠前（s.plans 已按上传时间倒序），同一题库包内保持周次顺序；
+           这样刚上传的方案生成的全部周题库会直接出现在章节题库列表最上方，无需翻找。 */
+        const planIdxById = new Map((s.plans || []).map((x, idx) => [x.id, idx]));
+        const orderedBanks = s.banks
+          .map((b, idx) => ({ b, idx }))
+          .sort((x, y) => {
+            const ix = x.b.planId && planIdxById.has(x.b.planId) ? planIdxById.get(x.b.planId) : Number.MAX_SAFE_INTEGER;
+            const iy = y.b.planId && planIdxById.has(y.b.planId) ? planIdxById.get(y.b.planId) : Number.MAX_SAFE_INTEGER;
+            return ix !== iy ? ix - iy : x.idx - y.idx;
+          })
+          .map((x) => x.b);
+        const banks = orderedBanks.map((b) => ({
+          ...b,
+          ...(b.planId && planTitleById.has(b.planId) ? { planTitle: planTitleById.get(b.planId) } : {}),
+          ...(withTypeCounts ? { typeCounts: countQuestionTypes(loadBankQuestions(b.id)) } : {})
+        }));
         ok(res, {
           plans: s.plans,
           banks,

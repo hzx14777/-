@@ -2754,7 +2754,11 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
         mode: 'report',
         title: `${targetStu.realName}（${targetStu.studentNo}）学情诊断`,
         studentId: targetStu.userId,
-        summary: `累计参加 ${d.examCount} 场周考${avg !== null ? `，平均分 ${avg} 分${avg >= 80 ? '，掌握扎实' : '，存在薄弱项'}` : '，暂无周考成绩'}；累计刷题 ${d.bankDone} 题（完成率 ${d.bankRate}%，正确率 ${d.bankAccuracy}%），错题 ${d.wrongCount} 道。`,
+        summary: [
+          `**周考成绩**：累计参加 ${d.examCount} 场${avg !== null ? `，平均分 **${avg} 分**${avg >= 80 ? '，掌握扎实' : '，存在薄弱项'}` : '，暂无周考成绩'}。`,
+          `**刷题进度**：累计刷题 ${d.bankDone} 题，完成率 **${d.bankRate}%**，正确率 ${d.bankAccuracy}%。`,
+          `**错题情况**：累计错题 ${d.wrongCount} 道，异常记录 ${d.anomalyCount} 条。`
+        ].join('\n'),
         metrics: [
           { label: '周考均分', value: avg !== null ? `${avg}分` : '暂无' },
           { label: '参考场次', value: `${d.examCount}场` },
@@ -2762,15 +2766,15 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
           { label: '异常记录', value: `${d.anomalyCount}例` }
         ],
         highlights: d.anomalies.length
-          ? d.anomalies.map((x: any) => `${x.examTitle}：${x.aiSummary}`)
+          ? d.anomalies.map((x: any) => `**${x.examTitle}**：${x.aiSummary}`)
           : d.examHistory.length
-            ? d.examHistory.slice(0, 3).map((x: any) => `${x.examTitle}：${x.score} 分（班级第 ${x.rank} 名）`)
+            ? d.examHistory.slice(0, 3).map((x: any) => `**${x.examTitle}**：${x.score} 分（班级第 ${x.rank} 名）`)
             : ['暂无历史周考记录', '可结合题库练习情况继续跟进'],
         advice: d.anomalies.length
-          ? '建议重点关注并面谈了解作答态度，督促完成错题本重写。'
+          ? '建议 **重点关注并面谈**，了解作答态度并督促完成错题本重写。'
           : d.wrongOverdue > 0
-            ? `有 ${d.wrongOverdue} 道错题逾期未订正，建议提醒本周内清空错题。`
-            : '保持每周刷题节奏，可冲击班级前三名。'
+            ? `有 **${d.wrongOverdue} 道错题逾期未订正**，建议提醒本周内清空错题。`
+            : '保持每周刷题节奏，可 **冲击班级前三名**。'
       };
     } else {
       const derivedList = CLASS_ROSTER.map((stu) => studentDerivedOf(st, stu, me));
@@ -2793,18 +2797,21 @@ export async function offlineApi(rawPath: string, opts: { method?: string; body?
       report = {
         mode: 'report',
         title: '26网安二区全班学情分析',
-        summary: `全班共 ${CLASS_ROSTER.length} 名学员，周考参考率 ${examRate}%，全班平均分 ${clsAvg} 分${topRows ? `；当前高分学员：${topRows}` : ''}。`,
+        summary: [
+          `**全班 ${CLASS_ROSTER.length} 名学员**，周考参考率 ${examRate}%，平均分 **${clsAvg} 分**。`,
+          `**题库平均完成率 ${bankAvg}%**${topRows ? `，当前高分学员：${topRows}。` : '。'}`
+        ].join('\n'),
         metrics: [
           { label: '班级均分', value: `${clsAvg}分` },
           { label: '参考率', value: `${examRate}%` },
-          { label: '题库平均完成率', value: `${bankAvg}%` },
+          { label: '刷题完成率', value: `${bankAvg}%` },
           { label: '异常预警', value: `${(st.anomalies || []).length}例` }
         ],
         highlights: [
-          topRows ? `当前成绩前列：${topRows}` : '暂无周考成绩记录，可先组织学生完成题库练习',
-          `全班题库平均完成率 ${bankAvg}%，错题累计 ${(st.wrongRewrites || []).length} 道`
+          topRows ? `**成绩前列**：${topRows}` : '**暂无周考成绩**，可先组织学生完成题库练习',
+          `**题库平均完成率 ${bankAvg}%**，错题累计 ${(st.wrongRewrites || []).length} 道`
         ],
-        advice: '建议结合题库完成率与错题分布安排集中讲评，并持续关注考场规范。'
+        advice: '建议结合题库完成率与错题分布 **安排集中讲评**，并持续关注考场规范。'
       };
     }
     if (p === '/api/v1/v2/teacher/ai-assistant') return report;

@@ -280,7 +280,12 @@ function mergeActions(prev: ActionItem[], incoming: any[]): ActionItem[] {
 /* ==================== 轻量文本渲染（豆包风：干净、少量排版） ==================== */
 
 function renderInline(s: string): ReactNode[] {
-  return String(s)
+  let text = String(s ?? '');
+  /* 加粗标记落单时去掉多余的 **，避免界面露出原始符号 */
+  if (((text.match(/\*\*/g) || []).length) % 2 === 1) {
+    text = text.replace(/\*\*(?![\s\S]*\*\*)/, '');
+  }
+  return text
     .split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
     .filter(Boolean)
     .map((p, i) => {
@@ -294,6 +299,8 @@ function RichText({ text, className }: { text: string; className?: string }) {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   let codeMode = false;
+  /* 空行代表分段：下一块额外拉开间距，让一段一意的排版更明显 */
+  let gapNext = false;
   lines.forEach((raw, idx) => {
     const line = raw.replace(/\s+$/, '');
     if (/^\s*```/.test(line)) {
@@ -304,34 +311,42 @@ function RichText({ text, className }: { text: string; className?: string }) {
       blocks.push(<div key={idx} className="tai-code-line">{raw}</div>);
       return;
     }
-    if (!line.trim()) return;
+    if (!line.trim()) {
+      gapNext = blocks.length > 0;
+      return;
+    }
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) return;
+    const gapClass = gapNext ? ' gap' : '';
     const heading = line.match(/^\s*#{1,6}\s+(.*)$/);
     if (heading) {
-      blocks.push(<div key={idx} className="tai-md-h">{renderInline(heading[1])}</div>);
+      blocks.push(<div key={idx} className={`tai-md-h${gapClass}`}>{renderInline(heading[1])}</div>);
+      gapNext = false;
       return;
     }
     const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
     if (bullet) {
       blocks.push(
-        <div key={idx} className="tai-md-li">
+        <div key={idx} className={`tai-md-li${gapClass}`}>
           <i>•</i>
           <span>{renderInline(bullet[1])}</span>
         </div>
       );
+      gapNext = false;
       return;
     }
     const num = line.match(/^\s*(\d+)[.、)]\s+(.*)$/);
     if (num) {
       blocks.push(
-        <div key={idx} className="tai-md-li num">
+        <div key={idx} className={`tai-md-li num${gapClass}`}>
           <i>{num[1]}.</i>
           <span>{renderInline(num[2])}</span>
         </div>
       );
+      gapNext = false;
       return;
     }
-    blocks.push(<p key={idx} className="tai-md-p">{renderInline(line)}</p>);
+    blocks.push(<p key={idx} className={`tai-md-p${gapClass}`}>{renderInline(line)}</p>);
+    gapNext = false;
   });
   return <div className={`tai-md${className ? ` ${className}` : ''}`}>{blocks}</div>;
 }
@@ -848,7 +863,7 @@ export default function MobileTeacherAi() {
               <div className="tai-metrics">
                 {msg.report.metrics.map((m: any) => (
                   <div key={m.label} className="tai-metric">
-                    <b>{m.value}</b>
+                    <b className={String(m.value || '').length > 5 ? 'long' : undefined}>{m.value}</b>
                     <span>{m.label}</span>
                   </div>
                 ))}
@@ -856,6 +871,7 @@ export default function MobileTeacherAi() {
             )}
             {(msg.report.highlights || []).length > 0 && (
               <div className="tai-highlights">
+                <div className="tai-block-label">关键发现</div>
                 {msg.report.highlights.map((h: string, i: number) => (
                   <div key={i} className="tai-md-li">
                     <i>•</i>
@@ -866,8 +882,8 @@ export default function MobileTeacherAi() {
             )}
             {msg.report.advice && (
               <div className="tai-advice">
-                <b>建议跟进</b>
-                <span>{msg.report.advice}</span>
+                <b>建议</b>
+                <span>{renderInline(String(msg.report.advice))}</span>
               </div>
             )}
             {msg.report.studentId && (

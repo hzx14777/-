@@ -1,5 +1,6 @@
 /**
- * 管理员端：学习方案上传解析（支持 .zip/.md/.txt/.json 多周方案）& 方向题库管理（含题库预览抽屉）
+ * 管理员端：章节题库管理（含上传题库包解析归档、题库预览抽屉、发布试卷入口）
+ * 上传的题库包按周/章节自动拆分后直接归入「章节题库」，与章节题库享有同样的预览题库、发布试卷能力。
  */
 import { useEffect, useRef, useState } from 'react';
 import { App as AntApp, Checkbox, Drawer, Input } from 'antd';
@@ -26,14 +27,13 @@ export default function MobileAiBank() {
   const [hub, setHub] = useState<any>(null);
   const [selectedCourse, setSelectedCourse] = useState<string>('ALL');
 
-  /* 上传多周学习方案抽屉 */
+  /* 上传题库抽屉（解析后自动按周归入章节题库） */
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [title, setTitle] = useState('');
   const [courseId, setCourseId] = useState('course_websec');
   const [fileName, setFileName] = useState('');
   const [base64Content, setBase64Content] = useState('');
-  const [autoCreateBanks, setAutoCreateBanks] = useState(true);
   const [clearMock, setClearMock] = useState(false);
 
   /* 题库预览抽屉（分页加载：首屏一页，底部可继续加载更多） */
@@ -123,7 +123,7 @@ export default function MobileAiBank() {
 
   const handleUpload = async () => {
     if (!fileName || !base64Content) {
-      message.warning('请先选择要上传的压缩包或学习方案文件');
+      message.warning('请先选择要上传的题库压缩包或题库文件');
       return;
     }
     const dir = DIRECTION_OPTS.find((d) => d.value === courseId) || DIRECTION_OPTS[0];
@@ -136,11 +136,12 @@ export default function MobileAiBank() {
         direction: dir.label,
         fileName,
         base64Content,
-        autoCreateBanks,
+        /* 上传即按周拆分并生成对应章节题库，统一归入「章节题库」，不再单独维护学习方案列表 */
+        autoCreateBanks: true,
         clearMock,
         seedActivity: clearMock
       });
-      message.success(`解析成功：共划分 ${r.weeks.length} 周、${r.totalQuestions} 道真题，已生成 ${r.createdBankCount} 套题库`);
+      message.success(`解析成功：共 ${r.weeks.length} 周、${r.totalQuestions} 道题，已归入章节题库（${r.createdBankCount} 套）`);
       setUploadOpen(false);
       setFileName('');
       setBase64Content('');
@@ -156,20 +157,18 @@ export default function MobileAiBank() {
       return (
         <div className="m-card" style={{ padding: 14 }}>
           <PageError
-            title="AI 题库数据加载失败"
-            description="学习方案与题库列表未能加载，请检查网络后重试"
+            title="题库数据加载失败"
+            description="章节题库列表未能加载，请检查网络后重试"
             onRetry={() => setReloadKey((k) => k + 1)}
             style={{ marginBottom: 0 }}
           />
         </div>
       );
     }
-    return <PageLoading tip="正在加载学习方案与题库…" minHeight={280} />;
+    return <PageLoading tip="正在加载章节题库…" minHeight={280} />;
   }
 
-  const plans: any[] = hub.plans || [];
   const banks: any[] = hub.banks || [];
-  const visiblePlans = selectedCourse === 'ALL' ? plans : plans.filter((p) => p.courseId === selectedCourse);
   const visibleBanks = selectedCourse === 'ALL' ? banks : banks.filter((b) => b.courseId === selectedCourse);
   const previewLoaded = (previewData?.items || []).length;
   const previewTotal = Number(previewData?.total) || 0;
@@ -201,56 +200,19 @@ export default function MobileAiBank() {
             onClick={() => setUploadOpen(true)}
           >
             <UploadOutlined />
-            <span>上传方案</span>
+            <span>上传题库</span>
           </button>
         </div>
       </div>
 
       <div className="zm-sec-hd" style={{ marginTop: 4 }}>
-        <h3>学习方案</h3>
-      </div>
-
-      {visiblePlans.length === 0 ? (
-        <div className="m-card" style={{ padding: '24px 14px' }}>
-          <PageEmpty description="暂无学习方案，点击右上角「上传方案」导入多周压缩包" />
-        </div>
-      ) : (
-        visiblePlans.map((p) => (
-          <article key={p.id} className="kb-exam-item">
-            <div className="kb-exam-top" style={{ justifyContent: 'space-between' }}>
-              <h4 className="kb-exam-title">{p.title}</h4>
-              <span className="kb-tag mint">共 {p.weekCount || (p.weeks || []).length} 周</span>
-            </div>
-            <div className="kb-exam-meta">
-              <span>{p.courseName}</span>
-              <span>解析真题 {p.totalQuestions || 0} 道</span>
-              {p.sourceFile && <span>来源：{p.sourceFile}</span>}
-            </div>
-            <div className="kb-exam-foot">
-              <span className="kb-exam-time">
-                {(p.weeks || []).slice(0, 3).map((w: any) => w.chapterName).join(' / ')}
-                {(p.weeks || []).length > 3 ? ' …' : ''}
-              </span>
-              <button
-                type="button"
-                className="kb-pill-btn pri"
-                onClick={() => nav(`/workbench?mode=generate&planId=${p.id}`)}
-              >
-                发布题库
-              </button>
-            </div>
-          </article>
-        ))
-      )}
-
-      <div className="zm-sec-hd">
         <h3>章节题库</h3>
         <span>{visibleBanks.length} 套</span>
       </div>
 
       {visibleBanks.length === 0 ? (
         <div className="m-card" style={{ padding: '24px 14px' }}>
-          <PageEmpty description="暂无题库" />
+          <PageEmpty description="暂无章节题库，点击右上角「上传题库」导入题库包" />
         </div>
       ) : (
         visibleBanks.map((b) => (
@@ -261,6 +223,7 @@ export default function MobileAiBank() {
             </div>
             <div className="kb-exam-meta">
               <span>{b.courseName} · {b.chapterName} · 共 {b.questionCount || 0} 题</span>
+              {b.planTitle && <span>题库包：{b.planTitle}</span>}
             </div>
             <div className="kb-exam-foot">
               <button type="button" className="kb-pill-btn gray" onClick={() => openBankPreview(b.id)}>
@@ -280,18 +243,21 @@ export default function MobileAiBank() {
         ))
       )}
 
-      {/* 上传多周学习方案压缩包抽屉 */}
+      {/* 上传题库抽屉：按周/章节自动拆分并归入章节题库 */}
       <Drawer
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         placement="bottom"
         height="auto"
-        title="上传学习方案与题库包"
+        title="上传题库"
         styles={{ body: { padding: '14px 16px 26px' } }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ fontSize: 12.5, lineHeight: 1.55, color: '#64748b' }}>
+            上传后按周/章节自动拆分，直接归入「章节题库」，可预览题库并发布试卷。
+          </div>
           <div>
-            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>方案文件</div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>题库文件</div>
             <label
               style={{
                 display: 'block',
@@ -329,14 +295,11 @@ export default function MobileAiBank() {
           </div>
 
           <div>
-            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>方案名称</div>
-            <Input size="large" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="如：25网二 Web安全 13 周学习方案" />
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>题库名称</div>
+            <Input size="large" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="如：25网二 Web安全 13 周题库" />
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <Checkbox checked={autoCreateBanks} onChange={(e) => setAutoCreateBanks(e.target.checked)}>
-              解析后一次自动生成全部周次的对应题库
-            </Checkbox>
             <Checkbox checked={clearMock} onChange={(e) => setClearMock(e.target.checked)}>
               导入前清空旧模拟数据（仅保留本次上传的真题）
             </Checkbox>
@@ -358,7 +321,7 @@ export default function MobileAiBank() {
               cursor: 'pointer'
             }}
           >
-            {uploading ? '正在解压并解析全部章节与真题…' : '开始上传并解析生成'}
+            {uploading ? '正在解压并解析全部章节与题目…' : '开始上传并归入章节题库'}
           </button>
         </div>
       </Drawer>

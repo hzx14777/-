@@ -26,14 +26,22 @@ function oneLine(value, max) {
     .slice(0, max);
 }
 
-/** 非结构化纯文本兜底保留段落换行（仍做首尾裁剪与长度限制） */
-function multiLine(value, max) {
-  return String(value === null || value === undefined ? '' : value)
+/** 报告富文本清洗：保留 **加粗** 与段落换行，去掉标题井号等 Markdown 装饰，便于前端直接排版 */
+function richText(value, max) {
+  let text = String(value === null || value === undefined ? '' : value)
     .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
+    .split('\n')
+    .map((line) => line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/\*\*\s*\*\*/g, '').trim())
+    .join('\n')
     .trim()
     .slice(0, max);
+  /* 截断或模型漏写导致加粗标记落单时，去掉多余的 **，避免前端露出原始符号 */
+  if (((text.match(/\*\*/g) || []).length) % 2 === 1) {
+    text = text.replace(/\*\*(?![\s\S]*\*\*)/, '');
+  }
+  return text.trim();
 }
 
 /** 组装系统提示词：角色、约束、班级快照、输出 JSON 规范 */
@@ -107,14 +115,17 @@ ${snapshot}${focusLine}
 【最终输出格式（必须严格遵守）】
 不再调用工具时，只输出一个 JSON 对象，不要输出 markdown 代码块或任何前后缀文字。分两种形态：
 
-A. 正常教学报告：
+A. 正常教学报告（教师会在手机端阅读，务必「短、分段、重点加粗」，禁止写成一整段）：
 - mode：class / student / anomaly / lagging / custom 之一
-- title：简短标题，不超过 30 字
-- summary：2-4 句总体结论，纯文本，不使用 Markdown 标记
-- metrics：2-4 项数组，每项为 {"label":"指标名(≤8字)","value":"指标值(≤12字)"}，无指标时填空数组
-- highlights：0-5 条关键发现数组，每条不超过 60 字，尽量带姓名或数字
-- advice：给教师的下一步跟进建议，不超过 80 字
+- title：简短标题，不超过 20 字
+- summary：核心结论，用 2-3 个短段（JSON 字符串内用 \\n 分段），每段只讲一个要点、1-2 句、不超过 45 字，总字数不超过 160 字；每段必须用 **加粗** 标出最关键的数字、风险或结论（每段 1-2 处）；不要使用 # 标题、表格或代码块
+- metrics：2-4 项数组，每项为 {"label":"指标名(≤6字)","value":"指标值(≤8字)"}；value 只写数字和单位，不要写括号解释；无指标时填空数组
+- highlights：2-4 条关键发现数组，每条不超过 35 字，格式为「**加粗短标签** + 一句补充」，尽量带姓名或数字；只挑最值得教师立刻关注的发现，不要罗列全部明细
+- advice：给教师的下一步跟进建议，1 句话、不超过 50 字，用 **加粗** 标出最关键的动作
 - studentId：可选；若报告聚焦某位学员，填写其 userId，否则不输出该字段
+
+格式示例（仅示意排版风格，禁止照抄示例中的姓名、数字与结论）：
+{"mode":"student","title":"某学员学情诊断","summary":"**周考成绩下滑**：6 次周考均未及格，均分仅 **13 分**。\\n**存在高风险异常**：4 条记录均为高风险，多为数秒交卷。\\n**错题积压**：93 道错题逾期未订正。","metrics":[{"label":"周考均分","value":"13分"},{"label":"高风险异常","value":"4条"},{"label":"逾期错题","value":"93道"},{"label":"题库完成率","value":"11%"}],"highlights":["**18 秒交卷**，连选 10 题同一选项","**35 秒交卷**，连续 10 题同选 T","**6 秒交卷**，得 0 分"],"advice":"建议 **本周内约谈核实**，要求先补完基础练习再补考。"}
 
 B. 范围外拒答（问题不属于教学 / 考试范围时唯一允许的输出）：
 {"mode":"${OFF_SCOPE_MODE}","title":"${OFF_SCOPE_TITLE}","summary":"${OFF_SCOPE_SUMMARY}","metrics":[],"highlights":[],"advice":""}`;
@@ -128,24 +139,25 @@ function normalizeReport(obj, defaultTitle, validStudentIds) {
     ? obj.metrics
         .filter((m) => m && typeof m === 'object' && m.label !== undefined && m.value !== undefined)
         .slice(0, 4)
-        .map((m) => ({ label: oneLine(m.label, 12), value: oneLine(m.value, 24) }))
+        .map((m) => ({ label: oneLine(m.label, 12), value: oneLine(m.value, 16) }))
         .filter((m) => m.label && m.value)
     : [];
   const highlights = Array.isArray(obj.highlights)
     ? obj.highlights
-        .map((h) => oneLine(typeof h === 'string' ? h : JSON.stringify(h), 120))
+        .map((h) => oneLine(typeof h === 'string' ? h : JSON.stringify(h), 80))
         .filter(Boolean)
         .slice(0, 5)
     : [];
+  const summaryRaw = Array.isArray(obj.summary) ? obj.summary.join('\n') : obj.summary;
   const report = {
     mode,
     title: oneLine(obj.title, 40) || defaultTitle || 'AI 教学助手分析',
-    summary: oneLine(obj.summary, 600),
+    summary: richText(summaryRaw, 700),
     metrics,
     highlights,
-    advice: oneLine(obj.advice, 200)
+    advice: oneLine(obj.advice, 120)
   };
-  if (!report.summary) report.summary = highlights.join('；') || '已完成分析，请查看执行步骤与数据明细。';
+  if (!report.summary) report.summary = highlights.join('\n') || '已完成分析，请查看执行步骤与数据明细。';
   const sid = oneLine(obj.studentId, 64);
   if (sid && validStudentIds.has(sid)) report.studentId = sid;
   return report;
@@ -179,7 +191,7 @@ function buildReport(finalText, defaultTitle, ctx) {
   return {
     mode: 'custom',
     title: defaultTitle || 'AI 教学助手',
-    summary: multiLine(raw, 1200) || '已完成分析，请查看执行步骤。',
+    summary: richText(raw, 1200) || '已完成分析，请查看执行步骤。',
     metrics: [],
     highlights: [],
     advice: ''
@@ -216,7 +228,7 @@ function createAgentRunner({ config, registry, actionStore, audit, client }) {
 
   function saveHistory(key, question, report) {
     const rec = sessions.get(key) || { messages: [], updatedAt: 0 };
-    const assistantText = `[上一次分析] ${report.title}：${report.summary}${report.advice ? `；建议：${report.advice}` : ''}`;
+    const assistantText = `[上一次分析] ${report.title}：${report.summary.replace(/\*\*/g, '')}${report.advice ? `；建议：${report.advice.replace(/\*\*/g, '')}` : ''}`;
     rec.messages.push(
       { role: 'user', content: oneLine(question, 500) },
       { role: 'assistant', content: oneLine(assistantText, 700) }
