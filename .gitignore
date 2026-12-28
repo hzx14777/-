@@ -117,3 +117,7 @@ output/
 oss-run/yj-bff/data/sync-journal.json
 .tmp-*
 *.tmp
+
+# ===== 运行时数据与服务器副本不入库（含账号、答卷、题库）=====
+oss-run/yj-bff/data/
+oss-run/sso-platform/test/sso-test.db*
